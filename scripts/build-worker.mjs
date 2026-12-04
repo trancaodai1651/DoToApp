@@ -6,6 +6,7 @@
  *   server.mjs              — server/index.ts đã bundle bằng esbuild (playwright-core để ngoài)
  *   node_modules/playwright-core/ — thư viện Playwright (không có Chromium, dùng Chrome/Edge trên máy)
  *   public/products/        — ảnh sản phẩm tĩnh
+ *   dist/                   — giao diện web đã build (để điện thoại/máy khác mở qua LAN/Tailscale/Cloudflare)
  *   bin/node[.exe]          — binary Node.js chạy worker
  *
  * Cách dùng:
@@ -64,6 +65,14 @@ fs.cpSync(pwSource, path.join(OUT, 'node_modules', 'playwright-core'), {
 
 console.log('[build-worker] Sao chép ảnh sản phẩm');
 fs.cpSync(path.join(ROOT, 'public', 'products'), path.join(OUT, 'public', 'products'), { recursive: true });
+
+// Giao diện web cho thiết bị truy cập từ xa: cần chạy `npm run build` trước.
+const distDir = path.join(ROOT, 'dist');
+if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+  console.error('[worker] Thiếu dist/index.html — chạy `npm run build` trước khi đóng gói worker.');
+  process.exit(1);
+}
+fs.cpSync(distDir, path.join(OUT, 'dist'), { recursive: true });
 
 const nodeName = process.platform === 'win32' ? 'node.exe' : 'node';
 const nodeTarget = path.join(OUT, 'bin', nodeName);

@@ -27,7 +27,7 @@ import { managerTree, previewPlan, submitRequest } from '../orchestrator/manager
 import { DISPATCH_MODES, type DispatchMode, type RouteRequest } from '../orchestrator/router';
 import { providerConfig, clearProbeCache, type ProviderConfig } from '../providers/executables';
 import { cachedProviderCatalog, refreshAllProviders, refreshProvider } from '../providers/state';
-import { getScheduler } from '../runtime';
+import { getScheduler, tickScheduler } from '../runtime';
 import { clearRateLimit, refreshUsage, usageOverview, type UsageThresholds } from '../usage/service';
 
 /**
@@ -130,7 +130,7 @@ export function createRuntimeRouter(): express.Router {
       if (!['light', 'balanced', 'max'].includes(mode)) throw new HttpError(400, 'Chế độ không hợp lệ');
       setSetting('performance.mode', mode);
       audit(actorOf(res), 'settings.performance', mode);
-      void getScheduler().tick();
+      tickScheduler();
       return currentLimits();
     })
   );
@@ -216,7 +216,7 @@ export function createRuntimeRouter(): express.Router {
         idempotencyKey: typeof b.idempotencyKey === 'string' ? b.idempotencyKey : null,
       });
       audit(actorOf(res), 'task.create', task.id, { agentId });
-      void getScheduler().tick();
+      tickScheduler();
       return { task };
     })
   );
@@ -266,7 +266,7 @@ export function createRuntimeRouter(): express.Router {
         priority: Number.isInteger(b.priority) ? (b.priority as number) : 0,
       });
       audit(actorOf(res), 'manager.submit', result.managerTask?.id ?? result.tasks[0]?.id ?? null, { mode: route.mode });
-      void getScheduler().tick();
+      tickScheduler();
       return result;
     })
   );
@@ -285,7 +285,7 @@ export function createRuntimeRouter(): express.Router {
     wrap((req, res) => {
       if (res.locals.auth?.role === 'viewer') throw new HttpError(403, 'Viewer không được duyệt');
       const approval = decideApproval(param(req, 'id'), body(req).approve === true, actorOf(res));
-      void getScheduler().tick();
+      tickScheduler();
       return { approval };
     })
   );
@@ -335,7 +335,7 @@ export function createRuntimeRouter(): express.Router {
     wrap(async () => {
       for (const id of PROVIDER_IDS) clearRateLimit(id);
       await Promise.all(PROVIDER_IDS.map((id) => refreshUsage(id, true)));
-      void getScheduler().tick();
+      tickScheduler();
       return usageOverview();
     })
   );

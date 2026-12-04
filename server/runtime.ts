@@ -60,3 +60,8 @@ export function startRuntime(): Scheduler {
   process.once('SIGINT', shutdown);
   return scheduler;
 }
+
+/** Đánh thức scheduler nếu runtime đang chạy (route gọi sau khi tạo/đổi task). */
+export function tickScheduler(): void {
+  if (scheduler) void scheduler.tick();
+}

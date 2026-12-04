@@ -31,6 +31,7 @@ src-tauri/resources/worker/bin/
 src-tauri/resources/worker/node_modules/
 src-tauri/resources/worker/public/
 src-tauri/resources/worker/server.mjs
+src-tauri/resources/worker/dist/
 .doto-data/
 .doto-local.json
 

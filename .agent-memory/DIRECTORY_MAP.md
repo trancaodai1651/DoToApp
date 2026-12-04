@@ -276,3 +276,142 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `scripts/backup-project.ps1`: Backup mã nguồn trên Windows (vd. E:\...), kiểm tra ổ đĩa, không xóa đích.
 - `scripts/verify-backup.mjs`: Xác minh bản backup: trùng commit SHA, đủ file, không chứa thư mục nặng/secret.
 
+## 5. Cập nhật v2.0.0-alpha.1 — Bảo mật, truy cập từ xa và 3D Printing Studio
+
+### Bảo mật & truy cập từ xa
+- `server/security/auth.ts`: Xác thực & phân quyền: scrypt, phiên cookie HttpOnly/SameSite, CSRF, mã ghép thiết bị, thu hồi thiết bị, token desktop cục bộ, RBAC Owner/Operator/Viewer, rate limit, security headers, allowlist origin.
+- `server/security/secrets.ts`: Kho secret của hệ điều hành (Keychain / Credential Manager / Secret Service); không lưu plaintext.
+- `server/security/security.test.ts`: Kiểm thử bảo mật HTTP: 401, setup chỉ từ máy host, CSRF, origin lạ, token desktop, viewer chỉ xem, thu hồi thiết bị, rate limit, path traversal.
+- `server/net.ts`: Quản lý cổng lắng nghe: mặc định 127.0.0.1, bật LAN thì bind 0.0.0.0, bind lại khi đổi cấu hình.
+- `server/integrations/remote.ts`: Tailscale (status, serve riêng tư, không Funnel) và Cloudflare Tunnel (profile, token trong kho secret, start/stop/logs).
+- `server/routes/access.ts`: REST xác thực, ghép thiết bị, truy cập từ xa, QR, cài đặt host, backup, GitHub (status/actions/releases) và handler agent Mạng.
+
+### 3D Printing Studio — server
+- `server/printing/agentHandlers.ts`: Handler cho agent in 3D: chuyển đổi 3MF, map đầu in, so sánh thông số, chi phí in, slicing qua sidecar (báo lỗi rõ khi chưa có sidecar).
+- `server/printing/agents.test.ts`: Kiểm thử agent in 3D chạy qua scheduler; file gốc giữ nguyên; slicing không giả lập.
+- `server/printing/zip.ts`: Đọc ZIP an toàn (ZIP64, chặn Zip Slip, bomb, mã hóa, kiểm CRC) và ghi ZIP bằng fflate.
+- `server/printing/xml.ts`: Bộ quét XML tối giản, không mở rộng entity.
+- `server/printing/threemf/layout.ts`: Đường dẫn file trong 3MF BambuStudio và mẫu entry đã biết.
+- `server/printing/threemf/mesh.ts`: Phân tích mesh: số đỉnh/tam giác, hash hình học, bounding box, cờ paint.
+- `server/printing/threemf/transform.ts`: Toán transform 3MF (ghép, mô tả xoay/tỉ lệ, bounding box).
+- `server/printing/threemf/reader.ts`: Phân loại 3MF (chuẩn/Bambu/Orca/G-code) và trích object, volume, plate, filament, settings, layer range, entry lạ.
+- `server/printing/threemf/writer.ts`: Tạo 3MF mới cho máy Flashforge (bỏ G-code máy nguồn, kiểm biên, so sánh trước/sau).
+- `server/printing/report.ts`: Xuất báo cáo tương thích dạng Markdown.
+- `server/printing/settings/bambuConfigKeys.ts`: 721 khóa cấu hình thật của BambuStudio (sinh từ mã nguồn upstream).
+- `server/printing/settings/classify.ts`: Phân nhóm khóa A Portable / B Calibrated / C Machine-specific / D Unsupported.
+- `server/printing/settings/converter.ts`: So sánh thông số, hành động keep/target_default/auto/override, kẹp giới hạn máy, preset dùng chung.
+- `server/printing/toolmap.ts`: Map filament sang đầu in T0–T3, quy tắc remap khi >4 màu, cảnh báo vật liệu.
+- `server/printing/profiles/sources.ts`: Pin commit upstream của profile.
+- `server/printing/profiles/resolver.ts`: Giải chuỗi inherits và ghi nguồn từng khóa.
+- `server/printing/profiles/targets.ts`: Dữ liệu máy Creator 5 / 5 Pro (có nguồn) và chọn profile filament.
+- `server/printing/profiles/export.ts`: Làm phẳng profile cho CLI BambuStudio.
+- `server/printing/profiles/generate-vendor-module.ts`: Sinh module nhúng profile vendor.
+- `server/printing/profiles/vendorFiles.generated.ts`: Profile vendor nhúng nguyên văn để bản worker esbuild đọc được.
+- `server/printing/gcode/validator.ts`: Kiểm G-code tĩnh: biên máy, nhiệt độ, chuỗi T0–T3, lệnh nguy hiểm/lạ.
+- `server/printing/cost.ts`: Tính giá thành bản in deterministic.
+- `server/printing/presets.ts`: 7 preset dựng sẵn (chưa hiệu chuẩn) và kho preset JSON.
+- `server/printing/slicer.ts`: Tìm sidecar BambuStudio, dựng argv CLI, job slice có timeout/hủy, mã thoát.
+- `server/printing/devices/lock.ts`: Khóa máy in in-memory dạng lease.
+- `server/printing/devices/types.ts`: Cổng phê duyệt cho thao tác vật lý trên máy in.
+- `server/printing/devices/bambu.ts`: Adapter máy Bambu (mọi thao tác ở trạng thái planned).
+- `server/printing/devices/flashforge.ts`: Adapter máy Flashforge (mọi thao tác ở trạng thái planned).
+- `server/printing/mesh/import.ts`: Nhập STL/OBJ và bọc thành 3MF chuẩn.
+- `server/printing/preview.ts`: Dữ liệu mesh toạ độ thế giới cho xem trước 3D.
+- `server/printing/projectStore.ts`: Lưu project in theo id; file gốc ghi một lần, chỉ đọc; kiểm tra id/tên file.
+- `server/printing/routes.ts`: createPrintingRouter(): upload, phân tích, chuyển đổi, báo cáo, tool map, so sánh, G-code, chi phí, preset, máy in, slicer.
+- `server/printing/testing/fixtures.ts`: Sinh fixture 3MF hợp lệ và ZIP độc hại cho test.
+- `shared/printing/types.ts`: Kiểu dữ liệu in 3D dùng chung server/UI.
+
+### 3D Printing Studio — giao diện
+- `src/api/printing.ts`: Client typed cho /api/printing.
+- `src/components/printing/PrintingStudio.tsx`: 3D Printing Studio: 12 tab.
+- `src/components/printing/PrepareTab.tsx`: Tab Prepare: tải lên và phân tích.
+- `src/components/printing/ProcessTab.tsx`: Tab Process: bảng so sánh thông số với 4 hành động mỗi dòng.
+- `src/components/printing/ToolTabs.tsx`: Tab Tool Mapping, Filament, Printer.
+- `src/components/printing/OperationsTabs.tsx`: Tab Calibration (planned), Device, Queue (kiểm G-code, slice thật), History.
+- `src/components/printing/LibraryTabs.tsx`: Tab Cost và Preset.
+- `src/components/printing/MeshPreview.tsx`: Xem trước 3D bằng three.js.
+- `src/components/printing/format.ts`: Nhãn và định dạng hiển thị.
+- `src/components/printing/printing.css`: CSS của module in 3D.
+
+### Slicer sidecar, CI & tài liệu
+- `engines/slicing/README.md`: Hướng dẫn build BambuStudio sidecar, thời gian, rủi ro, nghĩa vụ AGPL.
+- `engines/slicing/upstream.json`: Pin tag/commit BambuStudio và OrcaSlicer.
+- `engines/slicing/patches/series`: Danh sách bản vá áp lên BambuStudio (hiện chưa có bản vá mã).
+- `engines/slicing/scripts/apply-patches.sh`: Áp bản vá sau khi kiểm commit.
+- `engines/slicing/scripts/install-flashforge-profiles.ts`: Sinh bộ profile vendor Flashforge cho BambuStudio.
+- `engines/slicing/scripts/make-universal-app.sh`: lipo mọi Mach-O thành universal, kiểm lipo -info, ký ad-hoc.
+- `engines/slicing/scripts/extract-bambu-config-keys.mjs`: Sinh lại danh sách khóa cấu hình BambuStudio.
+- `.github/workflows/build-slicer.yml`: CI build BambuStudio sidecar cho Windows x64 và macOS universal (dispatch/call).
+- `docs/PRINTING_COMPATIBILITY.md`: Tài liệu tương thích in 3D: hành vi, nguồn dữ liệu, trạng thái.
+- `THIRD_PARTY_NOTICES.md`: Thông báo bên thứ ba: OrcaSlicer, BambuStudio (AGPL-3.0, commit, file) và gói npm.
+
+### Kiểm thử module in 3D
+- `server/printing/cost.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/devices/devices.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/gcode/validator.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/mesh/import.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/presets.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/profiles/profiles.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/routes.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/settings/converter.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/slicer.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/threemf/reader.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/threemf/writer.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/toolmap.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/zip.test.ts`: kiểm thử tự động của module tương ứng.
+
+### Profile vendor nhúng nguyên văn (OrcaSlicer PR 13259, AGPL-3.0, không sửa)
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge ABS Basic @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge ABS Basic @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge HS PETG @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge HS PETG @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge HS PLA @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge HS PLA @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PETG Pro @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PETG Pro @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PETG Transparent @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PETG Transparent @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PLA Basic @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge PLA Basic @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge TPU-95A @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge TPU-95A @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Generic PLA @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Generic PLA @FF C5P.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Adventurer 5M Pro 0.4 Nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 Pro 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 Pro 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 Pro 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5 Pro.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/Flashforge Creator 5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/fdm_adventurer5m_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/fdm_flashforge_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/machine/fdm_machine_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.12mm Standard @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.18mm Standard @FF C5 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.20mm Standard @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.20mm Standard @Flashforge AD5M Pro 0.4 Nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.24mm Standard @FF C5.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.30mm Standard @FF C5 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.32mm Standard @FF C5 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.42mm Standard @FF C5 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.48mm Standard @FF C5 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/0.4mm Standard @FF C5 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/fdm_process_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/fdm_process_flashforge_0.20.json`
+- `server/printing/profiles/vendor/orca-pr13259/Flashforge/process/fdm_process_flashforge_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/LICENSE.txt`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/Generic ABS @System.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/Generic PETG @System.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/Generic PETG HF @System.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/Generic PLA @System.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/Generic TPU @System.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_abs.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_common.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_pet.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_pla.json`
+- `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_tpu.json`
+

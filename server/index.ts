@@ -1,5 +1,5 @@
+import fs from 'node:fs';
 import path from 'node:path';
-import cors from 'cors';
 import express from 'express';
 import { calculateOptimalPricing, estimateTargetingBenchmarks } from '../shared/pricingEngine';
 import type {
@@ -19,8 +19,13 @@ import {
 } from './adapters/officialApiSlots';
 import { submitRequest } from './orchestrator/manager';
 import { createRuntimeRouter } from './routes/runtime';
-import { getScheduler, startRuntime } from './runtime';
+import { createPrintingRouter } from './printing/routes';
+import { PRINTING_HANDLERS } from './printing/agentHandlers';
+import { registerHandlers, startRuntime, tickScheduler } from './runtime';
 import { createAutomationRouter } from './routes/automation';
+import { createAccessRouter, networkReportHandler } from './routes/access';
+import { startListener } from './net';
+import { authMiddleware, isAllowedOrigin, rateLimit, securityHeaders } from './security/auth';
 import { kickQueue } from './jobs/queue';
 import {
   ensureStoreInitialized,
@@ -37,7 +42,9 @@ const isUnifiedMode = process.argv.includes('--unified');
 function createApiRouter() {
   const router = express.Router();
   router.use(createAutomationRouter());
+  router.use(createAccessRouter());
   router.use(createRuntimeRouter());
+  router.use(createPrintingRouter());
 
   router.get('/health', (_req, res) => {
     res.json({
@@ -258,7 +265,7 @@ function createApiRouter() {
         { request: prompt.trim(), projectId: 'default', mode: 'auto_model', provider, input: targetProductId ? { productId: targetProductId } : {} },
         { title: prompt.trim().slice(0, 90) }
       );
-      void getScheduler().tick();
+      tickScheduler();
       const run: AgentTaskRun = {
         id: result.managerTask?.id ?? result.tasks[0]?.id ?? 'n/a',
         agentId,
@@ -310,49 +317,96 @@ function createApiRouter() {
   return router;
 }
 
+/** Áp chính sách origin: chỉ webview Tauri, dev server và chính origin của server được gọi API kèm credential. */
+function originPolicy(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const origin = req.headers.origin;
+  if (origin) {
+    if (!isAllowedOrigin(origin, req.headers.host)) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.status(403).json({ error: 'Origin không được phép' });
+        return;
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-CSRF-Token, Last-Event-ID');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    }
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+}
+
+const WEB_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+/** Tạo app Express dùng chung cho cổng API (desktop/remote) và cổng web unified (dev). */
+export function createApp(distDir: string | null): express.Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 'loopback');
+  app.use(securityHeaders);
+  app.use(originPolicy);
+  app.use(express.json({ limit: '5mb' }));
+  app.use('/api', rateLimit({ windowMs: 60_000, max: 1200, keyPrefix: 'api' }));
+  app.use('/api', authMiddleware);
+  app.use('/api', createApiRouter());
+  app.use('/products', express.static(path.join(ROOT_DIR, 'public', 'products')));
+  if (distDir) {
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && !req.path.startsWith('/api')) res.setHeader('Content-Security-Policy', WEB_CSP);
+      next();
+    });
+    app.use(express.static(distDir, { index: 'index.html' }));
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' || req.path.startsWith('/api')) return next();
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+  return app;
+}
+
+function webDistDir(): string | null {
+  const dir = process.env.DOTO_WEB_DIST ?? path.join(ROOT_DIR, 'dist');
+  return fs.existsSync(path.join(dir, 'index.html')) ? dir : null;
+}
+
 async function bootstrap() {
   ensureStoreInitialized();
+  registerHandlers(PRINTING_HANDLERS);
+  registerHandlers({ network_report: networkReportHandler });
   startRuntime();
 
-  const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: '5mb' }));
-  app.use('/products', express.static(path.join(ROOT_DIR, 'public', 'products')));
-  app.use('/api', createApiRouter());
-
-  app.listen(API_PORT, '0.0.0.0', () => {
-    console.log(`[DoToApp API] Automation & Agent Worker listening on http://localhost:${API_PORT}`);
-  });
+  // Cổng API cũng phục vụ giao diện web (nếu có bản build) để điện thoại/máy tính khác mở cùng origin.
+  await startListener('API + Web', createApp(webDistDir()), API_PORT);
 
   // Đánh thức hàng đợi định kỳ để chạy các job đã đến hạn retry hoặc đã gỡ chặn đăng nhập.
   kickQueue();
   setInterval(kickQueue, 15_000).unref();
 
   if (isUnifiedMode) {
-    const distDir = path.join(ROOT_DIR, 'dist');
-    const webApp = express();
-    webApp.use(cors());
-    webApp.use(express.json({ limit: '5mb' }));
-    webApp.use((req, res, next) => {
-      res.on('finish', () => {
-        if (req.originalUrl.startsWith('/api')) {
-          console.log(`[API] ${req.method} ${req.originalUrl} -> ${res.statusCode}`);
-        }
-      });
-      next();
-    });
-    webApp.use('/api', createApiRouter());
-    webApp.use(express.static(distDir));
-    webApp.use((_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
-
-    webApp.listen(WEB_PORT, '0.0.0.0', () => {
-      console.log(
-        `[DoToApp Unified Server] Production-speed Web + API live at http://localhost:${WEB_PORT}`
-      );
-    });
+    const dist = path.join(ROOT_DIR, 'dist');
+    await startListener('Unified Web', createApp(fs.existsSync(dist) ? dist : null), WEB_PORT);
   }
 }
 
-void bootstrap();
+// Test import module để lấy createApp mà không mở cổng/khởi động runtime.
+if (process.env.DOTO_NO_BOOTSTRAP !== '1') {
+  void bootstrap().catch((error) => {
+    console.error('[DoToApp] Không khởi động được worker:', error);
+    process.exit(1);
+  });
+}
