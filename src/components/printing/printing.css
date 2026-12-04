@@ -1,0 +1,133 @@
+/* 3D Printing Studio — chỉ bổ sung những gì components.css chưa có */
+.printing-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-hairline);
+  padding-bottom: 10px;
+}
+
+.printing-tabs .choice-chip {
+  font-size: 12.5px;
+}
+
+.printing-actionbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.printing-actionbar .field-group {
+  min-width: 180px;
+}
+
+.printing-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 16px;
+}
+
+.printing-kv {
+  display: grid;
+  grid-template-columns: minmax(160px, max-content) 1fr;
+  gap: 6px 14px;
+  font-size: 13px;
+}
+
+.printing-kv dt {
+  color: var(--text-tertiary);
+}
+
+.printing-kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.printing-source {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.printing-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.printing-table-scroll {
+  max-height: 560px;
+  overflow: auto;
+}
+
+.printing-table-scroll .clean-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-surface);
+  z-index: 1;
+}
+
+.printing-table-scroll .clean-table td {
+  padding: 8px 10px;
+  vertical-align: top;
+}
+
+.printing-value {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  max-width: 260px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.printing-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.printing-row-actions .choice-chip {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.printing-preview {
+  width: 100%;
+  height: 460px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-muted);
+  overflow: hidden;
+}
+
+.printing-empty {
+  padding: 28px;
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.printing-issue-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+.printing-issue-list li {
+  margin-bottom: 4px;
+}
+
+.printing-textarea {
+  width: 100%;
+  min-height: 160px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}

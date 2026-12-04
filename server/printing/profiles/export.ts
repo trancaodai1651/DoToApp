@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { PrinterTargetId } from '../../../shared/printing/types';
+import { BAMBU_CONFIG_KEYS } from '../settings/bambuConfigKeys';
+import { resolveProfile, type ResolvedProfile } from './resolver';
+import { machineProfileName, processProfileName, type NozzleVariant } from './targets';
+
+/**
+ * Làm phẳng profile đã ghim (bỏ chuỗi `inherits`) để:
+ *  - nạp vào BambuStudio CLI qua --load-settings / --load-filaments;
+ *  - cài thành vendor bundle "Flashforge" trong bản build sidecar (engines/slicing/scripts).
+ * Chỉ giữ khoá BambuStudio v02.09.02.62 biết (khoá riêng OrcaSlicer bị bỏ và liệt kê trong `droppedKeys`).
+ */
+
+export type ProfileKind = 'machine' | 'process' | 'filament';
+
+const META_KEEP = new Set(['name', 'type', 'from', 'inherits', 'instantiation', 'setting_id', 'version']);
+
+export interface FlatProfile {
+  json: Record<string, unknown>;
+  droppedKeys: string[];
+  sources: string[];
+}
+
+export function flattenProfile(name: string, kind: ProfileKind, options: { from?: string } = {}): FlatProfile {
+  const resolved: ResolvedProfile = resolveProfile(name);
+  const json: Record<string, unknown> = {};
+  const dropped: string[] = [];
+  for (const [key, value] of Object.entries(resolved.values)) {
+    if (META_KEEP.has(key)) continue;
+    if (!BAMBU_CONFIG_KEYS.has(key)) {
+      dropped.push(key);
+      continue;
+    }
+    json[key] = value;
+  }
+  json.type = kind;
+  json.name = name;
+  json.from = options.from ?? 'User';
+  json.inherits = '';
+  json.instantiation = 'true';
+  if (typeof resolved.values.setting_id === 'string') json.setting_id = resolved.values.setting_id;
+  if (typeof resolved.values.version === 'string') json.version = resolved.values.version;
+  return {
+    json: Object.fromEntries(Object.entries(json).sort(([a], [b]) => a.localeCompare(b))),
+    droppedKeys: dropped.sort(),
+    sources: resolved.chain.map((s) => s.file),
+  };
+}
+
+const SAFE_FILE = (name: string) => name.replace(/[^a-zA-Z0-9 ._@-]/g, '_');
+
+/** Ghi file JSON cho CLI; trả về đường dẫn. */
+export function writeSlicerProfileFiles(
+  dir: string,
+  targetId: PrinterTargetId,
+  nozzle: NozzleVariant,
+  filamentProfiles: string[]
+): { settingsFiles: string[]; filamentFiles: string[] } {
+  fs.mkdirSync(dir, { recursive: true });
+  const write = (name: string, kind: ProfileKind) => {
+    const file = path.join(dir, `${kind}-${SAFE_FILE(name)}.json`);
+    fs.writeFileSync(file, `${JSON.stringify(flattenProfile(name, kind).json, null, 2)}\n`);
+    return file;
+  };
+  return {
+    settingsFiles: [write(machineProfileName(targetId, nozzle), 'machine'), write(processProfileName(nozzle), 'process')],
+    filamentFiles: filamentProfiles.map((f) => write(f, 'filament')),
+  };
+}

@@ -1,0 +1,19 @@
+{
+  "bambustudio": {
+    "repo": "bambulab/BambuStudio",
+    "url": "https://github.com/bambulab/BambuStudio.git",
+    "tag": "v02.09.02.62",
+    "commit": "23a33758933e712c6041e1f8f135f7d6b50004aa",
+    "tagObject": "655f38a036af1d733697597e7a6b5c66b592a0b1",
+    "license": "AGPL-3.0",
+    "note": "Tag v02.xx cao nhất tại thời điểm ghim (git ls-remote --tags). Trạng thái release/pre-release không kiểm chứng được từ sandbox (api.github.com bị chặn)."
+  },
+  "flashforgeProfiles": {
+    "repo": "OrcaSlicer/OrcaSlicer",
+    "url": "https://github.com/OrcaSlicer/OrcaSlicer.git",
+    "ref": "refs/pull/13259/head",
+    "commit": "ab0540662ccfa497413e9e65eb13ea770b318cc4",
+    "license": "AGPL-3.0",
+    "vendoredInto": "server/printing/profiles/vendor/orca-pr13259/"
+  }
+}
