@@ -193,6 +193,13 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     usedByAgents: false,
   },
   {
+    path: 'src-tauri/icons/',
+    kind: 'directory',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Bộ biểu tượng ứng dụng chuẩn Windows (.ico), macOS Universal (.icns) và PNG đa độ phân giải.',
+    usedByAgents: false,
+  },
+  {
     path: 'src-tauri/src/lib.rs',
     kind: 'file',
     branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',

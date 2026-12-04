@@ -1,4 +1,4 @@
-name: Build Web, Windows & macOS Universal
+name: Release Web, Windows & macOS Universal
 
 on:
   workflow_dispatch:
@@ -6,46 +6,83 @@ on:
     tags:
       - 'v*'
 
-jobs:
-  build-web:
-    name: Build Web Bundle
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm run agent:verify
-      - run: npm run build
-      - uses: actions/upload-artifact@v4
-        with:
-          name: doto-omnigrowth-web-dist
-          path: dist
+permissions:
+  contents: write
 
-  build-desktop:
-    name: Build Desktop (${{ matrix.label }})
+jobs:
+  publish-desktop:
+    name: Build & Release Desktop (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-latest
             args: --target universal-apple-darwin
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
             label: macOS Universal (Apple Silicon + Intel)
           - platform: windows-latest
             args: --target x86_64-pc-windows-msvc
+            rust_targets: x86_64-pc-windows-msvc
             label: Windows 10/11 (NSIS .exe & .msi)
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || 'x86_64-pc-windows-msvc' }}
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
       - run: npm ci
-      - name: Build Tauri Desktop Bundle
-        run: npx tauri build ${{ matrix.args }}
+
+      - name: Build Tauri Installer & Upload to GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          releaseName: 'DoTo OmniGrowth ${{ startsWith(github.ref, ''refs/tags/'') && github.ref_name || ''v1.0.0'' }}'
+          releaseBody: |
+            ## DoTo OmniGrowth — Bộ Cài Đặt Đa Nền Tảng
+
+            - **Windows 10/11 (64-bit):** Tải tệp `*_x64-setup.exe` hoặc `*_x64_en-US.msi`
+            - **macOS Universal (chạy gốc cả chip Apple Silicon M1/M2/M3/M4 & chip Intel):** Tải tệp `*_universal.dmg`
+            - **Bản Web tĩnh:** Tải tệp `doto-omnigrowth-web-dist.zip`
+
+            > Tất cả phiên bản dùng chung 1 codebase, tích hợp phân hệ Marketing Sản Phẩm (Chạy Ads đa sàn theo bán kính tọa độ, Tối ưu giá bán có lãi, Quản trị 5 MXH) và Hệ thống điều phối & bàn giao 3 AI Agent (`Antigravity`, `Claude`, `Codex`).
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  publish-web:
+    name: Build & Attach Web Bundle
+    needs: publish-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run agent:verify
+      - run: npm run build
+
+      - name: Package Web Dist
+        run: zip -r doto-omnigrowth-web-dist.zip dist
+
+      - name: Attach Web Bundle to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+        run: gh release upload "$RELEASE_TAG" doto-omnigrowth-web-dist.zip --clobber

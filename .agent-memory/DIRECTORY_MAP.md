@@ -141,6 +141,7 @@ DoToApp/
 - `src-tauri/Cargo.toml`: Tệp khai báo phụ thuộc Rust cho Tauri v2.
 - `src-tauri/build.rs`: Kịch bản tiền biên dịch của Tauri.
 - `src-tauri/tauri.conf.json`: Cấu hình cửa sổ ứng dụng, định danh gói `com.dotoapp.omnigrowth` và thiết lập xuất bộ cài Windows (`nsis`, `msi`) + macOS Universal (`dmg`, `app`).
+- `src-tauri/icons/`: Bộ biểu tượng ứng dụng chuẩn hóa (`icon.ico` cho Windows, `icon.icns` cho macOS Universal và các độ phân giải PNG).
 - `src-tauri/capabilities/default.json`: Khai báo quyền truy cập an toàn cho cửa sổ chính trên Tauri v2.
 - `src-tauri/src/lib.rs`: Cung cấp Tauri command `get_desktop_runtime_info` trả về hệ điều hành & kiến trúc chip thực tế cho giao diện.
 - `src-tauri/src/main.rs`: Điểm khởi chạy nhị phân của ứng dụng Desktop trên Windows và macOS.

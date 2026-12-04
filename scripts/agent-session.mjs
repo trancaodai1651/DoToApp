@@ -15,6 +15,7 @@ const IGNORED_DIRS = new Set([
   'dist',
   'target',
   'handoff-logs',
+  'icons',
 ]);
 
 function parseArgs(argv) {

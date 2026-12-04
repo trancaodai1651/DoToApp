@@ -6,11 +6,12 @@
 
 ## 1. Thông Tin Phiên Gần Nhất
 - **Agent thực hiện cuối cùng:** `ANTIGRAVITY`
-- **Thời điểm bàn giao:** `2026-12-04T17:01:55.326Z`
-- **Tóm tắt phiên:** Hoàn thành xây dựng DoTo OmniGrowth v1.0 (Windows, macOS Universal & Web): Dashboard hệ sinh thái hiện có & sắp ra mắt, Studio chạy Ads (FB/Shopee/TikTok) nhắm tuổi-khu vực-thiết bị-giới tính-bán kính tọa độ, Bộ tối ưu chi phí Ads & đề xuất 3 mức giá bán có lời, Quản trị đăng bài/comment/tin nhắn 5 MXH (FB/YT/Threads/IG/TikTok) theo kiến trúc Dual-Adapter, tích hợp 3 AI Agent (Claude/Codex/Antigravity) và bộ nhớ bàn giao .agent-memory/
+- **Thời điểm bàn giao:** `2026-12-04T17:13:38.022Z`
+- **Tóm tắt phiên:** Bổ sung bộ icon Tauri cho Windows & macOS Universal, nâng cấp workflow build-universal.yml tự động xuất bộ cài .exe/.msi/.dmg/.zip lên GitHub Release v1.0.0
 - **Kiểm tra bản đồ thư mục (DIRECTORY_MAP.md):** Đạt 100% (51 file đã mô tả đầy đủ)
 
 ## 2. Các Hạng Mục Đã Hoàn Thành
+- [x] [ANTIGRAVITY] Bổ sung bộ icon Tauri cho Windows & macOS Universal, nâng cấp workflow build-universal.yml tự động xuất bộ cài .exe/.msi/.dmg/.zip lên GitHub Release v1.0.0
 - [x] [ANTIGRAVITY] Hoàn thành xây dựng DoTo OmniGrowth v1.0 (Windows, macOS Universal & Web): Dashboard hệ sinh thái hiện có & sắp ra mắt, Studio chạy Ads (FB/Shopee/TikTok) nhắm tuổi-khu vực-thiết bị-giới tính-bán kính tọa độ, Bộ tối ưu chi phí Ads & đề xuất 3 mức giá bán có lời, Quản trị đăng bài/comment/tin nhắn 5 MXH (FB/YT/Threads/IG/TikTok) theo kiến trúc Dual-Adapter, tích hợp 3 AI Agent (Claude/Codex/Antigravity) và bộ nhớ bàn giao .agent-memory/
 - [x] [ANTIGRAVITY] Hoàn thành yêu cầu: "Chạy chiến dịch Ads trên Facebook, Shopee, TikTok cho nữ 22-35 tuổi bán kính 10km quanh Quận 1, tự tối ưu giá bán có lãi và đăng bài lên cả 5 kênh MXH kèm trả lời comment đang chờ."
 - [x] Khởi tạo chiến dịch Ads "Chiến dịch Đẩy Đơn Đa Sàn — Tối Ưu Bán Kính Địa Lý" trên [facebook, shopee, tiktok] (bán kính 12km)
