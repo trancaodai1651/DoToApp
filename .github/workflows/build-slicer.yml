@@ -1,0 +1,292 @@
+# Build slicer sidecar BambuStudio (AGPL-3.0) cho DoToApp — Windows x64 và macOS Universal (arm64 + x86_64).
+# Làm theo đúng quy trình CI của upstream tại tag ghim (.github/workflows/build_deps.yml, build_bambu.yml, BuildMac.sh).
+# KHÔNG build và KHÔNG đóng gói plugin mạng độc quyền của Bambu Lab.
+# Chi tiết, thời gian build dự kiến, rủi ro và nghĩa vụ AGPL: engines/slicing/README.md
+name: Build Slicer Sidecar (BambuStudio)
+
+on:
+  workflow_dispatch:
+    inputs:
+      rebuild-deps:
+        description: 'Bỏ qua cache và build lại dependencies'
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      rebuild-deps:
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-slicer-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BAMBU_REPO: bambulab/BambuStudio
+  BAMBU_TAG: v02.09.02.62
+  BAMBU_COMMIT: 23a33758933e712c6041e1f8f135f7d6b50004aa
+  NODE_VERSION: '22'
+
+jobs:
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout DoToApp
+        uses: actions/checkout@v4
+        with:
+          path: doto
+
+      - name: Checkout BambuStudio (commit ghim)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAMBU_REPO }}
+          ref: ${{ env.BAMBU_COMMIT }}
+          path: bambu
+          lfs: true
+
+      - name: Xác minh commit
+        shell: bash
+        run: |
+          test "$(git -C bambu rev-parse HEAD)" = "$BAMBU_COMMIT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Cài công cụ Node của DoToApp
+        working-directory: doto
+        run: npm ci --no-audit --no-fund
+
+      - name: Áp patch
+        shell: bash
+        run: bash doto/engines/slicing/scripts/apply-patches.sh doto/engines/slicing/patches bambu "$BAMBU_COMMIT"
+
+      - name: Cài profile Flashforge Creator 5 / 5 Pro
+        working-directory: doto
+        run: npx tsx engines/slicing/scripts/install-flashforge-profiles.ts --bambu-dir ../bambu
+
+      - name: Cache dependencies
+        id: cache-deps
+        if: ${{ !inputs.rebuild-deps }}
+        uses: actions/cache@v4
+        with:
+          path: bambu/deps/build/BambuStudio_dep
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: Cài Perl và pkg-config
+        run: |
+          choco install strawberryperl -y
+          choco install pkgconfiglite -y
+
+      - name: Build dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bambu/deps/build/BambuStudio_dep | Out-Null
+          Set-Location bambu/deps/build
+          cmake ../ -G "Visual Studio 18 2026" -A x64 -DDESTDIR="./BambuStudio_dep" -DCMAKE_BUILD_TYPE=Release -DDEP_DEBUG=OFF
+          msbuild /m ALL_BUILD.vcxproj /p:Configuration=Release
+
+      - name: Build BambuStudio
+        shell: pwsh
+        run: |
+          $sdkRoot = "C:/Program Files (x86)/Windows Kits/10/Include"
+          $sdk = (Get-ChildItem $sdkRoot -Directory | Where-Object { $_.Name -match '^10\.' } | Sort-Object Name -Descending | Select-Object -First 1).FullName
+          Write-Output "Windows SDK: $sdk"
+          New-Item -ItemType Directory -Force -Path bambu/build | Out-Null
+          Set-Location bambu/build
+          cmake .. -G "Visual Studio 18 2026" -A X64 -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0 -DCMAKE_PREFIX_PATH="$env:GITHUB_WORKSPACE\bambu\deps\build\BambuStudio_dep\usr\local" -DCMAKE_INSTALL_PREFIX="../install-dir" -DCMAKE_BUILD_TYPE=Release -DWIN10SDK_PATH="$sdk"
+          cmake --build . --target install --config Release -- -m
+
+      - name: Kiểm tra không có plugin mạng độc quyền
+        shell: bash
+        run: |
+          if find bambu/install-dir -iname '*bambu_networking*' -o -iname '*BambuSource*' | grep -q .; then
+            echo "Phát hiện plugin mạng Bambu trong gói — dừng" >&2
+            exit 1
+          fi
+
+      - name: Smoke test CLI (--help)
+        continue-on-error: true
+        shell: bash
+        run: |
+          exe=bambu/install-dir/bambu-studio-console.exe
+          [ -f "$exe" ] || exe=bambu/install-dir/bambu-studio.exe
+          timeout 120 "$exe" --help | head -n 5
+
+      - name: Đóng gói sidecar
+        shell: bash
+        run: |
+          mkdir -p stage/bambu-slicer
+          cp -R bambu/install-dir/. stage/bambu-slicer/
+          cp bambu/LICENSE stage/bambu-slicer/LICENSE-BambuStudio.txt
+          cp doto/server/printing/profiles/vendor/orca-pr13259/LICENSE.txt stage/bambu-slicer/LICENSE-OrcaSlicer-profiles.txt
+          {
+            echo "BambuStudio ${BAMBU_TAG} (${BAMBU_REPO}@${BAMBU_COMMIT}) — AGPL-3.0"
+            echo "DoToApp build: ${GITHUB_REPOSITORY}@${GITHUB_SHA} (engines/slicing/ = patch + script cài profile)"
+            echo "Mã nguồn tương ứng: https://github.com/${BAMBU_REPO}/tree/${BAMBU_COMMIT} + https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}/engines/slicing"
+          } > stage/bambu-slicer/SOURCE.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bambu-slicer-windows-x64
+          path: stage/
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout DoToApp
+        uses: actions/checkout@v4
+        with:
+          path: doto
+
+      - name: Checkout BambuStudio (commit ghim)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAMBU_REPO }}
+          ref: ${{ env.BAMBU_COMMIT }}
+          path: bambu
+          lfs: true
+
+      - name: Xác minh commit
+        run: test "$(git -C bambu rev-parse HEAD)" = "$BAMBU_COMMIT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Cài công cụ Node của DoToApp
+        working-directory: doto
+        run: npm ci --no-audit --no-fund
+
+      - name: Áp patch
+        run: bash doto/engines/slicing/scripts/apply-patches.sh doto/engines/slicing/patches bambu "$BAMBU_COMMIT"
+
+      - name: Cài profile Flashforge Creator 5 / 5 Pro
+        working-directory: doto
+        run: npx tsx engines/slicing/scripts/install-flashforge-profiles.ts --bambu-dir ../bambu
+
+      - name: Cache dependencies
+        id: cache-deps
+        if: ${{ !inputs.rebuild-deps }}
+        uses: actions/cache@v4
+        with:
+          path: bambu/deps/build/${{ matrix.arch }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+
+      - name: Công cụ build (theo CI upstream, CMake 3.31)
+        run: |
+          brew install automake texinfo nasm yasm x264
+          brew unlink cmake || true
+          brew tap-new "$USER/old-cmake"
+          brew extract --version=3.31.0 cmake "$USER/old-cmake"
+          brew install "$USER/old-cmake/cmake@3.31.0"
+          brew link --overwrite cmake@3.31.0
+          brew pin cmake@3.31.0
+
+      - name: Build dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        working-directory: bambu
+        run: |
+          brew uninstall --ignore-dependencies zstd || true
+          ./BuildMac.sh -d -x -a ${{ matrix.arch }} -t 10.15 -1
+          (cd "deps/build/${{ matrix.arch }}" && find . -mindepth 1 -maxdepth 1 ! -name 'BambuStudio_deps' -exec rm -rf {} +)
+          brew install zstd
+
+      - name: Build BambuStudio
+        working-directory: bambu
+        run: ./BuildMac.sh -s -x -a ${{ matrix.arch }} -t 10.15
+
+      - name: Kiểm tra không có plugin mạng độc quyền
+        run: |
+          app="bambu/build/${{ matrix.arch }}/BambuStudio/BambuStudio.app"
+          test -d "$app"
+          if find "$app" -iname '*bambu_networking*' -o -iname '*BambuSource*' | grep -q .; then
+            echo "Phát hiện plugin mạng Bambu trong gói — dừng" >&2
+            exit 1
+          fi
+          lipo -info "$app/Contents/MacOS/BambuStudio"
+
+      - name: Đóng gói tạm (giữ symlink)
+        run: tar -C "bambu/build/${{ matrix.arch }}/BambuStudio" -czf "bambu-slicer-macos-${{ matrix.arch }}.tar.gz" BambuStudio.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bambu-slicer-macos-${{ matrix.arch }}-intermediate
+          path: bambu-slicer-macos-${{ matrix.arch }}.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  macos-universal:
+    name: macOS Universal (lipo)
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout DoToApp
+        uses: actions/checkout@v4
+        with:
+          path: doto
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bambu-slicer-macos-arm64-intermediate
+          path: in/arm64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bambu-slicer-macos-x86_64-intermediate
+          path: in/x86_64
+
+      - name: Giải nén
+        run: |
+          tar -C in/arm64 -xzf in/arm64/bambu-slicer-macos-arm64.tar.gz
+          tar -C in/x86_64 -xzf in/x86_64/bambu-slicer-macos-x86_64.tar.gz
+
+      - name: lipo -create mọi Mach-O + kiểm tra lipo -info
+        run: |
+          mkdir -p stage/bambu-slicer
+          bash doto/engines/slicing/scripts/make-universal-app.sh in/arm64/BambuStudio.app in/x86_64/BambuStudio.app stage/bambu-slicer/BambuStudio.app
+          lipo -info stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio
+
+      - name: Smoke test CLI (--help)
+        continue-on-error: true
+        run: |
+          stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio --help | head -n 5
+          arch -x86_64 stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio --help | head -n 5
+
+      - name: Giấy phép + nguồn
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/${BAMBU_REPO}/${BAMBU_COMMIT}/LICENSE" -o stage/bambu-slicer/LICENSE-BambuStudio.txt
+          cp doto/server/printing/profiles/vendor/orca-pr13259/LICENSE.txt stage/bambu-slicer/LICENSE-OrcaSlicer-profiles.txt
+          {
+            echo "BambuStudio ${BAMBU_TAG} (${BAMBU_REPO}@${BAMBU_COMMIT}) — AGPL-3.0"
+            echo "DoToApp build: ${GITHUB_REPOSITORY}@${GITHUB_SHA} (engines/slicing/ = patch + script cài profile)"
+            echo "Mã nguồn tương ứng: https://github.com/${BAMBU_REPO}/tree/${BAMBU_COMMIT} + https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}/engines/slicing"
+          } > stage/bambu-slicer/SOURCE.txt
+          tar -C stage -czf bambu-slicer-macos-universal.tar.gz bambu-slicer
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bambu-slicer-macos-universal
+          path: bambu-slicer-macos-universal.tar.gz
+          if-no-files-found: error

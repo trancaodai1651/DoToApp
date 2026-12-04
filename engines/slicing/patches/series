@@ -1,0 +1,7 @@
+# Danh sách patch áp vào BambuStudio v02.09.02.62 (23a33758933e712c6041e1f8f135f7d6b50004aa), theo thứ tự.
+# Mỗi dòng là tên một file .patch trong thư mục này (định dạng `git diff`), áp bằng scripts/apply-patches.sh.
+#
+# Hiện chưa có patch mã nguồn nào: profile Flashforge Creator 5 / 5 Pro được thêm bằng
+# scripts/install-flashforge-profiles.ts (sinh từ dữ liệu vendor đã ghim, không chép tay vào patch).
+# Thêm patch ở đây khi cần sửa mã BambuStudio (ví dụ: hỗ trợ đầy đủ máy 4 đầu in độc lập) — mọi patch
+# là một phần "mã nguồn tương ứng" AGPL-3.0 của sidecar.
