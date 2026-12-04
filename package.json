@@ -1,0 +1,45 @@
+{
+  "name": "doto-omnigrowth",
+  "private": true,
+  "version": "1.0.0",
+  "description": "DoTo OmniGrowth — Cross-Platform Marketing & Multi-AI Agent OS (Windows, macOS Universal & Web)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx server/index.ts",
+    "dev:all": "npm run build && tsx server/index.ts --unified",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "tauri:build:win": "tauri build --target x86_64-pc-windows-msvc",
+    "tauri:build:mac-universal": "tauri build --target universal-apple-darwin",
+    "agent:start": "node scripts/agent-session.mjs start",
+    "agent:verify": "node scripts/agent-session.mjs verify",
+    "agent:finish": "node scripts/agent-session.mjs finish"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.9.0",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "lucide-react": "^0.553.0",
+    "playwright-core": "^1.56.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.4",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.5",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "concurrently": "^9.2.1",
+    "oxlint": "^1.94.0",
+    "tsx": "^4.20.6",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

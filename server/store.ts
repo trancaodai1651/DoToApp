@@ -1,0 +1,453 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  AdsCampaign,
+  AgentProviderId,
+  AgentTaskRun,
+  DirectoryEntryDoc,
+  HandoffSnapshot,
+  ProductItem,
+  SocialInteractionItem,
+  SocialPostItem,
+} from '../shared/types';
+import {
+  ADAPTER_SLOTS,
+  AGENT_PROFILES,
+  FEATURE_MODULES,
+  INITIAL_AGENT_RUNS,
+  INITIAL_CAMPAIGNS,
+  INITIAL_INTERACTIONS,
+  INITIAL_PRODUCTS,
+  INITIAL_SOCIAL_POSTS,
+} from '../src/data/seedData';
+
+const ROOT_DIR = process.cwd();
+const MEMORY_DIR = path.join(ROOT_DIR, '.agent-memory');
+const HANDOFF_LOGS_DIR = path.join(MEMORY_DIR, 'handoff-logs');
+const STATE_FILE = path.join(MEMORY_DIR, 'state.json');
+const HANDOFF_MD_FILE = path.join(MEMORY_DIR, 'HANDOFF.md');
+const PROJECT_MEMORY_MD_FILE = path.join(MEMORY_DIR, 'PROJECT_MEMORY.md');
+const DIRECTORY_MAP_MD_FILE = path.join(MEMORY_DIR, 'DIRECTORY_MAP.md');
+
+export interface AppPersistentState {
+  products: ProductItem[];
+  campaigns: AdsCampaign[];
+  socialPosts: SocialPostItem[];
+  interactions: SocialInteractionItem[];
+  agentRuns: AgentTaskRun[];
+  lastAgent: AgentProviderId;
+  sessionTitle: string;
+  completedItems: string[];
+  inProgressItems: string[];
+  nextStepsForNextAgent: string[];
+  criticalWarnings: string[];
+  lastUpdatedAt: string;
+}
+
+export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
+  {
+    path: 'AGENTS.md',
+    kind: 'file',
+    branchGroup: '01. Giao thức Khởi động AI Agent (Root)',
+    responsibility: 'Quy tắc bắt buộc cho OpenAI Codex & Multi-Agent: đọc HANDOFF.md đầu phiên, cập nhật HANDOFF.md & DIRECTORY_MAP.md cuối phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: 'CLAUDE.md',
+    kind: 'file',
+    branchGroup: '01. Giao thức Khởi động AI Agent (Root)',
+    responsibility: 'Tệp cấu hình tự động nạp khi mở Claude Code: trỏ vào bộ nhớ chung dự án và quy trình bàn giao liên phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: '.antigravity/instructions.md',
+    kind: 'file',
+    branchGroup: '01. Giao thức Khởi động AI Agent (Root)',
+    responsibility: 'Chỉ dẫn chuyên biệt cho Antigravity Agent đảm bảo nối tiếp công việc mượt mà với Claude và Codex.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/',
+    kind: 'directory',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'Thư mục trung tâm lưu trữ bộ nhớ kiến trúc, bản đồ thư mục/file, file bàn giao hiện hành và lịch sử bàn giao.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/HANDOFF.md',
+    kind: 'file',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'File bàn giao công việc chính thức: Agent nào vào làm cũng PHẢI ĐỌC ĐẦU TIÊN và PHẢI GHI LẠI TRƯỚC KHI KẾT THÚC.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/PROJECT_MEMORY.md',
+    kind: 'file',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'Bộ nhớ dài hạn của dự án: lưu kiến trúc Dual-Adapter, công thức tối ưu giá bán, quy ước UI và lộ trình mở rộng.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/DIRECTORY_MAP.md',
+    kind: 'file',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'Sơ đồ giải thích từng nhánh thư mục nhỏ và chức năng cụ thể của từng file trong mã nguồn.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/state.json',
+    kind: 'file',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'Cơ sở dữ liệu JSON đồng bộ chiến dịch Ads, bài đăng MXH, hội thoại khách hàng và nhật ký thực thi AI Agent.',
+    usedByAgents: true,
+  },
+  {
+    path: '.agent-memory/handoff-logs/',
+    kind: 'directory',
+    branchGroup: '02. Bộ Nhớ Chung & Bàn Giao (.agent-memory)',
+    responsibility: 'Lưu trữ bản chụp bàn giao theo dấu thời gian mỗi khi Antigravity, Claude hoặc Codex hoàn thành một phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/agent-session.mjs',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'CLI chạy đầu phiên (agent:start) và cuối phiên (agent:finish) để kiểm증 mọi file đều có trong DIRECTORY_MAP.md và ghi HANDOFF.md.',
+    usedByAgents: true,
+  },
+  {
+    path: 'shared/types.ts',
+    kind: 'file',
+    branchGroup: '04. Lõi Dùng Chung (shared)',
+    responsibility: 'Định nghĩa toàn bộ kiểu TypeScript dùng chung cho Web, Tauri Desktop, Backend Worker và AI Agent.',
+    usedByAgents: true,
+  },
+  {
+    path: 'shared/pricingEngine.ts',
+    kind: 'file',
+    branchGroup: '04. Lõi Dùng Chung (shared)',
+    responsibility: 'Thuật toán độ co giãn cầu & chi phí CPA đề xuất 3 mức giá bán đảm bảo luôn có lời ròng và vẫn hút lượt truy cập/mua hàng.',
+    usedByAgents: true,
+  },
+  {
+    path: 'shared/productAssets.ts',
+    kind: 'file',
+    branchGroup: '04. Lõi Dùng Chung (shared)',
+    responsibility: 'Tài sản ảnh studio sản phẩm nhúng chuẩn Retina đảm bảo hiển thị mượt mà trên Web, Windows và macOS Universal.',
+    usedByAgents: false,
+  },
+  {
+    path: 'server/index.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server)',
+    responsibility: 'Máy chủ Express cung cấp REST API cho giao diện Web và đóng vai trò tiến trình phụ trợ tự động hóa trên Desktop.',
+    usedByAgents: false,
+  },
+  {
+    path: 'server/store.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server)',
+    responsibility: 'Quản lý đọc/ghi bền vững state.json và đồng bộ hai chiều với các file Markdown trong .agent-memory/.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/adapters/channelTypes.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server/adapters)',
+    responsibility: 'Hợp đồng giao tiếp Dual-Adapter tách biệt hoàn toàn logic nghiệp vụ khỏi phương thức kết nối nền tảng.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/adapters/browserSessionAdapter.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server/adapters)',
+    responsibility: 'Thực thi chạy Ads (FB, Shopee, TikTok) và đăng bài/trả lời comment-inbox (FB, YT, Threads, IG, TikTok) qua phiên trình duyệt không cần API.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/adapters/officialApiSlots.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server/adapters)',
+    responsibility: 'Khung chờ cắm API chính thống sau này (Meta Graph v21, Shopee Open Platform v2, TikTok Business v1.3, YouTube Data v3, Threads, IG).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/agents/orchestrator.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server/agents)',
+    responsibility: 'Bộ điều phối Antigravity, Claude, Codex tự thực thi yêu cầu người dùng kèm cơ chế khóa an toàn bắt buộc đọc/ghi file bàn giao.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src-tauri/Cargo.toml',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Cấu hình gói Rust cho Tauri v2 tạo bộ cài siêu nhẹ trên Windows (.msi/.exe) và macOS Universal (Apple Silicon + Intel).',
+    usedByAgents: false,
+  },
+  {
+    path: 'src-tauri/tauri.conf.json',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Khai báo cửa sổ ứng dụng Desktop, cấu hình bundle đa nền tảng Windows NSIS/MSI và macOS Universal.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src-tauri/src/lib.rs',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Mã nguồn Rust cung cấp thông tin hệ điều hành thực thi (Windows/macOS Universal) và cầu nối tới tiến trình tự động hóa.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src-tauri/src/main.rs',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Hàm main khởi chạy ứng dụng Desktop Tauri v2.',
+    usedByAgents: false,
+  },
+  {
+    path: '.github/workflows/build-universal.yml',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (CI/CD)',
+    responsibility: 'Pipeline GitHub Actions tự động biên dịch bản cài Windows x64, bản macOS Universal (--target universal-apple-darwin) và bản Web.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/App.tsx',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src)',
+    responsibility: 'Khung ứng dụng chính quản lý chuyển đổi giữa Tổng quan, Chạy Ads, Tối ưu Giá, Quản trị MXH, AI Agent và Bộ nhớ Bàn giao.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/api/client.ts',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src/api)',
+    responsibility: 'Tầng giao tiếp HTTP tới Backend Worker với cơ chế tự động dự phòng mượt mà khi xem bản tĩnh.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/data/seedData.ts',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src/data)',
+    responsibility: 'Dữ liệu mẫu chuẩn hóa gồm lộ trình tính năng hiện có/sắp ra mắt, sản phẩm mẫu, chiến dịch, bài đăng và tin nhắn khách hàng.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/styles/tokens.css',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src/styles)',
+    responsibility: 'Hệ thống Design Tokens Vanilla CSS (bảng màu Warm Alabaster & Terracotta, font Be Vietnam Pro & JetBrains Mono).',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/styles/layout.css',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src/styles)',
+    responsibility: 'Bố cục App Shell, thanh điều hướng dọc, thanh trạng thái trên cùng và lưới hiển thị co giãn linh hoạt.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/styles/components.css',
+    kind: 'file',
+    branchGroup: '07. Giao Diện Người Dùng Đa Nền Tảng (src/styles)',
+    responsibility: 'Định kiểu chi tiết cho thẻ KPI, bản đồ ghim bán kính địa lý, biểu đồ lợi nhuận theo giá, hộp thư hợp nhất và trình xem bộ nhớ.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/Sidebar.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Thanh điều hướng hiển thị rõ nhóm tính năng Đang hoạt động, nhóm Sắp ra mắt và trạng thái kết nối AI Agent.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/OverviewDashboard.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Dashboard trung tâm thể hiện bức tranh tổng thể các tính năng hiện có (Marketing toàn diện) và lộ trình tính năng sắp ra mắt.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/AdsCampaignStudio.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Trình tạo & quản lý chiến dịch Ads trên Facebook, Shopee, TikTok theo lứa tuổi, khu vực, thiết bị, giới tính và khoảng cách bán kính trên bản đồ.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/PricingOptimizerPanel.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Công cụ tính toán tối ưu chi phí quảng cáo và đề xuất giá thành bán đảm bảo trừ hết quảng cáo vẫn có lời nhưng vẫn hút traffic & đơn hàng.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/SocialOmnichannelHub.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Phân hệ đăng bài, quản lý lịch đăng, trả lời Comment & Tin nhắn trên 5 nền tảng (Facebook, YouTube, Threads, Instagram, TikTok).',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/AiAgentWorkspace.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Giao diện ra lệnh cho Claude, Codex, Antigravity tự thực thi tác vụ Marketing và theo dõi quy trình đọc/ghi bàn giao.',
+    usedByAgents: false,
+  },
+  {
+    path: 'src/components/HandoffMemoryExplorer.tsx',
+    kind: 'file',
+    branchGroup: '08. Các Phân Hệ Giao Diện Chuyên Biệt (src/components)',
+    responsibility: 'Trình kiểm tra trực tiếp file HANDOFF.md, PROJECT_MEMORY.md, sơ đồ từng nhánh thư mục DIRECTORY_MAP.md và xuất bàn giao mới.',
+    usedByAgents: false,
+  },
+];
+
+function safeReadText(filePath: string, fallback: string): string {
+  try {
+    if (fs.existsSync(filePath)) {
+      return fs.readFileSync(filePath, 'utf8');
+    }
+  } catch {
+    // ignore read error
+  }
+  return fallback;
+}
+
+export function renderHandoffMarkdown(state: AppPersistentState): string {
+  const nowIso = state.lastUpdatedAt;
+  return `# BIÊN BẢN BÀN GIAO CÔNG VIỆC LIÊN PHIÊN (HANDOFF.md)
+
+> **QUY TẮC BẮT BUỘC CHO MỌI AI AGENT (ANTIGRAVITY / CLAUDE / CODEX):**
+> 1. **Đầu phiên chạy:** Bắt buộc đọc toàn bộ file này cùng \`.agent-memory/PROJECT_MEMORY.md\` và \`.agent-memory/DIRECTORY_MAP.md\` trước khi sửa code hoặc thực thi nghiệp vụ.
+> 2. **Cuối phiên chạy:** Bắt buộc cập nhật lại file \`HANDOFF.md\` này và ghi bản lưu vào \`.agent-memory/handoff-logs/\` trước khi kết thúc phiên.
+
+## 1. Thông Tin Phiên Gần Nhất
+- **Agent thực hiện cuối cùng:** \`${state.lastAgent.toUpperCase()}\`
+- **Thời điểm cập nhật:** \`${nowIso}\`
+- **Tiêu đề phiên:** ${state.sessionTitle}
+- **Trạng thái hệ thống:** Đang vận hành ổn định (Web + Tauri v2 Windows & macOS Universal)
+
+## 2. Hạng Mục Đã Hoàn Thành
+${state.completedItems.map((item) => `- [x] ${item}`).join('\n')}
+
+## 3. Hạng Mục Đang Chạy / Trạng Thái Nghiệp Vụ Hiện Tại
+- Chiến dịch Ads đang quản lý: **${state.campaigns.length} chiến dịch** (Facebook, Shopee, TikTok — chế độ Dual-Adapter)
+- Bài đăng Mạng xã hội: **${state.socialPosts.length} bài đăng** (Facebook, YouTube, Threads, Instagram, TikTok)
+- Tương tác Comment & Tin nhắn chờ phản hồi: **${state.interactions.filter((i) => i.status !== 'replied').length} hội thoại**
+${state.inProgressItems.map((item) => `- [ ] ${item}`).join('\n')}
+
+## 4. Việc Cần Tiếp Tục Cho Agent Kế Tiếp (Antigravity / Claude / Codex)
+${state.nextStepsForNextAgent.map((step, idx) => `${idx + 1}. ${step}`).join('\n')}
+
+## 5. Lưu Ý Kỹ Thuật & Ràng Buộc Quan Trọng
+${state.criticalWarnings.map((w) => `- **Lưu ý:** ${w}`).join('\n')}
+`;
+}
+
+export function ensureStoreInitialized(): AppPersistentState {
+  fs.mkdirSync(HANDOFF_LOGS_DIR, { recursive: true });
+
+  if (fs.existsSync(STATE_FILE)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as AppPersistentState;
+      return parsed;
+    } catch {
+      // recreate if corrupted
+    }
+  }
+
+  const initial: AppPersistentState = {
+    products: INITIAL_PRODUCTS,
+    campaigns: INITIAL_CAMPAIGNS,
+    socialPosts: INITIAL_SOCIAL_POSTS,
+    interactions: INITIAL_INTERACTIONS,
+    agentRuns: INITIAL_AGENT_RUNS,
+    lastAgent: 'antigravity',
+    sessionTitle: 'Khởi tạo kiến trúc toàn trình DoToApp v1.0 (Web + Windows + macOS Universal)',
+    completedItems: [
+      'Xây dựng Dashboard trung tâm hiển thị phân hệ Marketing đang mở và 5 phân hệ Sắp ra mắt',
+      'Triển khai Studio Chạy Ads (Facebook, Shopee, TikTok) theo lứa tuổi, giới tính, thiết bị, khu vực & bán kính vị trí ghim',
+      'Xây dựng thuật toán Tối ưu chi phí Ads & Đề xuất 3 mức giá bán có lãi ròng vẫn hút traffic và đơn hàng',
+      'Hoàn thiện Social Hub đăng bài, quản lý bài, trả lời Comment & Tin nhắn trên 5 kênh (FB, YT, Threads, IG, TikTok)',
+      'Tích hợp bộ điều phối AI Agent (Claude, Codex, Antigravity) và hệ thống Bộ nhớ chung + File bàn giao .agent-memory/',
+    ],
+    inProgressItems: [
+      'Theo dõi hiệu suất chuyển đổi thực tế của 2 chiến dịch Ads mẫu trên Facebook, Shopee, TikTok',
+      'Chờ người dùng gắn khóa Official API trong tương lai khi muốn chuyển từ Browser Session sang cổng chính thống',
+    ],
+    nextStepsForNextAgent: [
+      'Khi người dùng yêu cầu thêm kịch bản Browser Automation chi tiết cho từng sàn, mở rộng selector trong server/adapters/browserSessionAdapter.ts',
+      'Khi có App ID / Token chính thức từ Meta, Shopee, TikTok, bật cờ configured=true trong server/adapters/officialApiSlots.ts',
+      'Luôn chạy npm run agent:finish sau mỗi phiên chỉnh sửa để kiểm chứng DIRECTORY_MAP.md khớp 100% với cây thư mục thực tế',
+    ],
+    criticalWarnings: [
+      'Tuyệt đối giữ nguyên kiến trúc Dual-Adapter: mọi tính năng mới trong Marketing đều phải chạy được ở chế độ không dùng API chính thống VÀ có interface chờ cho Official API.',
+      'Không vượt CAPTCHA hoặc cơ chế chống bot trái phép; khi sàn yêu cầu xác minh 2FA phải dừng chờ chủ tài khoản xác nhận.',
+      'Mọi file mới thêm vào repo bắt buộc phải khai báo chức năng trong .agent-memory/DIRECTORY_MAP.md.',
+    ],
+    lastUpdatedAt: new Date().toISOString(),
+  };
+
+  saveStateAndSyncHandoff(initial);
+  return initial;
+}
+
+export function saveStateAndSyncHandoff(
+  state: AppPersistentState,
+  writeArchiveLog = false
+): void {
+  fs.mkdirSync(HANDOFF_LOGS_DIR, { recursive: true });
+  state.lastUpdatedAt = new Date().toISOString();
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+
+  const handoffMd = renderHandoffMarkdown(state);
+  fs.writeFileSync(HANDOFF_MD_FILE, handoffMd, 'utf8');
+
+  if (writeArchiveLog) {
+    const safeStamp = state.lastUpdatedAt.replace(/[:.]/g, '-').slice(0, 19);
+    const archivePath = path.join(
+      HANDOFF_LOGS_DIR,
+      `${safeStamp}_${state.lastAgent}.md`
+    );
+    fs.writeFileSync(archivePath, handoffMd, 'utf8');
+  }
+}
+
+export function getFullDashboardPayload() {
+  const state = ensureStoreInitialized();
+  const handoffSnapshot: HandoffSnapshot = {
+    lastUpdatedAt: state.lastUpdatedAt,
+    lastAgent: state.lastAgent,
+    sessionTitle: state.sessionTitle,
+    completedItems: state.completedItems,
+    inProgressItems: state.inProgressItems,
+    nextStepsForNextAgent: state.nextStepsForNextAgent,
+    criticalWarnings: state.criticalWarnings,
+    handoffMarkdown: safeReadText(HANDOFF_MD_FILE, renderHandoffMarkdown(state)),
+    projectMemoryMarkdown: safeReadText(
+      PROJECT_MEMORY_MD_FILE,
+      '# PROJECT_MEMORY.md đang được đồng bộ...'
+    ),
+    directoryMapMarkdown: safeReadText(
+      DIRECTORY_MAP_MD_FILE,
+      '# DIRECTORY_MAP.md đang được đồng bộ...'
+    ),
+    directoryEntries: DIRECTORY_ENTRIES,
+  };
+
+  return {
+    features: FEATURE_MODULES,
+    products: state.products,
+    campaigns: state.campaigns,
+    socialPosts: state.socialPosts,
+    interactions: state.interactions,
+    agents: AGENT_PROFILES,
+    adapterSlots: ADAPTER_SLOTS,
+    agentRuns: state.agentRuns,
+    handoff: handoffSnapshot,
+  };
+}

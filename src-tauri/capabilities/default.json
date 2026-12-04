@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for DoTo OmniGrowth desktop window on Windows and macOS Universal",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
