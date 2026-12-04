@@ -6,11 +6,12 @@
 
 ## 1. Thông Tin Phiên Gần Nhất
 - **Agent thực hiện cuối cùng:** `ANTIGRAVITY`
-- **Thời điểm bàn giao:** `2026-12-04T17:16:09.129Z`
-- **Tóm tắt phiên:** Đồng bộ package-lock.json khớp 100% với package.json để GitHub Actions npm ci build Windows & macOS Universal Release v1.0.0 thành công
+- **Thời điểm bàn giao:** `2026-12-04T17:28:20.197Z`
+- **Tóm tắt phiên:** Bổ sung script npm run tauri cho tauri-apps/tauri-action@v0 để biên dịch và xuất bản bộ cài Windows & macOS Universal vào GitHub Release v1.0.0
 - **Kiểm tra bản đồ thư mục (DIRECTORY_MAP.md):** Đạt 100% (51 file đã mô tả đầy đủ)
 
 ## 2. Các Hạng Mục Đã Hoàn Thành
+- [x] [ANTIGRAVITY] Bổ sung script npm run tauri cho tauri-apps/tauri-action@v0 để biên dịch và xuất bản bộ cài Windows & macOS Universal vào GitHub Release v1.0.0
 - [x] [ANTIGRAVITY] Đồng bộ package-lock.json khớp 100% với package.json để GitHub Actions npm ci build Windows & macOS Universal Release v1.0.0 thành công
 - [x] [ANTIGRAVITY] Bổ sung bộ icon Tauri cho Windows & macOS Universal, nâng cấp workflow build-universal.yml tự động xuất bộ cài .exe/.msi/.dmg/.zip lên GitHub Release v1.0.0
 - [x] [ANTIGRAVITY] Hoàn thành xây dựng DoTo OmniGrowth v1.0 (Windows, macOS Universal & Web): Dashboard hệ sinh thái hiện có & sắp ra mắt, Studio chạy Ads (FB/Shopee/TikTok) nhắm tuổi-khu vực-thiết bị-giới tính-bán kính tọa độ, Bộ tối ưu chi phí Ads & đề xuất 3 mức giá bán có lời, Quản trị đăng bài/comment/tin nhắn 5 MXH (FB/YT/Threads/IG/TikTok) theo kiến trúc Dual-Adapter, tích hợp 3 AI Agent (Claude/Codex/Antigravity) và bộ nhớ bàn giao .agent-memory/
@@ -19,7 +20,6 @@
 - [x] Xây dựng Dashboard trung tâm hiển thị phân hệ Marketing đang mở và 5 phân hệ Sắp ra mắt
 - [x] Triển khai Studio Chạy Ads (Facebook, Shopee, TikTok) theo lứa tuổi, giới tính, thiết bị, khu vực & bán kính vị trí ghim
 - [x] Xây dựng thuật toán Tối ưu chi phí Ads & Đề xuất 3 mức giá bán có lãi ròng vẫn hút traffic và đơn hàng
-- [x] Hoàn thiện Social Hub đăng bài, quản lý bài, trả lời Comment & Tin nhắn trên 5 kênh (FB, YT, Threads, IG, TikTok)
 
 ## 3. Trạng Thái Hiện Tại & Hạng Mục Đang Mở
 - Chiến dịch Ads đang lưu: **4 chiến dịch**
