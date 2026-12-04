@@ -124,6 +124,7 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     currentPriceVnd: 295000,
     recommendedPriceVnd: 269000,
     USP: 'Hạt Arabica Cầu Đất rang mộc mẻ nhỏ kèm phin gốm men ngọc giữ nhiệt chuẩn vị.',
+    stockOnHand: 120,
   },
   {
     id: 'prod-serum-02',
@@ -137,6 +138,7 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     currentPriceVnd: 249000,
     recommendedPriceVnd: 219000,
     USP: 'Chiết xuất rau má tươi chuẩn lạnh, thấm nhanh trong 8 giây, không cồn & hương liệu.',
+    stockOnHand: 85,
   },
   {
     id: 'prod-audio-03',
@@ -150,6 +152,7 @@ export const INITIAL_PRODUCTS: ProductItem[] = [
     currentPriceVnd: 1490000,
     recommendedPriceVnd: 1299000,
     USP: 'Chống ồn chủ động -42dB, thời lượng pin 55 giờ, đệm tai da protein thoáng khí.',
+    stockOnHand: 40,
   },
 ];
 

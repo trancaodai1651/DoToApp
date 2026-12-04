@@ -1,9 +1,11 @@
 import {
   BarChart3,
   Bot,
+  Boxes,
   Calculator,
   Clock,
   FolderGit2,
+  KeyRound,
   Megaphone,
   MessageSquareShare,
   MonitorSmartphone,
@@ -18,6 +20,8 @@ export type NavTabId =
   | 'ads_studio'
   | 'pricing_optimizer'
   | 'social_hub'
+  | 'browser_accounts'
+  | 'inventory_sync'
   | 'ai_agents'
   | 'handoff_memory';
 
@@ -26,6 +30,8 @@ interface SidebarProps {
   onSelectTab: (tab: NavTabId) => void;
   campaignCount: number;
   unrepliedCount: number;
+  /** Số tác vụ trình duyệt đang chờ hoặc cần xử lý. */
+  automationPendingCount: number;
   lastAgent: AgentProviderId;
   upcomingModules: FeatureModuleInfo[];
   runtimeLabel: string;
@@ -36,6 +42,7 @@ export function Sidebar({
   onSelectTab,
   campaignCount,
   unrepliedCount,
+  automationPendingCount,
   lastAgent,
   upcomingModules,
   runtimeLabel,
@@ -67,6 +74,17 @@ export function Sidebar({
       label: 'Đăng Bài & Inbox 5 MXH',
       icon: MessageSquareShare,
       badge: unrepliedCount > 0 ? unrepliedCount : undefined,
+    },
+    {
+      id: 'browser_accounts',
+      label: 'Tài khoản & Trình duyệt',
+      icon: KeyRound,
+      badge: automationPendingCount > 0 ? automationPendingCount : undefined,
+    },
+    {
+      id: 'inventory_sync',
+      label: 'Kho & Đồng bộ sàn',
+      icon: Boxes,
     },
     {
       id: 'ai_agents',

@@ -49,3 +49,18 @@ Xây dựng hệ điều hành thương mại & tăng trưởng đa nền tảng
 ## 4. Quy Ước Mở Rộng Dành Cho Agent Kế Tiếp
 1. Khi cắm Official API thật cho bất kỳ nền tảng nào: Chỉ cần triển khai hàm gọi HTTP thực trong `server/adapters/officialApiSlots.ts` và đổi `configured: true` trong `ADAPTER_SLOTS` (`src/data/seedData.ts`), toàn bộ UI phía trên không cần viết lại.
 2. Khi mở khóa 1 trong 5 tính năng "Sắp ra mắt" (ví dụ Quản lý kho OMS): Đổi `category: 'active'` trong `FEATURE_MODULES`, tạo component mới trong `src/components/`, đăng ký tab vào `Sidebar.tsx` và ghi mô tả file mới vào `.agent-memory/DIRECTORY_MAP.md`.
+
+---
+
+## 5. Quyết Định Kiến Trúc v1.1.0 — Trình Duyệt Thật, Hàng Đợi & Đồng Bộ Đa Sàn
+- **Profile trình duyệt bền vững theo tài khoản:** mỗi tài khoản có một thư mục profile trong `.doto-data/browser-profiles/<id>`. Người dùng tự đăng nhập trong cửa sổ Chrome/Edge thật. App không đọc và không lưu mật khẩu; phiên được giữ bởi cookie của profile.
+- **Chrome/Edge đã cài là engine mặc định** (không đóng gói Chromium vào installer). `DOTO_CHROME_PATH` ghi đè. Nếu không có, app đề nghị cài Chromium riêng của Playwright.
+- **Một profile, một tiến trình:** job chạy tuần tự. Khi cửa sổ đăng nhập của tài khoản đang mở, job của tài khoản đó chờ.
+- **Dừng khi cần người:** checkpoint, 2FA, CAPTCHA hoặc phiên hết hạn chuyển job sang `needs_human`. Không tự thử lại và không cố vượt. Không thêm kỹ thuật chống phát hiện bot.
+- **Kịch bản dạng dữ liệu:** công thức trong `server/browser/recipes.ts` là danh sách bước. Khi sàn đổi giao diện, chỉ sửa danh sách đó. Mọi selector đều chưa kiểm thử trên tài khoản thật.
+- **Chạy ads an toàn mặc định:** robot chỉ điền chiến dịch nháp. `autoPublish` (mặc định tắt) cho phép tự bấm Publish khi người dùng chủ động bật.
+- **Tồn kho nội bộ là nguồn sự thật:** `ProductItem.stockOnHand` quyết định số lượng hiển thị trên mỗi sàn qua `allocationPercent`. Job `sync_stock` đọc lại tồn kho lúc chạy, nên job cũ không ghi đè số mới. Job trùng được gộp.
+- **Ghi state qua một đường duy nhất:** `mutateState` trong `server/store.ts`. Route không giữ state qua `await`, vì worker có thể ghi giữa chừng.
+- **Desktop mang theo worker:** bản release Tauri spawn `resources/worker/bin/node server.mjs` với `DOTO_DATA_DIR` là thư mục app-data. Node runtime đóng gói sẵn; macOS dùng binary universal gộp bằng `lipo` và ký ad-hoc lại.
+- **Trả lời comment/DM chưa tự động hóa:** adapter trả `ok: false`, không báo thành công giả.
+- **Quy ước vẫn giữ:** Dual-Adapter (`BrowserSessionAdapter` + `officialApiSlots`), Vanilla CSS, mọi file mới được ghi vào `DIRECTORY_MAP.md`.

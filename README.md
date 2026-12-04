@@ -50,6 +50,21 @@ Dự án cũng tích hợp sẵn GitHub Actions tại `.github/workflows/build-u
 
 ---
 
+## 3b. Tài Khoản Trình Duyệt, Hàng Đợi Tự Động Hóa & Kho Đa Sàn (v1.1.0)
+
+- **Yêu cầu:** máy có **Google Chrome** hoặc **Microsoft Edge** (Edge có sẵn trên Windows 10/11). Nếu không có, bấm "Cài Chromium" trong tab *Tài khoản & Trình duyệt*.
+- **Đăng nhập:** tab *Tài khoản & Trình duyệt* → "Mở đăng nhập" → tự đăng nhập trong cửa sổ hiện ra → đóng cửa sổ. App không lưu mật khẩu; phiên được giữ trong `.doto-data/browser-profiles/`.
+- **Xác minh 2FA / CAPTCHA:** app dừng ở trạng thái *Cần xử lý*. Mở cửa sổ đăng nhập, hoàn tất xác minh, đóng cửa sổ, rồi bấm *Thử lại*.
+- **Chạy ads:** chiến dịch mặc định chỉ điền bản nháp. Bật "Tự bấm Publish" chỉ khi bạn muốn tiền quảng cáo chạy ngay.
+- **Đồng bộ kho:** tab *Kho & Đồng bộ sàn*. Điều chỉnh tồn hoặc ghi nhận đơn bán, số lượng mới được đưa lên Shopee và TikTok Shop.
+- **Kiểm thử engine:** `npm test` (chạy unit test đồng bộ kho và kịch bản trình duyệt trên trang cục bộ).
+- **Đóng gói worker cho Desktop:** `npm run worker:bundle` (CI chạy bước này trước khi build Tauri).
+
+> ⚠️ Tự động hóa thao tác trên Shopee, TikTok Shop, Meta có thể vi phạm điều khoản nền tảng và khiến tài khoản bị hạn chế. Ưu tiên API chính thức khi đã có khóa; slot `server/adapters/officialApiSlots.ts` được giữ sẵn cho việc đó.
+> Các công thức thao tác (`server/browser/recipes.ts`) chưa được kiểm thử trên tài khoản thật; giao diện sàn thay đổi thường xuyên.
+
+---
+
 ## 4. Quy Trình Chuyển Đổi Giữa Antigravity · Claude · Codex
 
 Mọi AI Agent đều tuân thủ quy trình 3 lệnh:

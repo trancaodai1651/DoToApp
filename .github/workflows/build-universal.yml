@@ -43,13 +43,33 @@ jobs:
 
       - run: npm ci
 
+      - name: Bundle automation worker (Windows x64)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node scripts/build-worker.mjs
+
+      - name: Bundle automation worker (macOS Universal Node runtime)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          NODE_VER="$(node -p process.version)"
+          # setup-node trên runner này là một slice; lấy slice còn lại rồi gộp thành binary universal.
+          curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-darwin-x64.tar.gz" -o node-x64.tar.gz
+          tar -xzf node-x64.tar.gz
+          lipo -create "$(node -p process.execPath)" "node-${NODE_VER}-darwin-x64/bin/node" -output node-universal
+          # lipo làm mất chữ ký; ký ad-hoc lại để macOS chạy được binary bên trong app.
+          codesign --force --sign - node-universal
+          chmod +x node-universal
+          node scripts/build-worker.mjs --node-binary="$PWD/node-universal"
+          lipo -info src-tauri/resources/worker/bin/node
+
       - name: Build Tauri Installer & Upload to GitHub Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-          releaseName: 'DoTo OmniGrowth ${{ startsWith(github.ref, ''refs/tags/'') && github.ref_name || ''v1.0.0'' }}'
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0' }}
+          releaseName: 'DoTo OmniGrowth ${{ startsWith(github.ref, ''refs/tags/'') && github.ref_name || ''v1.1.0'' }}'
           releaseBody: |
             ## DoTo OmniGrowth — Bộ Cài Đặt Đa Nền Tảng
 
@@ -57,7 +77,14 @@ jobs:
             - **macOS Universal (chạy gốc cả chip Apple Silicon M1/M2/M3/M4 & chip Intel):** Tải tệp `*_universal.dmg`
             - **Bản Web tĩnh:** Tải tệp `doto-omnigrowth-web-dist.zip`
 
-            > Tất cả phiên bản dùng chung 1 codebase, tích hợp phân hệ Marketing Sản Phẩm (Chạy Ads đa sàn theo bán kính tọa độ, Tối ưu giá bán có lãi, Quản trị 5 MXH) và Hệ thống điều phối & bàn giao 3 AI Agent (`Antigravity`, `Claude`, `Codex`).
+            ### Có gì trong v1.1.0
+            - Tài khoản & Trình duyệt: đăng nhập Facebook, Instagram, Threads, YouTube, TikTok, Shopee Seller, TikTok Shop Seller trong cửa sổ Chrome/Edge thật. App không lưu mật khẩu.
+            - Hàng đợi tự động hóa: đăng bài, chạy ads (mặc định chỉ điền nháp), thêm/cập nhật sản phẩm. Gặp 2FA/CAPTCHA thì dừng và chờ bạn xử lý.
+            - Kho & đồng bộ sàn: tồn kho nội bộ là nguồn sự thật, tự đưa số lượng mới lên Shopee và TikTok Shop, gộp job trùng.
+
+            > Yêu cầu: máy cần cài Google Chrome hoặc Microsoft Edge (Edge có sẵn trên Windows 10/11).
+            > Installer chưa ký số nên Windows SmartScreen và macOS Gatekeeper có thể cảnh báo khi cài lần đầu.
+            > Các công thức thao tác trên sàn chưa được kiểm thử trên tài khoản thật; xem `server/browser/recipes.ts`.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
@@ -76,6 +103,7 @@ jobs:
 
       - run: npm ci
       - run: npm run agent:verify
+      - run: npm test
       - run: npm run build
 
       - name: Package Web Dist
@@ -84,5 +112,5 @@ jobs:
       - name: Attach Web Bundle to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0' }}
         run: gh release upload "$RELEASE_TAG" doto-omnigrowth-web-dist.zip --clobber

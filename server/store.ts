@@ -4,11 +4,14 @@ import type {
   AdsCampaign,
   AgentProviderId,
   AgentTaskRun,
+  AutomationJob,
+  ChannelListing,
   DirectoryEntryDoc,
   HandoffSnapshot,
   ProductItem,
   SocialInteractionItem,
   SocialPostItem,
+  StockSyncEvent,
 } from '../shared/types';
 import {
   ADAPTER_SLOTS,
@@ -20,9 +23,9 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_SOCIAL_POSTS,
 } from '../src/data/seedData';
+import { MEMORY_DIR } from './paths';
+import { ensureListingsForProduct, type SyncState } from './sync/inventory';
 
-const ROOT_DIR = process.cwd();
-const MEMORY_DIR = path.join(ROOT_DIR, '.agent-memory');
 const HANDOFF_LOGS_DIR = path.join(MEMORY_DIR, 'handoff-logs');
 const STATE_FILE = path.join(MEMORY_DIR, 'state.json');
 const HANDOFF_MD_FILE = path.join(MEMORY_DIR, 'HANDOFF.md');
@@ -35,6 +38,12 @@ export interface AppPersistentState {
   socialPosts: SocialPostItem[];
   interactions: SocialInteractionItem[];
   agentRuns: AgentTaskRun[];
+  /** Hàng đợi tác vụ trình duyệt (đăng bài, chạy ads, thêm/đồng bộ sản phẩm). */
+  jobs: AutomationJob[];
+  /** Trạng thái sản phẩm trên từng sàn thương mại điện tử. */
+  listings: ChannelListing[];
+  /** Nhật ký thay đổi tồn kho và số lượng đã đẩy lên sàn. */
+  stockEvents: StockSyncEvent[];
   lastAgent: AgentProviderId;
   sessionTitle: string;
   completedItems: string[];
@@ -186,6 +195,13 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     usedByAgents: false,
   },
   {
+    path: 'src-tauri/Cargo.lock',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Khóa phiên bản crate Rust (sinh bởi cargo) để bản build Windows và macOS Universal tái lập được.',
+    usedByAgents: false,
+  },
+  {
     path: 'src-tauri/tauri.conf.json',
     kind: 'file',
     branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
@@ -311,6 +327,104 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     responsibility: 'Trình kiểm tra trực tiếp file HANDOFF.md, PROJECT_MEMORY.md, sơ đồ từng nhánh thư mục DIRECTORY_MAP.md và xuất bàn giao mới.',
     usedByAgents: false,
   },
+  {
+    path: 'server/paths.ts',
+    kind: 'file',
+    branchGroup: '05. Máy chủ Tự động hóa (server)',
+    responsibility: 'Đường dẫn dữ liệu chạy của worker: DOTO_DATA_DIR (app-data khi cài Desktop), .doto-data/browser-profiles và .agent-memory.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/accounts.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Danh sách 7 tài khoản (Facebook, Instagram, Threads, YouTube, TikTok, Shopee Seller, TikTok Shop Seller): URL đăng nhập và tên cookie phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/session.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Mở cửa sổ Chrome/Edge để người dùng tự đăng nhập, kiểm tra phiên bằng cookie, cấp profile cho job; không lưu mật khẩu.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/steps.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Bộ thực thi kịch bản theo bước (goto, fill, click, upload, expectText); dừng với NeedsHumanError khi gặp checkpoint/xác minh.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/steps.test.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Kiểm thử bộ thực thi kịch bản trên trang HTML cục bộ bằng Chromium thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/recipes.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Công thức thao tác theo sàn và loại tác vụ (đăng bài, chạy ads nháp, thêm/cập nhật sản phẩm, đồng bộ tồn kho). Selector chưa kiểm thử trên tài khoản thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/jobs/queue.ts',
+    kind: 'file',
+    branchGroup: '07. Hàng Đợi Tự Động Hóa (server/jobs)',
+    responsibility: 'Hàng đợi job chạy tuần tự: queued → running → succeeded/failed/needs_human, retry có độ trễ, chờ khi cửa sổ đăng nhập đang mở.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/sync/inventory.ts',
+    kind: 'file',
+    branchGroup: '08. Đồng Bộ Sản Phẩm & Tồn Kho (server/sync)',
+    responsibility: 'Engine thuần đồng bộ tồn kho và sản phẩm giữa Shopee và TikTok Shop: tỉ lệ phân bổ, gộp job trùng, cập nhật listing sau khi job xong.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/sync/inventory.test.ts',
+    kind: 'file',
+    branchGroup: '08. Đồng Bộ Sản Phẩm & Tồn Kho (server/sync)',
+    responsibility: 'Unit test cho engine đồng bộ tồn kho (node:test).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/routes/automation.ts',
+    kind: 'file',
+    branchGroup: '09. Route Tự Động Hóa (server/routes)',
+    responsibility: 'REST route cho tài khoản trình duyệt, hàng đợi job, sản phẩm, tồn kho, bán hàng theo sàn và tỉ lệ hiển thị.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src/components/BrowserAccountsPanel.tsx',
+    kind: 'file',
+    branchGroup: '10. Giao Diện Tự Động Hóa (src/components)',
+    responsibility: 'Tab "Tài khoản & Trình duyệt": thẻ 7 tài khoản (mở đăng nhập, kiểm tra phiên, đóng cửa sổ) và hàng đợi job có nhật ký, thử lại.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src/components/InventorySyncPanel.tsx',
+    kind: 'file',
+    branchGroup: '10. Giao Diện Tự Động Hóa (src/components)',
+    responsibility: 'Tab "Kho & Đồng bộ sàn": bảng sản phẩm × Shopee × TikTok Shop, nhập/xuất kho, ghi nhận bán, tỉ lệ hiển thị, form thêm sản phẩm, nhật ký đồng bộ.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/build-worker.mjs',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Đóng gói worker cho Desktop: bundle server bằng esbuild, copy playwright-core, ảnh sản phẩm và binary Node vào src-tauri/resources/worker.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src-tauri/resources/worker/README.md',
+    kind: 'file',
+    branchGroup: '11. Worker đóng gói cho Desktop (src-tauri/resources)',
+    responsibility: 'Ghi chú: các tệp trong thư mục này (server.mjs, bin/, node_modules/, public/) do build-worker.mjs sinh ra và không commit.',
+    usedByAgents: true,
+  },
 ];
 
 function safeReadText(filePath: string, fallback: string): string {
@@ -355,24 +469,46 @@ ${state.criticalWarnings.map((w) => `- **Lưu ý:** ${w}`).join('\n')}
 `;
 }
 
+/**
+ * Bổ sung các trường của phiên bản mới cho state.json cũ (v1.0.0 không có jobs/listings/stockOnHand).
+ * Hàm này chỉ sửa đối tượng trong bộ nhớ; state được ghi lại ở lần lưu kế tiếp.
+ */
+function migrateState(state: AppPersistentState): AppPersistentState {
+  state.jobs ??= [];
+  state.listings ??= [];
+  state.stockEvents ??= [];
+  for (const product of state.products) {
+    if (typeof product.stockOnHand !== 'number') {
+      product.stockOnHand = INITIAL_PRODUCTS.find((p) => p.id === product.id)?.stockOnHand ?? 0;
+    }
+  }
+  for (const product of state.products) {
+    ensureListingsForProduct(state as SyncState, product);
+  }
+  return state;
+}
+
 export function ensureStoreInitialized(): AppPersistentState {
   fs.mkdirSync(HANDOFF_LOGS_DIR, { recursive: true });
 
   if (fs.existsSync(STATE_FILE)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as AppPersistentState;
-      return parsed;
+      return migrateState(parsed);
     } catch {
       // recreate if corrupted
     }
   }
 
   const initial: AppPersistentState = {
-    products: INITIAL_PRODUCTS,
+    products: INITIAL_PRODUCTS.map((p) => ({ ...p })),
     campaigns: INITIAL_CAMPAIGNS,
     socialPosts: INITIAL_SOCIAL_POSTS,
     interactions: INITIAL_INTERACTIONS,
     agentRuns: INITIAL_AGENT_RUNS,
+    jobs: [],
+    listings: [],
+    stockEvents: [],
     lastAgent: 'antigravity',
     sessionTitle: 'Khởi tạo kiến trúc toàn trình DoToApp v1.0 (Web + Windows + macOS Universal)',
     completedItems: [
@@ -399,8 +535,30 @@ export function ensureStoreInitialized(): AppPersistentState {
     lastUpdatedAt: new Date().toISOString(),
   };
 
+  migrateState(initial);
   saveStateAndSyncHandoff(initial);
   return initial;
+}
+
+/**
+ * Ghi state.json mà KHÔNG ghi lại HANDOFF.md (dùng cho thay đổi nhỏ như trạng thái job).
+ * Chạy đồng bộ nên không có hai thao tác nào xen kẽ khi đang ghi.
+ */
+export function persistState(state: AppPersistentState): void {
+  fs.mkdirSync(MEMORY_DIR, { recursive: true });
+  state.lastUpdatedAt = new Date().toISOString();
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+}
+
+/**
+ * Đọc state mới nhất, áp một thay đổi đồng bộ, rồi ghi lại.
+ * Mọi thay đổi (route HTTP hoặc worker chạy job) đều đi qua đây để không ghi đè lên nhau.
+ */
+export function mutateState<T>(fn: (state: AppPersistentState) => T): T {
+  const state = ensureStoreInitialized();
+  const result = fn(state);
+  persistState(state);
+  return result;
 }
 
 export function saveStateAndSyncHandoff(

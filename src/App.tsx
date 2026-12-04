@@ -9,12 +9,18 @@ import {
 import type {
   AdsCampaign,
   AgentProviderId,
+  AutomationJob,
   ExecutionMode,
   SocialPostItem,
 } from '../shared/types';
 import {
   applyProductOptimalPriceApi,
   createAdsCampaignApi,
+  fetchAutomationJobs,
+  fetchBrowserAccounts,
+  fetchInventory,
+  type BrowserAccountsSnapshot,
+  type InventorySnapshot,
   createSocialPostApi,
   deleteSocialPostApi,
   fetchDashboardBundle,
@@ -24,6 +30,8 @@ import {
   type DashboardBundle,
 } from './api/client';
 import { AdsCampaignStudio } from './components/AdsCampaignStudio';
+import { BrowserAccountsPanel } from './components/BrowserAccountsPanel';
+import { InventorySyncPanel } from './components/InventorySyncPanel';
 import { AiAgentWorkspace } from './components/AiAgentWorkspace';
 import { HandoffMemoryExplorer } from './components/HandoffMemoryExplorer';
 import { OverviewDashboard } from './components/OverviewDashboard';
@@ -39,6 +47,35 @@ export default function App() {
   const [bundle, setBundle] = useState<DashboardBundle | null>(null);
   const [liveBackend, setLiveBackend] = useState<boolean>(false);
   const [runtimeLabel, setRuntimeLabel] = useState<string>('Web App');
+  const [accountsSnapshot, setAccountsSnapshot] = useState<BrowserAccountsSnapshot | null>(null);
+  const [jobs, setJobs] = useState<AutomationJob[]>([]);
+  const [inventory, setInventory] = useState<InventorySnapshot | null>(null);
+
+  /** Làm mới tài khoản, hàng đợi và tồn kho. Lỗi mạng được bỏ qua để giao diện không bị trắng. */
+  const refreshAutomation = useCallback(async () => {
+    try {
+      const [accounts, jobList, inv] = await Promise.all([
+        fetchBrowserAccounts(),
+        fetchAutomationJobs(),
+        fetchInventory(),
+      ]);
+      setAccountsSnapshot(accounts);
+      setJobs(jobList);
+      setInventory(inv);
+    } catch {
+      setAccountsSnapshot(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Lần đầu chạy ở hàng đợi tác vụ kế tiếp để không gọi setState đồng bộ trong effect.
+    const first = window.setTimeout(() => void refreshAutomation(), 0);
+    const timer = window.setInterval(() => void refreshAutomation(), 3000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [refreshAutomation]);
 
   const loadAll = useCallback(async () => {
     const res = await fetchDashboardBundle();
@@ -87,6 +124,9 @@ export default function App() {
   );
   const unrepliedCount = bundle.interactions.filter(
     (i) => i.status !== 'replied'
+  ).length;
+  const automationPendingCount = jobs.filter(
+    (j) => j.status === 'queued' || j.status === 'running' || j.status === 'needs_human'
   ).length;
 
   const handleCreateCampaign = async (
@@ -197,6 +237,7 @@ export default function App() {
         onSelectTab={setActiveTab}
         campaignCount={bundle.campaigns.length}
         unrepliedCount={unrepliedCount}
+        automationPendingCount={automationPendingCount}
         lastAgent={bundle.handoff.lastAgent}
         upcomingModules={upcomingModules}
         runtimeLabel={runtimeLabel}
@@ -282,6 +323,27 @@ export default function App() {
               products={bundle.products}
               agentRuns={bundle.agentRuns}
               onExecuteAgentTask={handleExecuteAgentTask}
+            />
+          )}
+
+          {activeTab === 'browser_accounts' && (
+            <BrowserAccountsPanel
+              live={liveBackend}
+              snapshot={accountsSnapshot}
+              jobs={jobs}
+              onChanged={refreshAutomation}
+            />
+          )}
+
+          {activeTab === 'inventory_sync' && (
+            <InventorySyncPanel
+              live={liveBackend}
+              inventory={inventory}
+              jobs={jobs}
+              onChanged={async () => {
+                await refreshAutomation();
+                await loadAll();
+              }}
             />
           )}
 

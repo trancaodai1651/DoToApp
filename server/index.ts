@@ -17,9 +17,12 @@ import {
   ReservedOfficialSocialApiAdapter,
 } from './adapters/officialApiSlots';
 import { executeAgentMarketingTask } from './agents/orchestrator';
+import { createAutomationRouter } from './routes/automation';
+import { kickQueue } from './jobs/queue';
 import {
   ensureStoreInitialized,
   getFullDashboardPayload,
+  mutateState,
   saveStateAndSyncHandoff,
 } from './store';
 
@@ -30,6 +33,7 @@ const isUnifiedMode = process.argv.includes('--unified');
 
 function createApiRouter() {
   const router = express.Router();
+  router.use(createAutomationRouter());
 
   router.get('/health', (_req, res) => {
     res.json({
@@ -92,11 +96,17 @@ function createApiRouter() {
       receipts.push(await adapter.deployCampaign(campaign));
     }
 
-    state.campaigns.unshift(campaign);
-    state.completedItems.unshift(
-      `Khởi tạo chiến dịch Ads "${campaign.name}" trên [${campaign.platforms.join(', ')}] (bán kính ${campaign.targeting.geoPin.radiusKm}km)`
-    );
-    saveStateAndSyncHandoff(state, false);
+    if (campaign.executionMode === 'browser_session') {
+      campaign.status = 'draft_ready';
+    }
+    mutateState((latest) => {
+      latest.campaigns.unshift(campaign);
+      latest.completedItems.unshift(
+        `Khởi tạo chiến dịch Ads "${campaign.name}" trên [${campaign.platforms.join(', ')}] (bán kính ${campaign.targeting.geoPin.radiusKm}km)`
+      );
+    });
+    saveStateAndSyncHandoff(ensureStoreInitialized(), false);
+    kickQueue();
 
     res.json({ campaign, receipts });
   });
@@ -135,7 +145,6 @@ function createApiRouter() {
 
   router.post('/social/posts', async (req, res) => {
     const body = req.body as Omit<SocialPostItem, 'id' | 'stats'>;
-    const state = ensureStoreInitialized();
 
     const post: SocialPostItem = {
       ...body,
@@ -157,11 +166,17 @@ function createApiRouter() {
       receipts.push(await adapter.publishPost(post));
     }
 
-    state.socialPosts.unshift(post);
-    state.completedItems.unshift(
-      `Đăng/lên lịch bài viết "${post.title}" trên [${post.platforms.join(', ')}]`
-    );
-    saveStateAndSyncHandoff(state, false);
+    if (post.executionMode === 'browser_session') {
+      post.status = 'queued_browser';
+    }
+    mutateState((latest) => {
+      latest.socialPosts.unshift(post);
+      latest.completedItems.unshift(
+        `Đăng/lên lịch bài viết "${post.title}" trên [${post.platforms.join(', ')}]`
+      );
+    });
+    saveStateAndSyncHandoff(ensureStoreInitialized(), false);
+    kickQueue();
 
     res.json({ post, receipts });
   });
@@ -195,16 +210,26 @@ function createApiRouter() {
 
     const receipt = await adapter.sendInteractionReply(interaction, replyText);
 
-    interaction.status = 'replied';
-    interaction.finalReply = replyText;
-    interaction.repliedVia = mode;
-    interaction.repliedBy = agentId;
-    state.completedItems.unshift(
-      `Phản hồi ${interaction.kind === 'comment' ? 'comment' : 'tin nhắn'} của ${interaction.customerName} trên ${interaction.channel.toUpperCase()}`
-    );
-    saveStateAndSyncHandoff(state, false);
+    if (!receipt.ok) {
+      res.status(501).json({ error: receipt.humanReviewNote ?? 'Chưa hỗ trợ trả lời tự động', receipt });
+      return;
+    }
 
-    res.json({ interaction, receipt });
+    const updated = mutateState((latest) => {
+      const target = latest.interactions.find((item) => item.id === id);
+      if (!target) return undefined;
+      target.status = 'replied';
+      target.finalReply = replyText;
+      target.repliedVia = mode;
+      target.repliedBy = agentId;
+      latest.completedItems.unshift(
+        `Phản hồi ${target.kind === 'comment' ? 'comment' : 'tin nhắn'} của ${target.customerName} trên ${target.channel.toUpperCase()}`
+      );
+      return target;
+    });
+    saveStateAndSyncHandoff(ensureStoreInitialized(), false);
+
+    res.json({ interaction: updated ?? interaction, receipt });
   });
 
   router.post('/agents/execute', async (req, res) => {
@@ -261,6 +286,10 @@ async function bootstrap() {
   app.listen(API_PORT, '0.0.0.0', () => {
     console.log(`[DoToApp API] Automation & Agent Worker listening on http://localhost:${API_PORT}`);
   });
+
+  // Đánh thức hàng đợi định kỳ để chạy các job đã đến hạn retry hoặc đã gỡ chặn đăng nhập.
+  kickQueue();
+  setInterval(kickQueue, 15_000).unref();
 
   if (isUnifiedMode) {
     const distDir = path.join(ROOT_DIR, 'dist');

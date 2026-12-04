@@ -25,3 +25,10 @@ src-tauri/gen
 *.njsproj
 *.sln
 *.sw?
+
+# Desktop worker đóng gói (sinh ra bởi scripts/build-worker.mjs) và dữ liệu chạy cục bộ
+src-tauri/resources/worker/bin/
+src-tauri/resources/worker/node_modules/
+src-tauri/resources/worker/public/
+src-tauri/resources/worker/server.mjs
+.doto-data/

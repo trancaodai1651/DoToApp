@@ -139,6 +139,7 @@ DoToApp/
 
 ### Nhánh `src-tauri/` — Vỏ ứng dụng Desktop Windows & macOS Universal (Tauri v2)
 - `src-tauri/Cargo.toml`: Tệp khai báo phụ thuộc Rust cho Tauri v2.
+- `src-tauri/Cargo.lock`: Khóa phiên bản crate Rust (sinh bởi cargo) để bản build Windows và macOS Universal tái lập được.
 - `src-tauri/build.rs`: Kịch bản tiền biên dịch của Tauri.
 - `src-tauri/tauri.conf.json`: Cấu hình cửa sổ ứng dụng, định danh gói `com.dotoapp.omnigrowth` và thiết lập xuất bộ cài Windows (`nsis`, `msi`) + macOS Universal (`dmg`, `app`).
 - `src-tauri/icons/`: Bộ biểu tượng ứng dụng chuẩn hóa (`icon.ico` cho Windows, `icon.icns` cho macOS Universal và các độ phân giải PNG).
@@ -161,3 +162,52 @@ DoToApp/
 - `src/components/SocialOmnichannelHub.tsx`: Trung tâm đăng bài, quản lý bài đăng, trả lời Comment và trả lời Tin nhắn (DM) tập trung cho 5 nền tảng **Facebook, YouTube, Threads, Instagram, TikTok**.
 - `src/components/AiAgentWorkspace.tsx`: Màn hình điều khiển trực tiếp 3 AI Agent (**Antigravity**, **Claude**, **Codex**) thực hiện tự động các yêu cầu Marketing kèm nhật ký kiểm chứng bàn giao đầu/cuối phiên.
 - `src/components/HandoffMemoryExplorer.tsx`: Trình duyệt trực quan cho phép tra cứu từng file trong `DIRECTORY_MAP.md`, đọc `HANDOFF.md`, `PROJECT_MEMORY.md` và bấm nút xuất biên bản bàn giao mới ngay trên giao diện.
+
+---
+
+## 3. Cập nhật v1.1.0 — Tự động hóa trình duyệt, hàng đợi job & kho đa sàn
+
+### Nhánh `server/paths.ts` — Đường dẫn dữ liệu worker
+- `server/paths.ts`: Xác định `ROOT_DIR`, `DATA_DIR` (lấy từ `DOTO_DATA_DIR`, Desktop đặt bằng thư mục app-data), `RUNTIME_DIR` (`.doto-data/`), `PROFILES_DIR` (`browser-profiles/`) và `MEMORY_DIR` (`.agent-memory/`).
+
+### Nhánh `server/browser/` — Phiên trình duyệt thật (Chrome/Edge, không lưu mật khẩu)
+- `server/browser/accounts.ts`: Danh sách 7 tài khoản (`facebook`, `instagram`, `threads`, `youtube`, `tiktok`, `shopee`, `tiktok_shop`), URL đăng nhập, URL đọc cookie và tên cookie phiên (heuristic).
+- `server/browser/session.ts`: Chọn trình duyệt (`DOTO_CHROME_PATH` → Chrome/Edge đã cài → Chromium Playwright), mở cửa sổ đăng nhập (`openLoginWindow`), kiểm tra phiên bằng cookie (`checkSession`), cấp profile cho job (`withAccountPage`), và `friendlyError` để làm sạch thông báo lỗi.
+- `server/browser/steps.ts`: DSL kịch bản theo bước (`goto`, `fill`, `click`, `select`, `upload`, `expectText`, `press`, `wait`), thay biến `{{...}}`, bỏ qua bước có `when`, và `guardPage` ném `NeedsHumanError` khi gặp URL checkpoint/xác minh hoặc trang đăng nhập.
+- `server/browser/steps.test.ts`: Kiểm thử bộ thực thi trên trang HTML cục bộ bằng Chromium thật (tự bỏ qua nếu máy không có trình duyệt).
+- `server/browser/recipes.ts`: Công thức cho `publish_post`, `run_ads` (chỉ điền nháp trừ khi `autoPublish`), `add_product`, `update_product`, `sync_stock` trên Shopee và TikTok Shop. Selector CHƯA được kiểm thử trên tài khoản thật.
+
+### Nhánh `server/jobs/` — Hàng đợi tác vụ trình duyệt
+- `server/jobs/queue.ts`: Hàng đợi chạy tuần tự (`enqueueAutomationJob`, `retryAutomationJob`, `kickQueue`). Trạng thái: `queued` → `running` → `succeeded` / `failed` / `needs_human`. Lỗi thường được thử lại sau 30 giây tối đa 3 lần. Job của tài khoản có cửa sổ đăng nhập đang mở sẽ chờ. Số lượng sync luôn đọc lại tồn kho lúc chạy.
+
+### Nhánh `server/sync/` — Đồng bộ sản phẩm & tồn kho đa sàn
+- `server/sync/inventory.ts`: Hàm thuần không I/O: `computeAvailableQuantity` (floor(onHand × tỉ lệ %)), `ensureListingsForProduct`, `planProductSync` (add/update), `applyStockDelta` (nhập/xuất/bán và gộp job `sync_stock`), `markJobSucceeded`, `markJobFailed`.
+- `server/sync/inventory.test.ts`: 13 ca kiểm thử cho engine (gộp job, không xếp trùng, job đang chạy, bán trên một sàn, tỉ lệ phân bổ).
+
+### Nhánh `server/routes/` — REST cho tự động hóa
+- `server/routes/automation.ts`: `GET /api/browser/accounts`, `POST|DELETE /api/browser/accounts/:id/login-window`, `POST /api/browser/accounts/:id/check`, `POST /api/browser/install-chromium`, `GET /api/jobs`, `POST /api/jobs/:id/retry`, `GET /api/inventory`, `POST /api/products`, `PATCH /api/products/:id`, `POST /api/inventory/:productId/adjust`, `POST /api/inventory/:productId/sale`, `POST /api/inventory/listings/:listingId/allocation`.
+
+### Nhánh `src/components/` — giao diện tự động hóa (mới)
+- `src/components/BrowserAccountsPanel.tsx`: Tab "Tài khoản & Trình duyệt": thẻ 7 tài khoản (mở đăng nhập, kiểm tra phiên, đóng cửa sổ), cảnh báo thiếu Chrome/Edge kèm nút cài Chromium, và hàng đợi job có nhật ký và nút thử lại.
+- `src/components/InventorySyncPanel.tsx`: Tab "Kho & Đồng bộ sàn": bảng sản phẩm × Shopee × TikTok Shop, nhập/xuất kho, ghi nhận bán theo sàn, tỉ lệ hiển thị, form thêm sản phẩm và nhật ký đồng bộ tồn kho.
+
+### Thay đổi trong các file cũ
+- `server/store.ts`: Thêm `jobs`, `listings`, `stockEvents` vào state; `migrateState` cho state v1.0.0; `mutateState` và `persistState` để mọi ghi trạng thái đi qua một chỗ.
+- `server/adapters/browserSessionAdapter.ts`: Chế độ `browser_session` xếp job thật; `sandbox_sim` vẫn mô phỏng; trả lời comment/DM trả `ok: false` (chưa tự động hóa) thay vì báo thành công giả.
+- `server/index.ts`: Gắn router tự động hóa, ghi state qua `mutateState` sau các `await`, đánh thức hàng đợi mỗi 15 giây.
+- `shared/types.ts`: Thêm `BrowserAccountId`, `BrowserAccountStatus`, `AutomationJob`, `ChannelListing`, `StockSyncEvent`, `CommerceChannel`; `ProductItem.stockOnHand`; `AdsCampaign.autoPublish`.
+- `src/api/client.ts`: `apiUrl()` trỏ về `http://127.0.0.1:3001` khi chạy trong Tauri; thêm các hàm gọi tài khoản, hàng đợi, sản phẩm và tồn kho.
+- `src/App.tsx`, `src/components/Sidebar.tsx`: Hai tab mới, poll tài khoản/hàng đợi/tồn kho mỗi 3 giây khi có worker.
+- `src/components/AdsCampaignStudio.tsx`: Công tắc "Tự bấm Publish" (mặc định tắt).
+- `src/styles/components.css`: Class cho lưới tài khoản, bảng listing, form và nhật ký.
+- `src-tauri/src/lib.rs`: Bản release khởi động worker (Node đóng gói sẵn) với `DOTO_DATA_DIR` là thư mục app-data, ghi log vào `worker.log`, tắt worker khi thoát.
+- `src-tauri/tauri.conf.json`: `bundle.resources` đưa `resources/worker/` vào installer; version `1.1.0`.
+- `scripts/agent-session.mjs`: Bỏ qua `.doto-data/` và các tệp sinh ra trong `src-tauri/resources/worker/` (trừ README).
+- `.github/workflows/build-universal.yml`: Bước đóng gói worker trước `tauri-action`; macOS gộp Node x64 + arm64 bằng `lipo` và ký ad-hoc lại; chạy `npm test` ở job web.
+
+### Nhánh `scripts/` — bổ sung
+- `scripts/build-worker.mjs`: Bundle `server/index.ts` bằng esbuild thành `src-tauri/resources/worker/server.mjs`, copy `playwright-core`, `public/products` và binary Node (`--node-binary=` để chỉ định binary khác).
+
+### Nhánh `src-tauri/resources/worker/` — Worker đóng gói cho Desktop (sinh ra, không commit)
+- `src-tauri/resources/worker/README.md`: Ghi chú thư mục; các tệp `server.mjs`, `bin/`, `node_modules/`, `public/` do `scripts/build-worker.mjs` sinh ra và đã nằm trong `.gitignore`.
+
