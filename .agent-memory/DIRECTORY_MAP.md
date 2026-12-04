@@ -50,8 +50,7 @@ DoToApp/
 │   │   ├── channelTypes.ts
 │   │   ├── browserSessionAdapter.ts
 │   │   └── officialApiSlots.ts
-│   └── agents/
-│       └── orchestrator.ts
+│   └── agents/        (v2.0: catalog, registry, handlers)
 ├── src-tauri/
 │   ├── Cargo.toml
 │   ├── build.rs
@@ -135,7 +134,6 @@ DoToApp/
 - `server/adapters/channelTypes.ts`: Khai báo chuẩn giao tiếp `IAdsChannelAdapter` và `ISocialChannelAdapter` cho kiến trúc Dual-Adapter.
 - `server/adapters/browserSessionAdapter.ts`: Bộ thực thi **không cần API chính thống** — điều khiển phiên trình duyệt đã đăng nhập của người dùng (hoặc chế độ Sandbox) để chạy Ads trên `Facebook`, `Shopee`, `TikTok` và quản trị bài đăng/comment/tin nhắn trên `Facebook`, `YouTube`, `Threads`, `Instagram`, `TikTok`.
 - `server/adapters/officialApiSlots.ts`: Khung chờ tích hợp **Official API** sau này, đã viết sẵn hàm ánh xạ dữ liệu sang định dạng JSON chuẩn của Meta Graph API, Shopee Open Platform, TikTok Business API, YouTube Data API, Threads API và Instagram Graph API.
-- `server/agents/orchestrator.ts`: Bộ điều phối **Antigravity**, **Claude**, **Codex** thực thi yêu cầu người dùng theo quy trình 3 bước khép kín (Đọc bàn giao đầu phiên → Thực thi nghiệp vụ Marketing → Ghi bàn giao cuối phiên).
 
 ### Nhánh `src-tauri/` — Vỏ ứng dụng Desktop Windows & macOS Universal (Tauri v2)
 - `src-tauri/Cargo.toml`: Tệp khai báo phụ thuộc Rust cho Tauri v2.
@@ -210,4 +208,71 @@ DoToApp/
 
 ### Nhánh `src-tauri/resources/worker/` — Worker đóng gói cho Desktop (sinh ra, không commit)
 - `src-tauri/resources/worker/README.md`: Ghi chú thư mục; các tệp `server.mjs`, `bin/`, `node_modules/`, `public/` do `scripts/build-worker.mjs` sinh ra và đã nằm trong `.gitignore`.
+
+## 4. Cập nhật v2.0.0-alpha.1 — Runtime đa agent
+
+Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; `/api/agents/execute` nay giao việc cho AI Manager thật.
+
+### 10. Runtime Đa Agent (shared/contracts)
+- `shared/contracts/tasks.ts`: Hợp đồng task dùng chung: 16 trạng thái, bảng chuyển trạng thái hợp lệ, TaskContract, quyền hạn, hành động cần phê duyệt.
+- `shared/contracts/agents.ts`: Kiểu AgentManifest/AgentRecord/AgentRuntimeStatus và mức độ sẵn sàng active/experimental/planned.
+
+### 11. Lõi Runtime (server/core)
+- `server/core/db.ts`: SQLite tích hợp Node (node:sqlite, WAL), migrations đánh số, transaction lồng bằng savepoint.
+- `server/core/taskStore.ts`: Repository task: tạo (idempotency key), chuyển trạng thái có kiểm tra + optimistic concurrency, dependency, checkpoint.
+- `server/core/scheduler.ts`: Task Scheduler: queue riêng mỗi agent, giới hạn toàn cục/agent/provider, DAG, phê duyệt, quota, RAM, khóa, retry backoff, circuit breaker, cancel/pause/resume, khôi phục sau crash.
+- `server/core/supervisor.ts`: Chạy tiến trình con bằng argv (không shell), process group riêng; hủy chỉ cây tiến trình của task; timeout, heartbeat, đo RAM/CPU.
+- `server/core/workspace.ts`: Workspace riêng theo project/agent/task và kiểm tra realpath chặn path traversal, symlink và truy cập chéo agent.
+- `server/core/locks.ts`: Resource Lock Manager: khóa có lease/heartbeat trong SQLite, lấy tất cả-hoặc-không, tự hết hạn sau crash.
+- `server/core/events.ts`: Event bus ghi sự kiện có id tăng dần (replay cho SSE) và audit log.
+- `server/core/approvals.ts`: Approval Center: yêu cầu/duyệt/từ chối hành động nhạy cảm (push, đăng bài, ads, chi tiền, in...).
+- `server/core/resources.ts`: Nhận diện phần cứng (CPU, RAM, ổ đĩa, GPU/VRAM từ công cụ OS) và 3 chế độ hiệu năng Light/Balanced/Max.
+- `server/core/settings.ts`: Cài đặt key/value của runtime trong SQLite (không chứa secret).
+- `server/core/worktrees.ts`: Git worktree + branch agent/<role>/<task> riêng cho agent lập trình; kiểm tra xung đột bằng git merge-tree.
+- `server/core/core.test.ts`: Kiểm thử lõi: state machine, song song, retry, hủy đúng tiến trình, crash, khóa, DAG, phê duyệt, quota, khôi phục, path guard.
+
+### 12. Agent Chuyên Biệt (server/agents)
+- `server/agents/catalog.ts`: Danh mục ~80 agent chuyên biệt theo nhóm nghiệp vụ, mỗi agent ghi rõ maturity và lý do.
+- `server/agents/registry.ts`: Agent Registry: seed catalog, override provider/model/effort/giới hạn, bật/tắt, clone, agent tùy chỉnh, export/import, trạng thái runtime.
+- `server/agents/handlers.ts`: Handler deterministic: định giá, lợi nhuận, giá thành, ngân sách ads, dự báo ads, chạy ads/đăng bài qua trình duyệt, đồng bộ sàn, tồn kho, backup, git, build, báo cáo hệ thống.
+
+### 13. AI Provider Runtime (server/providers)
+- `server/providers/types.ts`: Interface chung ProviderAdapter (detect, auth, models, efforts, usage, capabilities, execute, health).
+- `server/providers/executables.ts`: Tìm CLI không qua shell, đường dẫn tùy chỉnh, đọc --help/--version có cache, phân loại lỗi auth/quota.
+- `server/providers/claudeCode.ts`: Adapter Claude Code: --print stream-json qua stdin, cờ theo --help thật, auth status, token từ log phiên cục bộ, rate limit qua statusline.
+- `server/providers/codex.ts`: Adapter Codex: app-server JSON-RPC (model/list, account/rateLimits/read), exec --json, rate limit từ log phiên.
+- `server/providers/antigravity.ts`: Adapter Antigravity: phát hiện CLI và lệnh con; chạy headless chỉ khi người dùng cấu hình, còn lại Unsupported.
+- `server/providers/index.ts`: Provider Gateway và handler chạy task bằng AI provider (phiên riêng mỗi task, worktree, prompt/kết quả trong workspace).
+- `server/providers/state.ts`: Cache trạng thái/model/effort của provider cho router (TTL 10 phút).
+
+### 14. AI Usage Monitor (server/usage)
+- `server/usage/service.ts`: Theo dõi usage: quota chính thức vs token cục bộ, ngưỡng 70/85/95, đánh dấu hết quota, thống kê theo agent/project, snapshot.
+
+### 15. AI Manager (server/orchestrator)
+- `server/orchestrator/router.ts`: Router deterministic: chọn agent theo từ khóa, chia DAG, chọn provider/model/effort có lý do, kiểm tra kế hoạch.
+- `server/orchestrator/manager.ts`: AI Manager Bot: lập kế hoạch (router hoặc AI provider), giao task con, tổng hợp, giao sửa có giới hạn, ghi bộ nhớ.
+
+### 16. Bộ Nhớ Chung (server/memory)
+- `server/memory/service.ts`: Memory service namespaced có version, lịch sử, che secret, tìm kiếm theo quyền, handoff riêng từng agent có khóa.
+
+### 17. Hệ Thống (server/system)
+- `server/system/backup.ts`: Backup repo bằng git (clone/update/snapshot, không xóa đích), kiểm tra ổ đĩa Windows, xác minh SHA.
+
+### 09. Route Tự Động Hóa (server/routes)
+- `server/routes/runtime.ts`: REST runtime: agent, task, AI Manager, phê duyệt, provider, usage, hệ thống, bộ nhớ, khóa, audit, SSE có replay.
+
+### 05. Backend Worker & Sidecar (server)
+- `server/runtime.ts`: Khởi động runtime: seed agent, đăng ký handler, scheduler, làm mới provider, polling usage, tắt êm.
+
+### 18. Kiểm Thử (server/testing)
+- `server/runtime.test.ts`: Kiểm thử tích hợp: adapter, router, Manager, bộ nhớ, backup và 10 bài kiểm thử đồng thời bắt buộc.
+- `server/testing/harness.ts`: Môi trường test: DB/workspace tạm, CLI giả lập, scheduler thật.
+- `server/testing/fakeClaude.mjs`: CLI Claude Code giả lập định dạng stream-json để test không tốn quota.
+- `server/testing/fakeCodex.mjs`: CLI Codex giả lập exec --json và app-server JSON-RPC.
+
+### 03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)
+- `scripts/run-tests.mjs`: Chạy test server với DOTO_DATA_DIR tạm để không ghi vào dữ liệu thật.
+- `scripts/backup-project.sh`: Backup mã nguồn kèm lịch sử Git (macOS/Linux), không xóa đích, snapshot khi đích có thay đổi.
+- `scripts/backup-project.ps1`: Backup mã nguồn trên Windows (vd. E:\...), kiểm tra ổ đĩa, không xóa đích.
+- `scripts/verify-backup.mjs`: Xác minh bản backup: trùng commit SHA, đủ file, không chứa thư mục nặng/secret.
 

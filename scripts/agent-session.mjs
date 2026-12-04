@@ -17,6 +17,7 @@ const IGNORED_DIRS = new Set([
   'handoff-logs',
   'icons',
   '.doto-data',
+  '.claude',
 ]);
 
 /** Thư mục sinh ra khi đóng gói worker hoặc build Tauri (không commit). README của worker vẫn được kiểm tra. */

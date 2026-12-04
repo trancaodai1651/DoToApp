@@ -10,7 +10,7 @@
     "dev:all": "npm run build && tsx server/index.ts --unified",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "tsx --test \"server/**/*.test.ts\"",
+    "test": "node scripts/run-tests.mjs",
     "worker:bundle": "node scripts/build-worker.mjs",
     "preview": "vite preview",
     "tauri:dev": "tauri dev",

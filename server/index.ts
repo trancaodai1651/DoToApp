@@ -5,6 +5,7 @@ import { calculateOptimalPricing, estimateTargetingBenchmarks } from '../shared/
 import type {
   AdsCampaign,
   AgentProviderId,
+  AgentTaskRun,
   PricingInput,
   SocialPostItem,
 } from '../shared/types';
@@ -16,7 +17,9 @@ import {
   ReservedOfficialAdsApiAdapter,
   ReservedOfficialSocialApiAdapter,
 } from './adapters/officialApiSlots';
-import { executeAgentMarketingTask } from './agents/orchestrator';
+import { submitRequest } from './orchestrator/manager';
+import { createRuntimeRouter } from './routes/runtime';
+import { getScheduler, startRuntime } from './runtime';
 import { createAutomationRouter } from './routes/automation';
 import { kickQueue } from './jobs/queue';
 import {
@@ -34,6 +37,7 @@ const isUnifiedMode = process.argv.includes('--unified');
 function createApiRouter() {
   const router = express.Router();
   router.use(createAutomationRouter());
+  router.use(createRuntimeRouter());
 
   router.get('/health', (_req, res) => {
     res.json({
@@ -232,14 +236,46 @@ function createApiRouter() {
     res.json({ interaction: updated ?? interaction, receipt });
   });
 
-  router.post('/agents/execute', async (req, res) => {
+  /**
+   * Endpoint cũ của giao diện "Điều phối 3 AI Agent": nay giao yêu cầu cho AI Manager thật
+   * (chọn agent chuyên biệt theo yêu cầu, chạy bằng provider người dùng chọn) thay vì mô phỏng.
+   */
+  router.post('/agents/execute', (req, res) => {
     const { agentId, prompt, targetProductId } = req.body as {
       agentId: AgentProviderId;
       prompt: string;
       targetProductId?: string;
     };
-    const run = await executeAgentMarketingTask({ agentId, prompt, targetProductId });
-    res.json({ run, dashboard: getFullDashboardPayload() });
+    const providerMap = { claude: 'claude_code', codex: 'codex', antigravity: 'antigravity' } as const;
+    const provider = providerMap[agentId];
+    if (!provider || typeof prompt !== 'string' || !prompt.trim()) {
+      res.status(400).json({ error: 'Cần agentId (claude/codex/antigravity) và nội dung yêu cầu' });
+      return;
+    }
+    try {
+      const startedAt = new Date().toISOString();
+      const result = submitRequest(
+        { request: prompt.trim(), projectId: 'default', mode: 'auto_model', provider, input: targetProductId ? { productId: targetProductId } : {} },
+        { title: prompt.trim().slice(0, 90) }
+      );
+      void getScheduler().tick();
+      const run: AgentTaskRun = {
+        id: result.managerTask?.id ?? result.tasks[0]?.id ?? 'n/a',
+        agentId,
+        prompt,
+        status: 'in_progress',
+        preRunHandoffRead: true,
+        postRunHandoffWritten: false,
+        actionsExecuted: result.plan.subtasks.map((s) => `[${s.agentId}] ${s.title} — ${s.reasons.join(' · ')}`).concat(result.plan.warnings.map((w) => `[CẢNH BÁO] ${w}`)),
+        summary: `Đã giao cho AI Manager (task ${result.managerTask?.id}). Theo dõi tiến độ ở Task Manager.`,
+        startedAt,
+        completedAt: startedAt,
+        handoffLogFile: '',
+      };
+      res.json({ run, dashboard: getFullDashboardPayload() });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
+    }
   });
 
   router.post('/handoff/checkpoint', (req, res) => {
@@ -276,6 +312,7 @@ function createApiRouter() {
 
 async function bootstrap() {
   ensureStoreInitialized();
+  startRuntime();
 
   const app = express();
   app.use(cors());

@@ -32,3 +32,7 @@ src-tauri/resources/worker/node_modules/
 src-tauri/resources/worker/public/
 src-tauri/resources/worker/server.mjs
 .doto-data/
+.doto-local.json
+
+# Worktree của subagent trong phiên phát triển
+.claude/
