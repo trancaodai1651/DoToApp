@@ -403,6 +403,21 @@ jobs:
           bash doto/engines/slicing/scripts/make-universal-app.sh in/arm64/BambuStudio.app in/x86_64/BambuStudio.app stage/bambu-slicer/BambuStudio.app
           lipo -info stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio
 
+      # Info.plist của bundle do CMake sinh (MacOSXBundleInfo) — đặt định danh DoTo Slicer trực tiếp rồi ký lại ad-hoc,
+      # để không dùng chung bundle id / tên với Bambu Studio gốc (cài song song được, cấu hình macOS riêng).
+      - name: Định danh DoTo Slicer trong Info.plist
+        run: |
+          APP=stage/bambu-slicer/BambuStudio.app
+          P="$APP/Contents/Info.plist"
+          echo "Trước: $(plutil -extract CFBundleIdentifier raw -o - "$P" 2>/dev/null || echo '<không có>')"
+          plutil -replace CFBundleIdentifier -string com.dotoapp.doto-slicer "$P"
+          plutil -replace CFBundleName -string "DoTo Slicer" "$P"
+          plutil -replace CFBundleDisplayName -string "DoTo Slicer" "$P"
+          plutil -lint "$P"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep "$APP"
+          echo "Sau: $(plutil -extract CFBundleIdentifier raw -o - "$P")"
+
       - name: Smoke test CLI (--help)
         continue-on-error: true
         run: |
@@ -450,7 +465,8 @@ jobs:
           ln -s /Applications dmgroot/Applications
           codesign --verify --deep "dmgroot/DoTo Slicer.app"
           lipo -info "dmgroot/DoTo Slicer.app/Contents/MacOS/BambuStudio"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "dmgroot/DoTo Slicer.app/Contents/Info.plist")" = com.dotoapp.doto-slicer
+          id=$(plutil -extract CFBundleIdentifier raw -o - "dmgroot/DoTo Slicer.app/Contents/Info.plist"); echo "CFBundleIdentifier: $id"
+          test "$id" = com.dotoapp.doto-slicer
           test -f "dmgroot/DoTo Slicer.app/Contents/Resources/profiles/Snapmaker.json"
           test -f "dmgroot/DoTo Slicer.app/Contents/Resources/profiles/Flashforge.json"
           hdiutil create -volname "DoTo Slicer" -srcfolder dmgroot -ov -format UDZO "release/DoTo-Slicer-${DOTO_SLICER_TAG}-macos-universal.dmg"
