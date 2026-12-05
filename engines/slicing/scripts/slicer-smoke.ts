@@ -69,6 +69,34 @@ export interface SmokeCase {
   logTail: string;
 }
 
+/** Lý do lỗi do chính CLI ghi (result.json trong --outputdir) + đuôi file log trong --datadir/log. */
+export function cliDiagnostics(outDir: string, dataDir: string): string {
+  const parts: string[] = [];
+  const result = path.join(outDir, 'result.json');
+  if (fs.existsSync(result)) {
+    try {
+      const j = JSON.parse(fs.readFileSync(result, 'utf8')) as { return_code?: number; error_string?: string };
+      parts.push(`result.json: return_code=${j.return_code ?? '?'} — ${j.error_string ?? ''}`);
+    } catch {
+      parts.push(`result.json: ${fs.readFileSync(result, 'utf8').slice(0, 500)}`);
+    }
+  }
+  const logDir = path.join(dataDir, 'log');
+  if (fs.existsSync(logDir)) {
+    const logs = fs
+      .readdirSync(logDir)
+      .map((f) => path.join(logDir, f))
+      .filter((f) => fs.statSync(f).isFile())
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    if (logs[0]) {
+      const lines = fs.readFileSync(logs[0], 'utf8').split(/\r?\n/);
+      const interesting = lines.filter((l) => /\[(error|warning)\]|exception|not compatible|unprintable|validate/i.test(l));
+      parts.push(`log ${path.basename(logs[0])}:`, ...(interesting.length ? interesting.slice(-25) : lines.slice(-25)));
+    }
+  }
+  return parts.join('\n');
+}
+
 function findGcode(outDir: string): string | null {
   const files = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
   const direct = files.find((f) => /^plate_1.*\.gcode$/.test(f));
@@ -118,7 +146,8 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
   const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   const durationMs = Date.now() - started;
   const exitCode = normalizeExitCode(r.status);
-  const log = `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? `\n${String(r.error)}` : ''}`;
+  const diag = cliDiagnostics(outDir, path.join(dir, 'datadir'));
+  const log = `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? `\n${String(r.error)}` : ''}${diag ? `\n${diag}` : ''}`;
   fs.writeFileSync(path.join(dir, 'cli.log'), `${exe} ${args.map((a) => JSON.stringify(a)).join(' ')}\n\n${log}`);
   const gcode = exitCode === 0 ? findGcode(outDir) : null;
   const report = gcode ? validateGcode(gcode, { targetId: target, nozzle: 0.4 }) : null;
@@ -139,7 +168,7 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     toolsUsed,
     passed: exitCode === 0 && gcode !== null && report !== null && report.status !== 'fail' && toolsOk,
     durationMs,
-    logTail: log.split(/\r?\n/).filter(Boolean).slice(-15).join('\n'),
+    logTail: log.split(/\r?\n/).filter(Boolean).slice(-40).join('\n'),
   };
 }
 
