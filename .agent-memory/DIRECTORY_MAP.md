@@ -468,3 +468,15 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `src/features/dev/DeveloperStudio.tsx`: Task lập trình và worktree/branch.
 - `src/features/skills/SkillsLibrary.tsx`: Skill/tool theo agent (import skill: chưa triển khai).
 - `src/features/settings/SettingsScreen.tsx`: Giao diện, ngôn ngữ, hiệu năng, host desktop, AI provider, người dùng.
+
+## 8. Tài liệu v2
+- `CHANGELOG.md`: Nhật ký thay đổi theo phiên bản.
+- `docs/AGENT_ARCHITECTURE.md`: Kiến trúc runtime đa agent và bảng cô lập.
+- `docs/AGENT_CAPABILITIES.md`: Ma trận 76 agent (sinh tự động từ catalog).
+- `docs/CONCURRENCY_TEST_REPORT.md`: Kết quả 10 bài kiểm thử đồng thời và số liệu stress.
+- `docs/SECURITY_REPORT.md`: Mô hình đe dọa, biện pháp, rủi ro còn lại.
+- `docs/REMOTE_ACCESS_GUIDE.md`: Tailscale, Cloudflare, LAN, ghép thiết bị.
+- `docs/INSTALLATION_GUIDE.md`: Cài đặt Windows/macOS, thiết lập provider.
+- `docs/BACKUP_RESTORE_GUIDE.md`: Sao lưu/khôi phục mã nguồn.
+- `docs/AUDIT_REPORT.md`: Audit baseline trước/sau nâng cấp.
+

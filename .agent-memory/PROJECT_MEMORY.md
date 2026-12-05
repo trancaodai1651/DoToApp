@@ -64,3 +64,17 @@ Xây dựng hệ điều hành thương mại & tăng trưởng đa nền tảng
 - **Desktop mang theo worker:** bản release Tauri spawn `resources/worker/bin/node server.mjs` với `DOTO_DATA_DIR` là thư mục app-data. Node runtime đóng gói sẵn; macOS dùng binary universal gộp bằng `lipo` và ký ad-hoc lại.
 - **Trả lời comment/DM chưa tự động hóa:** adapter trả `ok: false`, không báo thành công giả.
 - **Quy ước vẫn giữ:** Dual-Adapter (`BrowserSessionAdapter` + `officialApiSlots`), Vanilla CSS, mọi file mới được ghi vào `DIRECTORY_MAP.md`.
+
+---
+
+## 6. Quyết Định Kiến Trúc v2.0.0-alpha.1 — Runtime Đa Agent
+- **Mỗi chức năng = một agent** trong `server/agents/catalog.ts`; maturity phản ánh thực tế (active/experimental/planned). Agent planned → task BLOCKED kèm lý do, không giả lập.
+- **SQLite tích hợp Node 22** (`node:sqlite`) cho task, agent, phiên, khóa, sự kiện, usage, bộ nhớ, phê duyệt, audit, người dùng. Không dùng native module để giữ build macOS Universal đơn giản. `state.json` vẫn giữ dữ liệu Marketing cũ.
+- **Scheduler** là nơi duy nhất chuyển trạng thái task (bảng chuyển trạng thái trong `shared/contracts/tasks.ts`).
+- **Cô lập**: workspace theo task + kiểm tra realpath; process group riêng; git worktree riêng cho agent lập trình; khóa có lease cho máy in/trình duyệt/repo; phiên provider mới cho mỗi task.
+- **Provider**: chỉ gửi cờ CLI mà `--help` của bản đang cài liệt kê; model/effort chỉ lấy từ dữ liệu provider công bố hoặc người dùng khai báo; Antigravity chỉ chạy khi người dùng cấu hình tham số headless.
+- **Usage**: chỉ dữ liệu chính thức mới được dùng cho % quota và quota gate; token cục bộ hiển thị riêng.
+- **Bảo mật**: worker bind 127.0.0.1 mặc định; mọi API cần đăng nhập; desktop dùng token ngẫu nhiên mỗi lần chạy; secret trong kho của hệ điều hành; Owner đầu tiên chỉ tạo từ máy host.
+- **In 3D**: dữ liệu Creator 5/5 Pro lấy từ profile Flashforge trong OrcaSlicer PR 13259 (có nguồn từng trường); slicer là sidecar BambuStudio build trong CI (AGPL-3.0, xem THIRD_PARTY_NOTICES.md).
+- **Phát hành**: tag `vX.Y.Z[-pre]` khớp package.json; Tauri/Cargo dùng phần số (MSI); release chỉ tạo khi mọi job bắt buộc đạt; không ghi đè release đã có.
+
