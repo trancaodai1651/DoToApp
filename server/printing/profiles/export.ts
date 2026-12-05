@@ -8,7 +8,7 @@ import { machineProfileName, processProfileName, type NozzleVariant } from './ta
 /**
  * Làm phẳng profile đã ghim (bỏ chuỗi `inherits`) để:
  *  - nạp vào BambuStudio CLI qua --load-settings / --load-filaments;
- *  - cài thành vendor bundle "Flashforge" trong bản build sidecar (engines/slicing/scripts).
+ *  - cài thành vendor bundle (Flashforge, Snapmaker) trong bản build DoTo Slicer (engines/slicing/scripts).
  * Chỉ giữ khoá BambuStudio v02.09.02.62 biết (khoá riêng OrcaSlicer bị bỏ và liệt kê trong `droppedKeys`).
  */
 
@@ -64,7 +64,7 @@ export function writeSlicerProfileFiles(
     return file;
   };
   return {
-    settingsFiles: [write(machineProfileName(targetId, nozzle), 'machine'), write(processProfileName(nozzle), 'process')],
+    settingsFiles: [write(machineProfileName(targetId, nozzle), 'machine'), write(processProfileName(targetId, nozzle), 'process')],
     filamentFiles: filamentProfiles.map((f) => write(f, 'filament')),
   };
 }

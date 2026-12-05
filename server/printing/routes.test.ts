@@ -44,9 +44,12 @@ describe('API /api/printing', () => {
   it('danh sách máy đích + chi tiết', async () => {
     const r = await fetch(`${base}/targets`);
     const j = (await r.json()) as { targets: { id: string; toolheadCount: number }[] };
-    assert.equal(j.targets.length, 2);
-    assert.equal(j.targets[1].toolheadCount, 4);
+    assert.deepEqual(j.targets.map((t) => t.id), ['flashforge_creator_5', 'flashforge_creator_5_pro', 'snapmaker_u1']);
+    assert.ok(j.targets.every((t) => t.toolheadCount === 4));
     assert.equal((await fetch(`${base}/targets/khong-co`)).status, 400);
+    // Đầu phun theo từng máy: U1 có 0.2 mm, Creator 5 thì không
+    assert.equal((await fetch(`${base}/targets/snapmaker_u1?nozzle=0.2`)).status, 200);
+    assert.equal((await fetch(`${base}/targets/flashforge_creator_5?nozzle=0.2`)).status, 400);
   });
 
   it('tải lên → phân tích → toolmap → so sánh → chuyển đổi → tải báo cáo', async () => {
@@ -80,6 +83,21 @@ describe('API /api/printing', () => {
     const dl = await fetch(`${base}/projects/${project.id}/outputs/${md}`);
     assert.equal(dl.status, 200);
     assert.match(await dl.text(), /Báo cáo tương thích/);
+
+    // Cùng project → Snapmaker U1 (đầu phun 0.6): toolmap dùng filament @U1 0.6, file 3MF ghi nguồn profile Snapmaker
+    const tmU1 = await postJson(`${base}/projects/${project.id}/toolmap`, { targetId: 'snapmaker_u1', nozzle: 0.6 });
+    const tmU1j = (await tmU1.json()) as { status: string; tools: { targetFilamentProfile: string | null }[] };
+    assert.equal(tmU1j.status, 'ok');
+    assert.deepEqual(
+      tmU1j.tools.map((t) => t.targetFilamentProfile).filter(Boolean),
+      ['Generic PLA @U1 0.6 nozzle', 'Generic PETG @U1 0.6 nozzle']
+    );
+    const convU1 = await postJson(`${base}/projects/${project.id}/convert`, { targetId: 'snapmaker_u1', nozzle: 0.6 });
+    assert.equal(convU1.status, 201);
+    const cvU1 = (await convU1.json()) as { outputs: string[]; report: { geometryHashEqual: boolean } };
+    assert.equal(cvU1.report.geometryHashEqual, true);
+    const badNozzle = await postJson(`${base}/projects/${project.id}/convert`, { targetId: 'flashforge_creator_5', nozzle: 0.2 });
+    assert.equal(badNozzle.status, 400);
 
     const hist = (await (await fetch(`${base}/projects`)).json()) as { projects: { id: string; outputs: string[] }[] };
     assert.ok(hist.projects.find((p) => p.id === project.id)?.outputs.includes(out3mf));
@@ -157,7 +175,7 @@ describe('API /api/printing', () => {
     assert.ok(['unavailable', 'available', 'available_without_target_profiles'].includes(s.status));
 
     const devs = (await (await fetch(`${base}/devices`)).json()) as { adapters: { id: string }[] };
-    assert.deepEqual(devs.adapters.map((a) => a.id), ['bambu', 'flashforge']);
+    assert.deepEqual(devs.adapters.map((a) => a.id), ['bambu', 'flashforge', 'snapmaker']);
     const notApproved = await postJson(`${base}/devices/flashforge/actions`, { printerId: 'c5', action: 'start_print' });
     assert.equal(notApproved.status, 403);
     const first = await postJson(`${base}/devices/flashforge/actions`, { printerId: 'c5', action: 'start_print', approved: true });

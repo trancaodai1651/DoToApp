@@ -86,3 +86,45 @@ describe('kiểm tra G-code tĩnh', () => {
     assert.ok(codes(r).includes('extrude_out_of_bounds'));
   });
 });
+
+describe('kiểm tra G-code tĩnh — Snapmaker U1', () => {
+  const U1 = { targetId: 'snapmaker_u1' as const };
+  const U1_GCODE = [
+    'PRINT_START',
+    'SM_PRINT_AUTO_FEED EXTRUDER=0',
+    'G90',
+    'M83',
+    'M140 S60',
+    'M104 S220 T0',
+    'M104 S255 T3',
+    'T0',
+    'M109 S220',
+    'G1 Z0.2 F600',
+    'G1 X20 Y20 F6000',
+    'G1 X260 Y20 E5 F1500',
+    'T3',
+    'M109 S255',
+    'SM_PRINT_PREEXTRUDE_FILAMENT INDEX=3',
+    'G1 X260 Y260 E3',
+    'PRINT_END',
+  ].join('\n');
+
+  it('macro có trong G-code mẫu của profile U1 không bị coi là lệnh lạ; T0–T3 hợp lệ', () => {
+    const r = validateGcode(U1_GCODE, U1);
+    assert.notEqual(r.status, 'fail', JSON.stringify(r.issues));
+    assert.deepEqual(r.unknownCommands, []);
+    assert.deepEqual(r.toolSequence, [0, 3]);
+    assert.deepEqual(r.extrudingBounds?.max, [260, 260, 0.2]);
+  });
+
+  it('cùng macro trên Creator 5 → cảnh báo lệnh lạ (macro thuộc máy khác)', () => {
+    const r = validateGcode('PRINT_START\nSM_PRINT_AUTO_FEED EXTRUDER=0', T);
+    assert.ok(r.unknownCommands.includes('SM_PRINT_AUTO_FEED'));
+  });
+
+  it('U1: T4 không tồn tại; lệnh nguy hiểm vẫn bị chặn', () => {
+    const r = validateGcode('T4\nSAVE_CONFIG', U1);
+    assert.ok(codes(r).includes('invalid_tool'));
+    assert.ok(codes(r).includes('dangerous_command'));
+  });
+});

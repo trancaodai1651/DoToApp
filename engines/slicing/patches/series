@@ -11,3 +11,8 @@
 # trong IDE). Patch thêm script deps/Boost/DoToApp-locale-source-group.cmake và gọi nó bằng
 # `cmake -P` trong PATCH_COMMAND (không dùng `git apply` vì git bỏ qua file trong deps/build của repo).
 0001-boost-locale-source-group.patch
+
+# DoTo Slicer (bản phân phối lại): tên hiển thị "DoTo Slicer", thư mục dữ liệu riêng "DoToSlicer"
+# (không đè cấu hình Bambu Studio gốc), bundle id com.dotoapp.doto-slicer, URL scheme riêng, dòng ghi công
+# "bản sửa đổi của Bambu Studio, AGPL-3.0" trong hộp thoại About. Icon/logo thay bằng scripts/apply-branding.sh.
+0002-doto-slicer-branding.patch

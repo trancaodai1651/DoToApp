@@ -78,8 +78,11 @@ export function slicerCandidates(options: SlicerLocateOptions = {}): string[] {
   }
   if (platform === 'win32') {
     const pf = env.ProgramFiles ?? 'C:\\Program Files';
+    // DoTo Slicer cài riêng (bộ cài trong GitHub Release), rồi tới Bambu Studio gốc (không có profile máy đích)
+    out.push(path.win32.join(pf, 'DoTo Slicer', 'bambu-studio.exe'));
     out.push(path.win32.join(pf, 'Bambu Studio', 'bambu-studio.exe'));
   } else if (platform === 'darwin') {
+    out.push('/Applications/DoTo Slicer.app/Contents/MacOS/BambuStudio');
     out.push('/Applications/BambuStudio.app/Contents/MacOS/BambuStudio');
   } else {
     out.push('/usr/bin/bambu-studio', '/usr/local/bin/bambu-studio');
@@ -87,18 +90,21 @@ export function slicerCandidates(options: SlicerLocateOptions = {}): string[] {
   return out;
 }
 
-function vendorProfilesPath(executable: string, platform: NodeJS.Platform): string {
+/** Vendor bundle DoTo Slicer phải có (engines/slicing/scripts/install-vendor-profiles.ts). */
+export const REQUIRED_VENDOR_BUNDLES = ['Flashforge', 'Snapmaker'] as const;
+
+function vendorProfilesPath(executable: string, platform: NodeJS.Platform, vendor: string): string {
   if (platform === 'darwin') {
-    return path.join(path.dirname(path.dirname(executable)), 'Resources', 'profiles', 'Flashforge.json');
+    return path.join(path.dirname(path.dirname(executable)), 'Resources', 'profiles', `${vendor}.json`);
   }
-  return path.join(path.dirname(executable), 'resources', 'profiles', 'Flashforge.json');
+  return path.join(path.dirname(executable), 'resources', 'profiles', `${vendor}.json`);
 }
 
 const GUIDANCE = [
-  'Chưa tìm thấy slicer sidecar BambuStudio.',
-  'Build bằng workflow .github/workflows/build-slicer.yml (artifact bambu-slicer-windows-x64 / bambu-slicer-macos-universal).',
+  'Chưa tìm thấy DoTo Slicer (slicer dựa trên BambuStudio).',
+  'Cài DoTo Slicer từ GitHub Release, hoặc build bằng workflow .github/workflows/build-slicer.yml.',
   'Sau đó đặt biến môi trường DOTO_SLICER_PATH trỏ tới bambu-studio(.exe) hoặc DOTO_SLICER_RESOURCE_DIR tới thư mục resources của app.',
-  'BambuStudio bản cài chuẩn KHÔNG có profile Flashforge Creator 5 — cần bản build kèm patch profile (engines/slicing).',
+  'Bambu Studio bản gốc KHÔNG có profile Flashforge Creator 5 / 5 Pro và Snapmaker U1 — cần DoTo Slicer (engines/slicing).',
 ];
 
 export async function probeSlicerVersion(executable: string, timeoutMs = 15000): Promise<string | null> {
@@ -125,7 +131,8 @@ export async function getSlicerStatus(options: SlicerLocateOptions & { probe?: b
   if (!found) {
     return { status: 'unavailable', executablePath: null, version: null, searched, vendorProfilesFound: false, guidance: GUIDANCE, upstream };
   }
-  const vendorProfilesFound = exists(vendorProfilesPath(found, platform));
+  const missingVendors = REQUIRED_VENDOR_BUNDLES.filter((v) => !exists(vendorProfilesPath(found, platform, v)));
+  const vendorProfilesFound = missingVendors.length === 0;
   const version = options.probe ? await probeSlicerVersion(found) : null;
   return {
     status: vendorProfilesFound ? 'available' : 'available_without_target_profiles',
@@ -136,8 +143,8 @@ export async function getSlicerStatus(options: SlicerLocateOptions & { probe?: b
     guidance: vendorProfilesFound
       ? ['Slicer sẵn sàng. Kết quả slice cho máy 4 đầu in độc lập vẫn CHƯA ĐƯỢC XÁC MINH trên máy thật.']
       : [
-          'Tìm thấy BambuStudio nhưng thiếu profile Flashforge (resources/profiles/Flashforge.json).',
-          'Dùng bản build sidecar từ workflow build-slicer.yml (có cài profile Creator 5).',
+          `Tìm thấy slicer nhưng thiếu vendor profile: ${missingVendors.map((v) => `resources/profiles/${v}.json`).join(', ')}.`,
+          'Dùng DoTo Slicer (bộ cài trong GitHub Release hoặc build từ build-slicer.yml) — có profile Creator 5 / 5 Pro và Snapmaker U1.',
         ],
     upstream,
   };

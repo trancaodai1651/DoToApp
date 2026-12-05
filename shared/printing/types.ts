@@ -189,7 +189,7 @@ export interface ThreeMfAnalysis {
 // Printer targets
 // ---------------------------------------------------------------------------
 
-export type PrinterTargetId = 'flashforge_creator_5' | 'flashforge_creator_5_pro';
+export type PrinterTargetId = 'flashforge_creator_5' | 'flashforge_creator_5_pro' | 'snapmaker_u1';
 
 export interface TargetFilamentProfile {
   name: string;
@@ -241,6 +241,10 @@ export interface PrinterTargetSummary {
   toolheadCount: number | null;
   printableArea: string;
   printableHeight: number | null;
+  /** Đường kính đầu phun có profile chính thức (mm). */
+  nozzles: number[];
+  /** Hãng (để hiển thị nhãn nguồn profile). */
+  vendor: string;
   source: ProfileSource | null;
 }
 
@@ -515,7 +519,7 @@ export interface DeviceCapability {
 }
 
 export interface DeviceAdapterInfo {
-  id: 'bambu' | 'flashforge';
+  id: 'bambu' | 'flashforge' | 'snapmaker';
   displayName: string;
   connection: 'not_connected';
   capabilities: DeviceCapability[];

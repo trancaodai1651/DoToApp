@@ -1,0 +1,198 @@
+/**
+ * Kiểm chứng THẬT bản build DoTo Slicer trong CI (không giả lập): với mỗi máy đích DoToApp hỗ trợ
+ * (Flashforge Creator 5, Creator 5 Pro, Snapmaker U1), gọi CLI BambuStudio để slice khối lập phương:
+ *   A. 1 vật thể, 1 filament (in đơn đầu)
+ *   B. 4 vật thể gán filament 1..4 (--load-filament-ids) → phải có đổi đầu T0–T3
+ * rồi đọc G-code (plate_1.gcode trong 3MF xuất ra) và chạy bộ kiểm tra G-code tĩnh của DoToApp
+ * (server/printing/gcode/validator.ts: biên máy, nhiệt độ, chuỗi đổi đầu, lệnh nguy hiểm).
+ *
+ * Kết quả ghi vào <out>/slicer-smoke-report.{json,md}. Mã thoát:
+ *   0 — mọi ca đơn đầu đạt (ca 4 đầu có thể không đạt: ghi rõ trong báo cáo, không khai là đạt)
+ *   1 — có ca đơn đầu không đạt (bản build không dùng được)
+ *
+ * Dùng: npx tsx engines/slicing/scripts/slicer-smoke.ts --exe <bambu-studio> --out <thư mục> [--label <nền tảng>]
+ */
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { PrinterTargetId } from '../../../shared/printing/types';
+import { validateGcode } from '../../../server/printing/gcode/validator';
+import { writeSlicerProfileFiles } from '../../../server/printing/profiles/export';
+import { getPrinterTarget, PRINTER_TARGET_IDS, targetFilamentFor } from '../../../server/printing/profiles/targets';
+import { BAMBU_CLI_EXIT_CODES, normalizeExitCode } from '../../../server/printing/slicer';
+import { DEFAULT_ZIP_LIMITS, openZip } from '../../../server/printing/zip';
+
+function arg(name: string): string | null {
+  const i = process.argv.indexOf(name);
+  return i >= 0 ? (process.argv[i + 1] ?? null) : null;
+}
+
+/** STL ASCII khối lập phương cạnh `size` mm, góc dưới tại (x, y, 0). */
+export function cubeStl(name: string, x: number, y: number, size = 15): string {
+  const v = (i: number, j: number, k: number) => [x + i * size, y + j * size, k * size];
+  const quads: [number[], number[], number[], number[], number[]][] = [
+    [[0, 0, -1], v(0, 0, 0), v(0, 1, 0), v(1, 1, 0), v(1, 0, 0)],
+    [[0, 0, 1], v(0, 0, 1), v(1, 0, 1), v(1, 1, 1), v(0, 1, 1)],
+    [[0, -1, 0], v(0, 0, 0), v(1, 0, 0), v(1, 0, 1), v(0, 0, 1)],
+    [[0, 1, 0], v(0, 1, 0), v(0, 1, 1), v(1, 1, 1), v(1, 1, 0)],
+    [[-1, 0, 0], v(0, 0, 0), v(0, 0, 1), v(0, 1, 1), v(0, 1, 0)],
+    [[1, 0, 0], v(1, 0, 0), v(1, 1, 0), v(1, 1, 1), v(1, 0, 1)],
+  ];
+  const lines = [`solid ${name}`];
+  for (const [n, a, b, c, d] of quads) {
+    for (const tri of [
+      [a, b, c],
+      [a, c, d],
+    ]) {
+      lines.push(`  facet normal ${n.join(' ')}`, '    outer loop');
+      for (const p of tri) lines.push(`      vertex ${p.join(' ')}`);
+      lines.push('    endloop', '  endfacet');
+    }
+  }
+  lines.push(`endsolid ${name}`, '');
+  return lines.join('\n');
+}
+
+export interface SmokeCase {
+  target: PrinterTargetId;
+  displayName: string;
+  name: 'single' | 'four_tools';
+  exitCode: number | null;
+  exitName: string | null;
+  gcodeFound: boolean;
+  gcodeBytes: number;
+  validatorStatus: string | null;
+  errors: string[];
+  toolsUsed: number[];
+  passed: boolean;
+  durationMs: number;
+  logTail: string;
+}
+
+function findGcode(outDir: string): string | null {
+  const files = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
+  const direct = files.find((f) => /^plate_1.*\.gcode$/.test(f));
+  if (direct) return fs.readFileSync(path.join(outDir, direct), 'utf8');
+  for (const f of files.filter((n) => n.endsWith('.3mf'))) {
+    // G-code nén rất tốt (văn bản lặp) → nới tỉ lệ nén cho file do chính slicer sinh ra
+    const zip = openZip(new Uint8Array(fs.readFileSync(path.join(outDir, f))), {
+      ...DEFAULT_ZIP_LIMITS,
+      maxTotalUncompressed: 2 * 1024 * 1024 * 1024,
+      maxEntryUncompressed: 1024 * 1024 * 1024,
+      maxCompressionRatio: 1000,
+    });
+    const entry = zip.entries.find((e) => /^Metadata\/plate_1\.gcode$/.test(e.name));
+    if (entry) return zip.readText(entry.name);
+  }
+  return null;
+}
+
+function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name']): SmokeCase {
+  const dir = path.join(work, `${target}-${name}`);
+  const outDir = path.join(dir, 'out');
+  fs.mkdirSync(outDir, { recursive: true });
+  const pla = targetFilamentFor(target, 'PLA', 0.4);
+  if (!pla) throw new Error(`${target}: không có profile PLA cho đầu phun 0.4`);
+  const count = name === 'single' ? 1 : 4;
+  const profiles = writeSlicerProfileFiles(path.join(dir, 'profiles'), target, 0.4, Array.from({ length: count }, () => pla));
+  const stls = Array.from({ length: count }, (_, i) => {
+    const file = path.join(dir, `cube${i + 1}.stl`);
+    fs.writeFileSync(file, cubeStl(`cube${i + 1}`, 60 + (i % 2) * 40, 60 + Math.floor(i / 2) * 40));
+    return file;
+  });
+  const args = [
+    '--debug', '2',
+    '--datadir', path.join(dir, 'datadir'),
+    '--arrange', '1',
+    '--orient', '0',
+    '--slice', '0',
+    '--outputdir', outDir,
+    '--export-3mf', 'smoke.3mf',
+    '--load-settings', profiles.settingsFiles.join(';'),
+    '--load-filaments', profiles.filamentFiles.join(';'),
+  ];
+  if (count > 1) args.push('--load-filament-ids', Array.from({ length: count }, (_, i) => i + 1).join(','), '--allow-multicolor-oneplate');
+  args.push(...stls);
+
+  const started = Date.now();
+  const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const durationMs = Date.now() - started;
+  const exitCode = normalizeExitCode(r.status);
+  const log = `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? `\n${String(r.error)}` : ''}`;
+  fs.writeFileSync(path.join(dir, 'cli.log'), `${exe} ${args.map((a) => JSON.stringify(a)).join(' ')}\n\n${log}`);
+  const gcode = exitCode === 0 ? findGcode(outDir) : null;
+  const report = gcode ? validateGcode(gcode, { targetId: target, nozzle: 0.4 }) : null;
+  if (gcode) fs.writeFileSync(path.join(dir, 'plate_1.gcode'), gcode);
+  const errors = report ? report.issues.filter((i) => i.severity === 'error').map((i) => `${i.code}: ${i.message}`) : [];
+  const toolsUsed = report ? [...new Set(report.toolSequence)].sort((a, b) => a - b) : [];
+  const toolsOk = name === 'single' ? true : [0, 1, 2, 3].every((t) => toolsUsed.includes(t));
+  return {
+    target,
+    displayName: getPrinterTarget(target).displayName,
+    name,
+    exitCode,
+    exitName: exitCode === null ? null : (BAMBU_CLI_EXIT_CODES[exitCode] ?? 'UNKNOWN'),
+    gcodeFound: gcode !== null,
+    gcodeBytes: gcode?.length ?? 0,
+    validatorStatus: report?.status ?? null,
+    errors: errors.slice(0, 20),
+    toolsUsed,
+    passed: exitCode === 0 && gcode !== null && report !== null && report.status !== 'fail' && toolsOk,
+    durationMs,
+    logTail: log.split(/\r?\n/).filter(Boolean).slice(-15).join('\n'),
+  };
+}
+
+export function renderMarkdown(label: string, cases: SmokeCase[]): string {
+  const L = [
+    `# DoTo Slicer — kiểm chứng slicing thật (${label})`,
+    '',
+    'Mỗi ca: slice khối lập phương 15 mm bằng CLI của bản build, đọc `plate_1.gcode`, chạy bộ kiểm tra G-code tĩnh của DoToApp.',
+    'Đầu phun 0.4 mm, filament PLA chính thức của từng máy. Ca 4 đầu: 4 vật thể gán filament 1–4 → phải có T0, T1, T2, T3.',
+    '',
+    '| Máy | Ca | Kết quả | Mã thoát | G-code | Kiểm tra G-code | Đầu in dùng | Thời gian |',
+    '|---|---|---|---|---|---|---|---|',
+  ];
+  for (const c of cases) {
+    L.push(
+      `| ${c.displayName} | ${c.name === 'single' ? '1 đầu' : '4 đầu'} | ${c.passed ? 'ĐẠT' : 'KHÔNG ĐẠT'} | ${c.exitCode ?? '—'} ${c.exitName ?? ''} | ${c.gcodeFound ? `${Math.round(c.gcodeBytes / 1024)} KB` : 'không có'} | ${c.validatorStatus ?? '—'} | ${c.toolsUsed.map((t) => `T${t}`).join(' ') || '—'} | ${(c.durationMs / 1000).toFixed(1)} s |`
+    );
+  }
+  for (const c of cases.filter((x) => !x.passed)) {
+    L.push('', `## ${c.displayName} — ${c.name}`, '');
+    if (c.errors.length) L.push(...c.errors.map((e) => `- ${e}`), '');
+    L.push('```', c.logTail || '(không có log)', '```');
+  }
+  L.push('', 'Chưa kiểm chứng: in thật trên máy (cần phần cứng). G-code chỉ được kiểm tra tĩnh.', '');
+  return L.join('\n');
+}
+
+function main() {
+  const exe = arg('--exe');
+  const out = arg('--out');
+  const label = arg('--label') ?? process.platform;
+  if (!exe || !out) {
+    console.error('Dùng: slicer-smoke.ts --exe <bambu-studio> --out <thư mục> [--label <nền tảng>]');
+    process.exit(2);
+  }
+  fs.mkdirSync(out, { recursive: true });
+  const work = path.join(path.resolve(out), 'work');
+  const cases: SmokeCase[] = [];
+  for (const target of PRINTER_TARGET_IDS) {
+    for (const name of ['single', 'four_tools'] as const) {
+      const c = runCase(path.resolve(exe), work, target, name);
+      console.log(`${c.passed ? 'ĐẠT ' : 'LỖI '} ${c.displayName} / ${c.name}: exit=${c.exitCode} gcode=${c.gcodeBytes}B validator=${c.validatorStatus} tools=${c.toolsUsed.join(',')}`);
+      if (!c.passed) console.log(c.errors.join('\n') || c.logTail);
+      cases.push(c);
+    }
+  }
+  fs.writeFileSync(path.join(out, 'slicer-smoke-report.json'), `${JSON.stringify({ label, cases }, null, 2)}\n`);
+  fs.writeFileSync(path.join(out, 'slicer-smoke-report.md'), renderMarkdown(label, cases));
+  const singleFailed = cases.filter((c) => c.name === 'single' && !c.passed);
+  if (singleFailed.length > 0) {
+    console.error(`Không đạt (1 đầu): ${singleFailed.map((c) => c.displayName).join(', ')}`);
+    process.exit(1);
+  }
+}
+
+if (process.argv[1] && /slicer-smoke\.ts$/.test(process.argv[1])) main();

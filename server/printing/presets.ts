@@ -3,11 +3,19 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { PrinterTargetId, PrintPreset, ProfileSource } from '../../shared/printing/types';
 import { numberAt, resolveProfile, stringAt } from './profiles/resolver';
-import { filamentProfileName, getPrinterTarget, isPrinterTargetId, machineProfileName } from './profiles/targets';
+import {
+  filamentProfileName,
+  getPrinterTarget,
+  isPrinterTargetId,
+  machineProfileName,
+  PRINTER_TARGET_IDS,
+  processProfileName,
+  targetVendor,
+} from './profiles/targets';
 
 /**
  * Thư viện preset (CHƯA HIỆU CHUẨN — calibrated: false).
- * Giá trị nền lấy từ profile Flashforge đã ghim; một vài giá trị thiết kế (số tường, % infill)
+ * Giá trị nền lấy từ profile chính thức đã ghim (Flashforge / Snapmaker); một vài giá trị thiết kế (số tường, % infill)
  * được ghi rõ là lựa chọn thiết kế và luôn được kiểm tra trong giới hạn có nguồn.
  */
 
@@ -22,7 +30,7 @@ interface BuiltinDef {
   notes: string[];
 }
 
-const BUILTINS: BuiltinDef[] = [
+const FLASHFORGE_BUILTINS: BuiltinDef[] = [
   {
     key: 'pla-standard',
     name: 'PLA Standard',
@@ -95,6 +103,75 @@ const BUILTINS: BuiltinDef[] = [
   },
 ];
 
+
+/** Snapmaker U1 (đầu phun 0.4): profile Generic/Snapmaker @U1 + process 0.20 Standard chính thức. */
+const U1_PROCESS = '0.20 Standard @Snapmaker U1 (0.4 nozzle)';
+const SNAPMAKER_U1_BUILTINS: BuiltinDef[] = [
+  {
+    key: 'pla-standard',
+    name: 'PLA Standard',
+    material: 'PLA',
+    description: 'PLA thông dụng, lớp 0.20 mm theo profile chuẩn Snapmaker U1.',
+    filamentBase: 'Generic PLA',
+    process: U1_PROCESS,
+    design: {},
+    notes: [],
+  },
+  {
+    key: 'pla-fast',
+    name: 'PLA Fast',
+    material: 'PLA',
+    description: 'PLA tốc độ cao (Generic PLA High Speed @U1), lớp 0.20 mm.',
+    filamentBase: 'Generic PLA High Speed',
+    process: U1_PROCESS,
+    design: {},
+    notes: ['Tốc độ thực tế bị giới hạn bởi filament_max_volumetric_speed của profile PLA High Speed.'],
+  },
+  {
+    key: 'petg',
+    name: 'PETG',
+    material: 'PETG',
+    description: 'PETG theo profile Generic PETG @U1, lớp 0.20 mm.',
+    filamentBase: 'Generic PETG',
+    process: U1_PROCESS,
+    design: {},
+    notes: [],
+  },
+  {
+    key: 'petg-ky-thuat',
+    name: 'PETG Kỹ thuật',
+    material: 'PETG',
+    description: 'PETG chịu lực: thêm tường và infill.',
+    filamentBase: 'Generic PETG',
+    process: U1_PROCESS,
+    design: { wall_loops: 4, sparse_infill_density: '40%' },
+    notes: ['Lựa chọn thiết kế: wall_loops = 4, sparse_infill_density = 40% (không phải thông số nhà sản xuất).'],
+  },
+  {
+    key: 'abs',
+    name: 'ABS',
+    material: 'ABS',
+    description: 'ABS theo profile Snapmaker ABS @U1.',
+    filamentBase: 'Snapmaker ABS',
+    process: U1_PROCESS,
+    design: {},
+    notes: [],
+  },
+  {
+    key: 'tpu',
+    name: 'TPU',
+    material: 'TPU',
+    description: 'TPU theo profile Generic TPU @U1 (lưu lượng tối đa thấp).',
+    filamentBase: 'Generic TPU',
+    process: U1_PROCESS,
+    design: {},
+    notes: [],
+  },
+];
+
+function builtinsFor(targetId: PrinterTargetId): BuiltinDef[] {
+  return targetVendor(targetId) === 'Snapmaker' ? SNAPMAKER_U1_BUILTINS : FLASHFORGE_BUILTINS;
+}
 const FILAMENT_KEYS = ['nozzle_temperature', 'nozzle_temperature_initial_layer', 'textured_plate_temp', 'filament_max_volumetric_speed'];
 const PROCESS_KEYS = ['layer_height', 'wall_loops', 'sparse_infill_density', 'top_shell_layers', 'bottom_shell_layers'];
 
@@ -125,7 +202,7 @@ function limitsFor(targetId: PrinterTargetId, filamentName: string): PrintPreset
 
 export function builtinPresets(targetId: PrinterTargetId, now = new Date(0)): PrintPreset[] {
   const t = getPrinterTarget(targetId);
-  return BUILTINS.map((def) => {
+  return builtinsFor(targetId).map((def) => {
     const filamentName = filamentProfileName(targetId, def.filamentBase);
     const f = resolveProfile(filamentName);
     const p = resolveProfile(def.process);
@@ -143,7 +220,8 @@ export function builtinPresets(targetId: PrinterTargetId, now = new Date(0)): Pr
     if (def.material === 'ABS' && t.chamberTemperatureControl.value === false) {
       notes.push(`${t.displayName} không có điều khiển nhiệt buồng in (support_chamber_temp_control = 0) — ABS dễ cong vênh.`);
     }
-    notes.push(`Nguồn: ${filamentName} + ${def.process} + ${machineProfileName(targetId)} (OrcaSlicer PR #13259).`);
+    const origin = resolveProfile(filamentName).chain[0];
+    notes.push(`Nguồn: ${filamentName} + ${def.process} + ${machineProfileName(targetId)} (${origin.project} @ ${origin.commit.slice(0, 7)}).`);
     return {
       id: `builtin-${targetId}-${def.key}`,
       name: def.name,
@@ -213,7 +291,7 @@ export class PresetStore {
 
   list(targetId?: PrinterTargetId): PrintPreset[] {
     const stored = this.load();
-    const targets: PrinterTargetId[] = targetId ? [targetId] : ['flashforge_creator_5', 'flashforge_creator_5_pro'];
+    const targets: PrinterTargetId[] = targetId ? [targetId] : PRINTER_TARGET_IDS;
     const builtins = targets.flatMap((t) => builtinPresets(t)).map((b) => stored.find((s) => s.id === b.id) ?? b);
     const user = stored.filter((s) => !s.builtIn && (!targetId || s.targetId === targetId));
     return [...builtins, ...user];
@@ -286,7 +364,7 @@ export class PresetStore {
       targetId,
       baseFilamentProfile,
       baseProcessProfile:
-        existing?.baseProcessProfile ?? (typeof b.baseProcessProfile === 'string' ? b.baseProcessProfile : '0.20mm Standard @FF C5'),
+        existing?.baseProcessProfile ?? (typeof b.baseProcessProfile === 'string' ? b.baseProcessProfile : processProfileName(targetId)),
       values,
       limits,
       notes: existing?.notes ?? ['Preset người dùng — chưa hiệu chuẩn.'],
