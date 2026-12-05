@@ -74,7 +74,7 @@ jobs:
       - name: Cache dependencies
         id: cache-deps
         if: ${{ !inputs.rebuild-deps }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/BambuStudio_dep
           key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
@@ -94,6 +94,14 @@ jobs:
           Set-Location bambu/deps/build
           cmake ../ -G "Visual Studio 18 2026" -A x64 -DDESTDIR="./BambuStudio_dep" -DCMAKE_BUILD_TYPE=Release -DDEP_DEBUG=OFF
           msbuild /m ALL_BUILD.vcxproj /p:Configuration=Release
+
+      # Lưu cache ngay sau khi build dependencies (vài giờ) để lỗi ở bước sau không làm mất cache.
+      - name: Lưu cache dependencies
+        if: ${{ !inputs.rebuild-deps && steps.cache-deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: bambu/deps/build/BambuStudio_dep
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
 
       - name: Build BambuStudio
         shell: pwsh
@@ -188,7 +196,7 @@ jobs:
       - name: Cache dependencies
         id: cache-deps
         if: ${{ !inputs.rebuild-deps }}
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/${{ matrix.arch }}
           key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
@@ -209,10 +217,19 @@ jobs:
         if: steps.cache-deps.outputs.cache-hit != 'true'
         working-directory: bambu
         run: |
-          brew uninstall --ignore-dependencies zstd || true
+          # Ẩn zstd của Homebrew khỏi bước build deps (giống CI upstream) bằng unlink thay vì gỡ:
+          # curl của Homebrew vẫn cần /opt/homebrew/opt/zstd để chạy.
+          brew unlink zstd || true
           ./BuildMac.sh -d -x -a ${{ matrix.arch }} -t 10.15 -1
           (cd "deps/build/${{ matrix.arch }}" && find . -mindepth 1 -maxdepth 1 ! -name 'BambuStudio_deps' -exec rm -rf {} +)
-          brew install zstd
+          brew link zstd || true
+
+      - name: Lưu cache dependencies
+        if: ${{ !inputs.rebuild-deps && steps.cache-deps.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: bambu/deps/build/${{ matrix.arch }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
 
       - name: Build BambuStudio
         working-directory: bambu
