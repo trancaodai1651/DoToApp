@@ -23,7 +23,8 @@ DoToApp trở thành "văn phòng AI ảo": 76 agent chuyên biệt chạy song 
 | 6 | Dashboard v2 (vi/en, sáng/tối, responsive, PWA) | DONE | E2E 30/30, ảnh chụp iPhone/Android/iPad/desktop |
 | 6 | Skills Library (import folder/ZIP/GitHub) | PARTIAL | Chỉ hiển thị skill/tool theo agent |
 | 7 | Đọc/chuyển đổi 3MF, thông số A/B/C/D, T0–T3, kiểm G-code, chi phí | DONE (fixture) | 121 test module in 3D |
-| 7 | Slicer sidecar BambuStudio (Windows x64, macOS Universal) | NOT VERIFIED | Xem mục 8 (kết quả CI) |
+| 7 | DoTo Slicer (fork BambuStudio) Windows x64 + macOS Universal, bộ cài riêng | DONE | Release v2.0.0-alpha.2, CI run 47534480747 |
+| 7 | Máy Snapmaker U1 (DoToApp + DoTo Slicer) | DONE (1 đầu) / PARTIAL (4 đầu) | `docs/RELEASE_REPORT.md` |
 | 7 | Slicing 4 đầu in độc lập trên máy thật | NOT VERIFIED | Cần máy in |
 | 7 | Device Manager (kết nối máy in thật) | NOT STARTED (planned) | Adapter có cổng phê duyệt + khóa, chưa có giao thức kiểm chứng |
 | 8 | Remote: LAN, ghép thiết bị, PWA | DONE | Test bảo mật HTTP, E2E |
@@ -59,4 +60,10 @@ Xem `docs/PRINTING_COMPATIBILITY.md`.
 - Bàn giao cho Claude/Codex/Antigravity: đọc `.agent-memory/HANDOFF.md`, `PROJECT_MEMORY.md` (mục 6), `DIRECTORY_MAP.md`; chạy `npm run agent:start -- --agent=<tên>`; kết thúc bằng `npm run agent:finish`.
 
 ## 8. Build & phát hành
-Đang chờ kết quả CI (được cập nhật khi workflow kết thúc).
+- **v2.0.0-alpha.2 đã phát hành (prerelease):** https://github.com/trancaodai1651/DoToApp/releases/tag/v2.0.0-alpha.2 — 12 file + `SHA256SUMS.txt`, CI tải lại và kiểm 12/12 OK.
+  DoToApp: Windows x64 (`setup.exe`, `.msi`), macOS Universal (`.dmg`, `.app.zip`), web. DoTo Slicer: Windows x64
+  (`setup.exe`, `portable.zip`), macOS Universal (`.dmg`, `.app.zip`), nguồn AGPL (`source.tar.gz`), báo cáo slicing.
+- Chi tiết job, kiểm chứng slicing thật và checksum: `docs/RELEASE_REPORT.md`.
+- Slice 1 đầu Creator 5 / 5 Pro / Snapmaker U1: DONE (CI, Windows + macOS). Slice 4 đầu: KHÔNG ĐẠT ở alpha.2 — bản sửa
+  kiểm chứng trong `v2.0.0-alpha.3`.
+- v2.0.0-alpha.1: không phát hành (thay bằng alpha.2).

@@ -573,5 +573,6 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `docs/BACKUP_RESTORE_GUIDE.md`: Sao lưu/khôi phục mã nguồn.
 - `docs/AUDIT_REPORT.md`: Audit baseline trước/sau nâng cấp.
 
+- `docs/RELEASE_REPORT.md`: Báo cáo phát hành: link release, kết quả từng job CI, kiểm chứng slicing thật, file + SHA256.
 - `docs/FINAL_DELIVERY_REPORT.md`: Báo cáo bàn giao cuối: trạng thái từng phase (DONE/PARTIAL/NOT VERIFIED/BLOCKED), kiểm thử, build & phát hành.
 - `engines/slicing/patches/0001-boost-locale-source-group.patch`: Patch BambuStudio: thêm script `deps/Boost/DoToApp-locale-source-group.cmake` (chạy bằng `cmake -P` trong PATCH_COMMAND của Boost) bỏ các lệnh source_group của Boost.Locale gây lỗi cấu hình với CMake mới trên runner Windows.
