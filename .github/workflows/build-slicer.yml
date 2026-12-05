@@ -131,6 +131,25 @@ jobs:
           path: bambu/deps/build/BambuStudio_dep
           key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
+      # BambuStudio tải Node.js cho trang DeviceWeb và giải nén bằng PowerShell Expand-Archive; trên runner Windows
+      # bước này báo thành công nhưng không có node.exe (lỗi Expand-Archive không đổi mã thoát). Tải trước đúng phiên bản
+      # + SHA-256 mà upstream ghim (đọc từ src/slic3r/GUI/DeviceWeb/CMakeLists.txt), giải nén bằng tar.exe của Windows
+      # vào ../node-cache — CMake thấy node.exe đã có nên bỏ qua bước tải của nó.
+      - name: Chuẩn bị Node.js cho DeviceWeb
+        shell: bash
+        run: |
+          f=bambu/src/slic3r/GUI/DeviceWeb/CMakeLists.txt
+          v=$(sed -n 's/.*set(NODE_VERSION "\([^"]*\)").*/\1/p' "$f" | head -n1)
+          h=$(grep -F -A3 'NODE_ARCHIVE_NAME "node-v${NODE_VERSION}-win-x64.zip"' "$f" | sed -n 's/.*NODE_HASH "\([0-9a-f]*\)".*/\1/p' | head -n1)
+          test -n "$v" && test -n "$h"
+          echo "Node.js v$v, sha256 $h"
+          mkdir -p node-cache
+          curl -fsSL -o "node-cache/node-v$v-win-x64.zip" "https://nodejs.org/dist/v$v/node-v$v-win-x64.zip"
+          echo "$h  node-cache/node-v$v-win-x64.zip" | sha256sum -c -
+          (cd node-cache && /c/Windows/System32/tar.exe -xf "node-v$v-win-x64.zip" && rm "node-v$v-win-x64.zip")
+          test -f "node-cache/node-v$v-win-x64/node.exe"
+          "node-cache/node-v$v-win-x64/node.exe" --version
+
       - name: Build BambuStudio
         shell: pwsh
         run: |
