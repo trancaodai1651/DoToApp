@@ -58,7 +58,7 @@ Quy trình bám sát CI của chính upstream tại tag ghim (`.github/workflows
 1. Checkout DoToApp và BambuStudio **đúng commit ghim** (kiểm tra lại bằng `git rev-parse HEAD`).
 2. `apply-patches.sh` → `apply-branding.sh` → `install-vendor-profiles.ts` (BambuStudio v02.09.02.62 không có
    profile Flashforge hay Snapmaker).
-3. Dependencies (cache theo `hashFiles('bambu/deps/**')` + commit):
+3. Dependencies (cache theo commit + hash nguồn `deps/` đã áp patch, tính một lần trước khi build, bỏ qua `deps/build`):
    - Windows: `cmake ../ -G "Visual Studio 18 2026" -A x64 -DDESTDIR=./BambuStudio_dep` + `msbuild` (như upstream).
    - macOS: `./BuildMac.sh -d -x -a <arch> -t 10.15 -1` với CMake 3.31 (như upstream).
 4. Ứng dụng: Windows `cmake .. -DBBL_RELEASE_TO_PUBLIC=1 -DBBL_INTERNAL_TESTING=0 ... --target install`;

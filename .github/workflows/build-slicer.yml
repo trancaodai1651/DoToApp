@@ -88,13 +88,24 @@ jobs:
         working-directory: doto
         run: npx tsx engines/slicing/scripts/install-vendor-profiles.ts --bambu-dir ../bambu
 
+      # Khoá cache = hash nguồn deps/ (đã áp patch) tính MỘT lần trước khi build. Không dùng hashFiles('bambu/deps/**')
+      # ở bước lưu: sau khi build, deps/build chứa hàng chục nghìn file → hashFiles quá 120 giây và job lỗi.
+      - name: Khoá cache dependencies
+        id: deps-key
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null; then S="sha256sum"; else S="shasum -a 256"; fi
+          h=$(cd bambu/deps && find . -path ./build -prune -o -type f -print | LC_ALL=C sort | tr '\n' '\0' | xargs -0 $S | $S | cut -c1-16)
+          echo "hash=$h" >> "$GITHUB_OUTPUT"
+          echo "deps hash: $h"
+
       - name: Cache dependencies
         id: cache-deps
         if: ${{ !inputs.rebuild-deps }}
         uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/BambuStudio_dep
-          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - uses: microsoft/setup-msbuild@v2
 
@@ -118,7 +129,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: bambu/deps/build/BambuStudio_dep
-          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - name: Build BambuStudio
         shell: pwsh
@@ -268,13 +279,24 @@ jobs:
         working-directory: doto
         run: npx tsx engines/slicing/scripts/install-vendor-profiles.ts --bambu-dir ../bambu
 
+      # Khoá cache = hash nguồn deps/ (đã áp patch) tính MỘT lần trước khi build. Không dùng hashFiles('bambu/deps/**')
+      # ở bước lưu: sau khi build, deps/build chứa hàng chục nghìn file → hashFiles quá 120 giây và job lỗi.
+      - name: Khoá cache dependencies
+        id: deps-key
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null; then S="sha256sum"; else S="shasum -a 256"; fi
+          h=$(cd bambu/deps && find . -path ./build -prune -o -type f -print | LC_ALL=C sort | tr '\n' '\0' | xargs -0 $S | $S | cut -c1-16)
+          echo "hash=$h" >> "$GITHUB_OUTPUT"
+          echo "deps hash: $h"
+
       - name: Cache dependencies
         id: cache-deps
         if: ${{ !inputs.rebuild-deps }}
         uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/${{ matrix.arch }}
-          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - name: Công cụ build (theo CI upstream, CMake 3.31)
         run: |
@@ -304,7 +326,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: bambu/deps/build/${{ matrix.arch }}
-          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - name: Build BambuStudio
         working-directory: bambu
