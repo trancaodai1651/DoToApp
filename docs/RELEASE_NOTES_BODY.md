@@ -4,7 +4,8 @@
 - **AI Manager Bot:** nhập yêu cầu bằng tiếng Việt hoặc tiếng Anh; bot chia việc, chọn agent, provider, model, effort (có ghi lý do), giao việc, tổng hợp và giao sửa có giới hạn.
 - **AI provider:** Claude Code, OpenAI Codex, Google Antigravity qua CLI cài trên máy host. Chức năng runtime không hỗ trợ được báo `Unsupported`.
 - **AI Usage Monitor:** quota chính thức (khi provider cung cấp) tách khỏi token thống kê cục bộ; ngưỡng 70/85/95% cấu hình được.
-- **3D Printing Studio:** mở 3MF của Bambu Studio, chuyển sang Flashforge Creator 5 / 5 Pro (4 đầu in T0–T3) kèm báo cáo tương thích; kiểm G-code; tính chi phí in.
+- **3D Printing Studio:** mở 3MF của Bambu Studio, chuyển sang Flashforge Creator 5 / 5 Pro hoặc Snapmaker U1 (4 đầu in T0–T3) kèm báo cáo tương thích; kiểm G-code; tính chi phí in.
+- **DoTo Slicer:** slicer riêng dựa trên Bambu Studio, có sẵn máy Flashforge Creator 5 / 5 Pro và Snapmaker U1; cài độc lập hoặc dùng ngay trong DoToApp.
 - **Bảo mật & truy cập từ xa:** đăng nhập, ghép thiết bị bằng mã/QR, vai trò Owner/Operator/Viewer, CSRF, giới hạn tần suất; mặc định chỉ máy host truy cập; LAN, Tailscale Serve, Cloudflare Tunnel khi Owner bật.
 - **Từ v1.1.0:** đăng nhập Facebook, Instagram, Threads, YouTube, TikTok, Shopee Seller, TikTok Shop Seller trong trình duyệt thật; đồng bộ sản phẩm/tồn kho Shopee ↔ TikTok Shop.
 
@@ -38,7 +39,8 @@
 | Bambu A1 → Creator 5 / 5 Pro, P1S/X1C → Creator 5 Pro, project 4 màu | DONE trên fixture |
 | Project > 4 filament | Bắt buộc remap; không tự bỏ màu |
 | Dữ liệu máy Creator 5 / 5 Pro | Từ profile Flashforge trong OrcaSlicer PR 13259 (commit `ab05406`); nhiệt độ tối đa phần cứng chưa có nguồn → để trống |
-| Slicing bằng BambuStudio sidecar | Chỉ có nếu job slicer CI thành công (xem dòng "Kết quả CI" ở trên); 4 đầu in độc lập: NOT VERIFIED |
+| Dữ liệu máy Snapmaker U1 | Từ profile Snapmaker trong OrcaSlicer `main` (commit `e20db29`); 4 đầu, 270 × 270 × 270 mm, đầu phun 0.2/0.4/0.6/0.8; điều khiển nhiệt buồng không có trong profile → để trống |
+| Slicing bằng DoTo Slicer | Chỉ có nếu job slicer CI thành công; kết quả slice thật 1 đầu / 4 đầu từng máy: xem mục "DoTo Slicer" ở trên (không có báo cáo → NOT VERIFIED) |
 | Kết nối/gửi lệnh tới máy in thật | PLANNED (cần máy in thật) |
 
 ## Cài đặt nhanh
@@ -64,5 +66,5 @@
 
 ## Giấy phép
 
-- Profile Flashforge từ OrcaSlicer và slicer sidecar BambuStudio thuộc **AGPL-3.0**. Mã nguồn tương ứng: commit được ghi trong `engines/slicing/upstream.json` và `SOURCE.txt` trong thư mục `bambu-slicer` của bản cài. Xem `THIRD_PARTY_NOTICES.md`.
+- Profile Flashforge/Snapmaker từ OrcaSlicer và DoTo Slicer (bản sửa đổi của Bambu Studio) thuộc **AGPL-3.0**. Mã nguồn tương ứng: `DoTo-Slicer-<tag>-source.tar.gz` trong release, `engines/slicing/upstream.json` và `SOURCE.txt` trong bản cài. "Bambu Studio" là tên của Bambu Lab; DoTo Slicer không phải sản phẩm của Bambu Lab. Xem `THIRD_PARTY_NOTICES.md`.
 - Không đóng gói plugin mạng độc quyền của Bambu Lab.

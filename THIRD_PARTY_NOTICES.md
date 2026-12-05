@@ -30,19 +30,44 @@ Tệp này liệt kê mã nguồn / dữ liệu bên thứ ba được sao chép
     `base/fdm_filament_{pla,pet,abs,tpu,common}.json`.
 - **Bản phái sinh:** `server/printing/profiles/vendorFiles.generated.ts` nhúng nguyên văn nội dung các file trên
   (sinh bằng `server/printing/profiles/generate-vendor-module.ts`, có test kiểm tra khớp từng byte).
-  `engines/slicing/scripts/install-flashforge-profiles.ts` tạo profile đã làm phẳng (bỏ `inherits`) từ cùng dữ liệu
-  để cài vào bản build BambuStudio sidecar.
+  `engines/slicing/scripts/install-vendor-profiles.ts` tạo profile đã làm phẳng (bỏ `inherits`) từ cùng dữ liệu
+  để cài vào bản build DoTo Slicer (vendor bundle `Flashforge`).
 - **Nghĩa vụ AGPL-3.0:** các file trên và mọi bản sửa đổi được phân phối kèm mã nguồn tương ứng trong repo này;
   giữ nguyên thông báo bản quyền/giấy phép; bất kỳ ai nhận bản phân phối có quyền nhận mã nguồn tương ứng.
 
-## 2. BambuStudio — slicer sidecar (build trong CI) và tham chiếu định dạng
+## 1b. OrcaSlicer — profile Snapmaker U1
+
+- **Dự án:** OrcaSlicer (https://github.com/OrcaSlicer/OrcaSlicer)
+- **Giấy phép:** AGPL-3.0. Bản sao giấy phép: `server/printing/profiles/vendor/orca-e20db29/LICENSE.txt`
+  (nguyên văn `LICENSE.txt` của OrcaSlicer tại commit dưới đây).
+- **Nguồn chính xác:** nhánh `main`, commit `e20db290c41acd72df61a58591706f24c2b05640`
+  (sparse checkout `resources/profiles/{Snapmaker,OrcaFilamentLibrary}`).
+- **File đã sao chép NGUYÊN VĂN** (`resources/profiles/<...>` → `server/printing/profiles/vendor/orca-e20db29/<...>`),
+  danh sách đầy đủ trong `.agent-memory/DIRECTORY_MAP.md`:
+  - `Snapmaker/machine/`: `Snapmaker U1.json`, `Snapmaker U1 ({0.2,0.4,0.4+0.6,0.6,0.8} nozzle).json` và cha
+    `fdm_U1.json`, `fdm_toolchanger.json`, `fdm_klipper.json`.
+  - `Snapmaker/process/`: `0.10 / 0.20 / 0.30 / 0.40 Standard @Snapmaker U1 (… nozzle).json`,
+    `0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json` và cha `fdm_process_U1*.json`.
+  - `Snapmaker/filament/`: `Generic {PLA, PLA High Speed, PLA-CF, PETG, PETG HF, PETG-CF, TPU} @U1 <đầu phun> nozzle.json`,
+    `Snapmaker {ABS,ASA} @U1.json` (+ `… base.json`) và cha `fdm_filament_{common,abs,asa}.json`.
+  - `OrcaFilamentLibrary/filament/`: `Generic {PLA, PLA High Speed, PLA-CF, PETG, PETG HF, PETG-CF, TPU} @System.json`,
+    `Generic {PETG HF, PETG-CF} @base.json`, `base/fdm_filament_{common,pla,pet,tpu}.json`.
+  - Tài nguyên: `Snapmaker/Snapmaker U1_bed.stl`, `Snapmaker U1_texture.svg`, `Snapmaker U1_cover.png`.
+- **Bản phái sinh:** cùng `vendorFiles.generated.ts` (khoá `orca-e20db29/...`) và vendor bundle `Snapmaker` của
+  DoTo Slicer (`install-vendor-profiles.ts`, bỏ biến thể đầu phun hỗn hợp 0.4+0.6).
+
+## 2. BambuStudio — DoTo Slicer (bản sửa đổi, build trong CI) và tham chiếu định dạng
 
 - **Dự án:** BambuStudio (https://github.com/bambulab/BambuStudio)
 - **Giấy phép:** GNU Affero General Public License v3.0 (AGPL-3.0)
 - **Phiên bản ghim:** tag `v02.09.02.62`, commit `23a33758933e712c6041e1f8f135f7d6b50004aa`.
-- **Phân phối:** workflow `.github/workflows/build-slicer.yml` build BambuStudio từ đúng commit trên
-  (kèm patch/script trong `engines/slicing/`) và đóng gói thành sidecar `bambu-slicer-windows-x64`,
-  `bambu-slicer-macos-universal`. KHÔNG build/đóng gói plugin mạng độc quyền của Bambu Lab.
+- **Phân phối:** workflow `.github/workflows/build-slicer.yml` build BambuStudio từ đúng commit trên, áp patch
+  `engines/slicing/patches/` (sửa lỗi build; đổi tên hiển thị thành **DoTo Slicer**, thư mục dữ liệu riêng, bundle id
+  `com.dotoapp.doto-slicer`, ghi công "bản sửa đổi của Bambu Studio" trong About), thay icon/logo Bambu Lab bằng icon
+  DoTo Slicer (`engines/slicing/branding/`), cài profile Flashforge/Snapmaker. Đóng gói thành sidecar trong DoToApp
+  (`bambu-slicer-*`) và bộ cài riêng DoTo Slicer (setup.exe, portable.zip, .dmg, .app.zip) kèm
+  `DoTo-Slicer-<tag>-source.tar.gz`. KHÔNG build/đóng gói plugin mạng độc quyền của Bambu Lab.
+  "Bambu Studio" và "Bambu Lab" là tên/nhãn hiệu của Bambu Lab; DoTo Slicer không phải sản phẩm của Bambu Lab.
   Nguồn tương ứng (corresponding source): mã BambuStudio tại commit ghim + `engines/slicing/**` của repo này —
   chi tiết trong `engines/slicing/README.md`.
 - **Dữ liệu tham chiếu trong repo:** `server/printing/settings/bambuConfigKeys.ts` chỉ chứa danh sách tên khoá cấu hình
