@@ -8,5 +8,6 @@
 
 # Boost 1.84 libs/locale: CMake mới (runner windows-latest) báo lỗi source_group TREE vì
 # include/boost/locale.hpp nằm ngoài cây include/boost/locale. Bỏ các lệnh source_group (chỉ nhóm file
-# trong IDE). Patch thêm deps/Boost/0002-DoToApp-locale-source-group.patch và gọi nó trong PATCH_COMMAND.
+# trong IDE). Patch thêm script deps/Boost/DoToApp-locale-source-group.cmake và gọi nó bằng
+# `cmake -P` trong PATCH_COMMAND (không dùng `git apply` vì git bỏ qua file trong deps/build của repo).
 0001-boost-locale-source-group.patch

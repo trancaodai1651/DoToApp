@@ -1,34 +1,40 @@
-diff --git a/deps/Boost/0002-DoToApp-locale-source-group.patch b/deps/Boost/0002-DoToApp-locale-source-group.patch
-new file mode 100644
-index 0000000..04dabef
---- /dev/null
-+++ b/deps/Boost/0002-DoToApp-locale-source-group.patch
-@@ -0,0 +1,16 @@
-+diff --git a/libs/locale/CMakeLists.txt b/libs/locale/CMakeLists.txt
-+index eae5fcf..82ed6b1 100644
-+--- a/libs/locale/CMakeLists.txt
-++++ b/libs/locale/CMakeLists.txt
-+@@ -227,9 +227,8 @@ set(sources_src ${sources})
-+ list(FILTER sources_src INCLUDE REGEX "^src/")
-+ set(sources_inc ${sources})
-+ list(FILTER sources_inc EXCLUDE REGEX "^src/")
-+-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/src/boost/locale" PREFIX "sources" FILES ${sources_src})
-+-source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}/include/boost/locale" PREFIX "headers" FILES ${sources_inc})
-+-source_group("headers" FILES "include/boost/locale.hpp")
-++# DoToApp: source_group chỉ dùng để nhóm file trong IDE; CMake mới báo lỗi vì locale.hpp
-++# nằm ngoài cây include/boost/locale. Bỏ nhóm IDE, không ảnh hưởng build.
-+ 
-+ message(STATUS "Boost.Locale: "
-+   "iconv ${BOOST_LOCALE_ENABLE_ICONV}, "
 diff --git a/deps/Boost/Boost.cmake b/deps/Boost/Boost.cmake
-index 0f870d5..a1f913a 100644
+index 0f870d5..718318c 100644
 --- a/deps/Boost/Boost.cmake
 +++ b/deps/Boost/Boost.cmake
 @@ -53,6 +53,7 @@ bambustudio_add_cmake_project(Boost
      URL_HASH SHA256=4d27e9efed0f6f152dc28db6430b9d3dfb40c0345da7342eaa5a987dde57bd95
      LIST_SEPARATOR |
      PATCH_COMMAND git apply --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0001-FIX-OBS-cannot-start-streaming-on-MAC.patch
-+          COMMAND git apply --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0002-DoToApp-locale-source-group.patch
++          COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/DoToApp-locale-source-group.cmake
      CMAKE_ARGS
          -DBOOST_EXCLUDE_LIBRARIES:STRING=contract|fiber|numpy|wave|test${_boost_ec_extra_excludes}
          -DBOOST_LOCALE_ENABLE_ICU:BOOL=OFF # do not link to libicu, breaks compatibility between distros
+diff --git a/deps/Boost/DoToApp-locale-source-group.cmake b/deps/Boost/DoToApp-locale-source-group.cmake
+new file mode 100644
+index 0000000..b56ca1c
+--- /dev/null
++++ b/deps/Boost/DoToApp-locale-source-group.cmake
+@@ -0,0 +1,22 @@
++# DoToApp: Boost 1.84 libs/locale/CMakeLists.txt gọi source_group(TREE ...) với include/boost/locale.hpp
++# nằm ngoài cây include/boost/locale; CMake mới (runner Windows) coi đó là lỗi cấu hình.
++# source_group chỉ nhóm file trong IDE nên bỏ đi không ảnh hưởng build.
++# Dùng script CMake thay cho `git apply`: git bỏ qua ("Skipped patch") file nằm trong thư mục
++# deps/build của chính repo BambuStudio, nên patch không được áp mà không báo lỗi.
++# Chạy trong PATCH_COMMAND của ExternalProject, thư mục làm việc là mã nguồn Boost.
++set(_file "${CMAKE_CURRENT_SOURCE_DIR}/libs/locale/CMakeLists.txt")
++if(NOT EXISTS "${_file}")
++  message(FATAL_ERROR "DoToApp: không tìm thấy ${_file}")
++endif()
++file(READ "${_file}" _content)
++string(REGEX REPLACE "\n[ \t]*source_group\\([^\n]*\\)[ \t]*" "\n" _patched "${_content}")
++string(FIND "${_patched}" "source_group(" _left)
++if(NOT _left EQUAL -1)
++  message(FATAL_ERROR "DoToApp: vẫn còn source_group trong ${_file}")
++endif()
++if(NOT _patched STREQUAL _content)
++  file(WRITE "${_file}" "${_patched}")
++  message(STATUS "DoToApp: đã bỏ source_group trong libs/locale/CMakeLists.txt")
++else()
++  message(STATUS "DoToApp: libs/locale/CMakeLists.txt không có source_group, bỏ qua")
++endif()
