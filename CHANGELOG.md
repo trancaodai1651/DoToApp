@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.0.0-alpha.3 (prerelease)
+
+### Sửa
+- DoTo Slicer: slice máy 4 đầu (Flashforge Creator 5 / 5 Pro, Snapmaker U1) bị crash ở v2.0.0-alpha.2 vì profile xuất cho BambuStudio chỉ khai báo 1 vòi phun cho cả 4 đầu (`extruder_max_nozzle_count`, `extruder_nozzle_count`). Nay khai báo 1 vòi phun mỗi đầu và đủ các khoá theo đầu in như profile H2D.
+
 ## v2.0.0-alpha.2 (prerelease)
 
 ### Mới
