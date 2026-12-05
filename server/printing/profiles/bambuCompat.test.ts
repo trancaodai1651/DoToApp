@@ -56,6 +56,12 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
       assert.equal((m.extruder_printable_area as string[]).length, 4);
       assert.equal((m.extruder_type as string[]).length, 4);
       assert.equal((m.nozzle_volume_type as string[]).length, 4);
+      // Thiếu → BambuStudio thấy 1 vòi phun cho 4 đầu và crash khi slice nhiều đầu
+      assert.deepEqual(m.extruder_max_nozzle_count, ['1', '1', '1', '1']);
+      assert.deepEqual(m.extruder_nozzle_count, ['1', '1', '1', '1']);
+      for (const k of ['grab_length', 'machine_min_extruding_rate', 'machine_min_travel_rate']) {
+        assert.equal((m[k] as string[]).length, 4, k);
+      }
       const ids = new Set(m.printer_extruder_id as string[]);
       assert.deepEqual([...ids].sort(), ['1', '2', '3', '4']);
     });

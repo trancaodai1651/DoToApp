@@ -47,6 +47,18 @@ function adaptMultiExtruderMachine(json: Record<string, unknown>, out: BambuAdap
   set('nozzle_volume_type', repeat(n, 'Standard'), `${n} × Standard`);
   set('default_nozzle_volume_type', repeat(n, 'Standard'), `${n} × Standard`);
   set('physical_extruder_map', Array.from({ length: n }, (_, i) => String(i)), 'đầu logic i = đầu vật lý i');
+  // Mỗi đầu thay đầu có đúng 1 vòi phun. Mặc định của BambuStudio là [1] (một phần tử) → thuật toán nhóm vòi phun
+  // (FilamentGroup) chỉ thấy 1 vòi cho 4 đầu và CLI crash khi slice nhiều đầu (CI run 47534480747, cả Windows/macOS).
+  set('extruder_max_nozzle_count', repeat(n, '1'), `${n} × 1 vòi phun mỗi đầu`);
+  set('extruder_nozzle_count', repeat(n, '1'), `${n} × 1 vòi phun mỗi đầu`);
+  // Các khoá theo đầu in khác mà profile H2D (fdm_bbl_3dp_002_common) khai báo đủ N phần tử: kéo dài theo số đầu.
+  for (const key of ['grab_length', 'machine_min_extruding_rate', 'machine_min_travel_rate']) {
+    const cur = asArray(json[key]);
+    if (cur && cur.length >= n) continue;
+    const value = repeat(n, cur?.[0] ?? '0');
+    json[key] = value;
+    out.push({ key, change: `${n} × ${value[0]}`, reason });
+  }
   if (json.printer_extruder_id === undefined) {
     set('printer_extruder_id', Array.from({ length: n }, (_, i) => String(i + 1)), `1…${n}, mỗi đầu một variant`);
     set('printer_extruder_variant', repeat(n, 'Direct Drive Standard'), `${n} × Direct Drive Standard`);
