@@ -58,9 +58,13 @@ export function writeSlicerProfileFiles(
   filamentProfiles: string[]
 ): { settingsFiles: string[]; filamentFiles: string[] } {
   fs.mkdirSync(dir, { recursive: true });
+  // from = "system": BambuStudio CLI lấy "system name" của preset nạp bằng --load-settings từ chính tên của nó khi
+  // from = system, ngược lại từ `inherits` (đã làm phẳng → rỗng). Process chỉ được chấp nhận khi compatible_printers
+  // chứa system name của máy (src/BambuStudio.cpp v02.09.02.62) → với from = "User" mọi lệnh slice lỗi -17
+  // CLI_PROCESS_NOT_COMPATIBLE (phát hiện bởi slicer-smoke trên CI). Các file này đúng là profile hệ thống chính thức.
   const write = (name: string, kind: ProfileKind) => {
     const file = path.join(dir, `${kind}-${SAFE_FILE(name)}.json`);
-    fs.writeFileSync(file, `${JSON.stringify(flattenProfile(name, kind).json, null, 2)}\n`);
+    fs.writeFileSync(file, `${JSON.stringify(flattenProfile(name, kind, { from: 'system' }).json, null, 2)}\n`);
     return file;
   };
   return {

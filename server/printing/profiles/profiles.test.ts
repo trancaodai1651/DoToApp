@@ -159,3 +159,30 @@ describe('profile Snapmaker U1 đã ghim (OrcaSlicer main @ e20db29)', () => {
     assert.ok(flat.droppedKeys.includes('machine_tool_change_time'));
   });
 });
+
+describe('file profile cho BambuStudio CLI (--load-settings / --load-filaments)', () => {
+  it('đúng quy tắc tương thích của CLI: process.compatible_printers chứa system name của máy', async () => {
+    const os = await import('node:os');
+    const { writeSlicerProfileFiles } = await import('./export');
+    for (const id of ['flashforge_creator_5', 'flashforge_creator_5_pro', 'snapmaker_u1'] as const) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doto-cli-profiles-'));
+      const pla = targetFilamentFor(id, 'PLA');
+      assert.ok(pla);
+      const files = writeSlicerProfileFiles(dir, id, 0.4, [pla, pla]);
+      const read = (f: string) => JSON.parse(fs.readFileSync(f, 'utf8')) as Record<string, unknown>;
+      const machine = read(files.settingsFiles[0]);
+      const process = read(files.settingsFiles[1]);
+      // Mô phỏng src/BambuStudio.cpp: system name = name khi from == "system", ngược lại = inherits
+      const systemName = (c: Record<string, unknown>) => (c.from === 'system' ? c.name : c.inherits);
+      assert.equal(machine.type, 'machine');
+      assert.equal(process.type, 'process');
+      assert.ok(systemName(machine), `${id}: system name của máy rỗng`);
+      assert.ok((process.compatible_printers as string[]).includes(systemName(machine) as string), id);
+      for (const f of files.filamentFiles.map(read)) {
+        const compat = (f.compatible_printers as string[] | undefined) ?? [];
+        assert.ok(compat.length === 0 || compat.includes(systemName(machine) as string), `${id}: ${String(f.name)}`);
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
