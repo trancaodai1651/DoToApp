@@ -73,6 +73,15 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
     });
   }
 
+  it('Flashforge: thêm G-code đổi đầu gia nhiệt đầu mới (profile gốc để trống)', () => {
+    const m = flattenProfile(machineProfileName('flashforge_creator_5'), 'machine');
+    const t = String(m.json.change_filament_gcode);
+    assert.match(t, /^M109 S\{if layer_num < 1\}\{nozzle_temperature_initial_layer\[next_extruder\]\}\{else\}\{nozzle_temperature\[next_extruder\]\}\{endif\} T\{next_extruder\}$/m);
+    assert.match(t, /^T\{next_extruder\}$/m);
+    assert.ok(t.indexOf('M109') < t.indexOf('\nT{next_extruder}'), 'gia nhiệt trước khi đổi đầu');
+    assert.ok(m.adaptations.some((a) => a.key === 'change_filament_gcode'));
+  });
+
   it('Snapmaker U1: giữ ooze prevention, tắt prime tower; Flashforge: ngược lại', () => {
     const u1 = flattenProfile(processProfileName('snapmaker_u1'), 'process').json;
     assert.deepEqual([u1.ooze_prevention, u1.enable_prime_tower], ['1', '0']);

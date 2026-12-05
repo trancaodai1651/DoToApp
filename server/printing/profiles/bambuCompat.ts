@@ -51,6 +51,19 @@ function adaptMultiExtruderMachine(json: Record<string, unknown>, out: BambuAdap
   // (FilamentGroup) chỉ thấy 1 vòi cho 4 đầu và CLI crash khi slice nhiều đầu (CI run 47534480747, cả Windows/macOS).
   set('extruder_max_nozzle_count', repeat(n, '1'), `${n} × 1 vòi phun mỗi đầu`);
   set('extruder_nozzle_count', repeat(n, '1'), `${n} × 1 vòi phun mỗi đầu`);
+  // BambuStudio chỉ tự đặt nhiệt đầu in mới sau khi đổi đầu với máy 1 đầu nhiều nhựa (GCode::set_extruder); với máy
+  // nhiều đầu, việc gia nhiệt do change_filament_gcode đảm nhận (như H2D). OrcaSlicer tự gia nhiệt khi đổi đầu nên profile
+  // Flashforge để trống → G-code BambuStudio đùn bằng T1–T3 khi chưa gia nhiệt (slicer-smoke, CI run 47566652551).
+  const change = typeof json.change_filament_gcode === 'string' ? json.change_filament_gcode.trim() : '';
+  if (!change) {
+    json.change_filament_gcode = [
+      '; DoToApp: gia nhiệt và chờ đầu in mới trước khi đổi đầu (BambuStudio không tự làm với máy nhiều đầu; OrcaSlicer có)',
+      'M109 S{if layer_num < 1}{nozzle_temperature_initial_layer[next_extruder]}{else}{nozzle_temperature[next_extruder]}{endif} T{next_extruder}',
+      'T{next_extruder}',
+      '',
+    ].join('\n');
+    out.push({ key: 'change_filament_gcode', change: 'thêm: M109 S<nhiệt filament> T<đầu mới>, rồi T<đầu mới>', reason: 'BambuStudio không tự gia nhiệt đầu in mới khi đổi đầu ở máy nhiều đầu' });
+  }
   // Các khoá theo đầu in khác mà profile H2D (fdm_bbl_3dp_002_common) khai báo đủ N phần tử: kéo dài theo số đầu.
   for (const key of ['grab_length', 'machine_min_extruding_rate', 'machine_min_travel_rate']) {
     const cur = asArray(json[key]);
