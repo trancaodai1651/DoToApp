@@ -96,3 +96,7 @@ export function audit(
     JSON.stringify(detail)
   );
 }
+
+export function latestEventId(db: Db = getDb()): number {
+  return (db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM events').get() as { id: number }).id;
+}

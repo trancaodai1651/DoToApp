@@ -34,23 +34,125 @@ import {
  * Khi chạy trong Tauri, webview không cùng origin với worker, nên gọi thẳng tới cổng cục bộ.
  * Trên web, đường dẫn tương đối đi qua proxy của Vite (dev) hoặc cùng server (unified).
  */
-const API_BASE: string =
-  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? 'http://127.0.0.1:3001' : '';
+export const IS_TAURI: boolean = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const API_BASE: string = IS_TAURI ? 'http://127.0.0.1:3001' : '';
 
 export function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * Lỗi API có mã trạng thái để giao diện phân biệt:
+ * - network: không kết nối được máy host (tắt/ngủ/mất mạng)
+ * - unauthorized (401): cần đăng nhập lại
+ * - forbidden (403): vai trò hiện tại không đủ quyền
+ * - unsupported (404/405/501 hoặc server trả HTML): API chưa có/chưa cấu hình trên máy chủ này
+ */
+export type ApiErrorCode = 'network' | 'unauthorized' | 'forbidden' | 'unsupported' | 'http';
+
+export class ApiError extends Error {
+  status: number;
+  code: ApiErrorCode;
+  constructor(status: number, code: ApiErrorCode, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// ---------- Xác thực dùng chung cho mọi request ----------
+// Desktop: Bearer token cục bộ (owner). Web/từ xa: cookie phiên + X-CSRF-Token cho request ghi.
+const transport: { bearer: string | null; csrf: string | null } = { bearer: null, csrf: null };
+const unauthorizedListeners = new Set<() => void>();
+
+export function setBearerToken(token: string | null): void {
+  transport.bearer = token && token.trim() ? token.trim() : null;
+}
+
+export function hasBearerToken(): boolean {
+  return transport.bearer !== null;
+}
+
+export function setCsrfToken(token: string | null): void {
+  transport.csrf = token || null;
+}
+
+/** Đăng ký nhận thông báo khi server trả 401 (phiên hết hạn) để hiện màn hình đăng nhập. */
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
+}
+
+export function authHeaders(method = 'GET'): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (transport.bearer) headers.Authorization = `Bearer ${transport.bearer}`;
+  const m = method.toUpperCase();
+  if (transport.csrf && m !== 'GET' && m !== 'HEAD') headers['X-CSRF-Token'] = transport.csrf;
+  return headers;
+}
+
+/** fetch() tới worker kèm header xác thực; mọi lệnh gọi API của giao diện đều đi qua đây. */
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  for (const [key, value] of Object.entries(authHeaders(init.method ?? 'GET'))) {
+    if (!headers.has(key)) headers.set(key, value);
+  }
   const res = await fetch(apiUrl(path), {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(init.headers ?? {}) },
+    headers,
+    // Bearer không cần cookie (tránh lỗi CORS có credentials ở desktop); còn lại gửi cookie phiên.
+    credentials: transport.bearer ? 'omit' : 'include',
   });
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new Error(data.error ?? `Lỗi máy chủ (HTTP ${res.status})`);
+  if (res.status === 401 && !path.startsWith('/api/auth/')) {
+    unauthorizedListeners.forEach((fn) => fn());
   }
-  return data;
+  return res;
+}
+
+export async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  let res: Response;
+  try {
+    res = await apiFetch(path, { ...init, headers });
+  } catch (error) {
+    throw new ApiError(0, 'network', error instanceof Error ? error.message : 'Không kết nối được máy chủ');
+  }
+  const isJson = (res.headers.get('content-type') ?? '').includes('application/json');
+  const data = (isJson ? await res.json().catch(() => null) : null) as (T & { error?: string }) | null;
+  if (!res.ok) {
+    const message = data?.error ?? `Lỗi máy chủ (HTTP ${res.status})`;
+    const code: ApiErrorCode =
+      res.status === 401
+        ? 'unauthorized'
+        : res.status === 403
+          ? 'forbidden'
+          : res.status === 404 || res.status === 405 || res.status === 501
+            ? 'unsupported'
+            : 'http';
+    throw new ApiError(res.status, code, message);
+  }
+  // Server unified trả index.html cho đường dẫn /api chưa có → coi như API chưa được hỗ trợ.
+  if (!isJson) throw new ApiError(404, 'unsupported', 'Máy chủ chưa hỗ trợ API này');
+  return data as T;
+}
+
+export function sendJson<T>(path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+  return requestJson<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+}
+
+/** Tải file cần xác thực (Bearer không gắn được vào thẻ <a>), lưu bằng object URL tạm. */
+export async function downloadWithAuth(path: string, filename: string): Promise<void> {
+  const res = await apiFetch(path);
+  if (!res.ok) throw new ApiError(res.status, res.status === 403 ? 'forbidden' : 'http', `Không tải được file (HTTP ${res.status})`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 15_000);
 }
 
 export interface DashboardBundle {
@@ -70,7 +172,7 @@ export async function fetchDashboardBundle(): Promise<{
   liveBackendConnected: boolean;
 }> {
   try {
-    const res = await fetch(apiUrl('/api/dashboard'));
+    const res = await apiFetch('/api/dashboard');
     if (res.ok) {
       const bundle = (await res.json()) as DashboardBundle;
       return { bundle, liveBackendConnected: true };
@@ -115,7 +217,7 @@ export async function requestPricingOptimization(
   input: PricingInput
 ): Promise<PricingOptimizationResult> {
   try {
-    const res = await fetch(apiUrl('/api/pricing/optimize'), {
+    const res = await apiFetch('/api/pricing/optimize', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -133,7 +235,7 @@ export async function createAdsCampaignApi(
   payload: Omit<AdsCampaign, 'id' | 'createdAt' | 'metrics'>
 ): Promise<{ campaign: AdsCampaign; stepLogs: string[] }> {
   try {
-    const res = await fetch(apiUrl('/api/campaigns'), {
+    const res = await apiFetch('/api/campaigns', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -180,7 +282,7 @@ export async function applyProductOptimalPriceApi(
   newPriceVnd: number
 ): Promise<void> {
   try {
-    await fetch(apiUrl(`/api/products/${productId}/apply-price`), {
+    await apiFetch(`/api/products/${productId}/apply-price`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ newPriceVnd }),
@@ -194,7 +296,7 @@ export async function createSocialPostApi(
   payload: Omit<SocialPostItem, 'id' | 'stats'>
 ): Promise<{ post: SocialPostItem; stepLogs: string[] }> {
   try {
-    const res = await fetch(apiUrl('/api/social/posts'), {
+    const res = await apiFetch('/api/social/posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -227,7 +329,7 @@ export async function createSocialPostApi(
 
 export async function deleteSocialPostApi(postId: string): Promise<void> {
   try {
-    await fetch(apiUrl(`/api/social/posts/${postId}`), { method: 'DELETE' });
+    await apiFetch(`/api/social/posts/${postId}`, { method: 'DELETE' });
   } catch {
     // ignore
   }
@@ -240,7 +342,7 @@ export async function replySocialInteractionApi(
   agentId: AgentProviderId | 'user' = 'user'
 ): Promise<void> {
   try {
-    await fetch(apiUrl(`/api/social/interactions/${interactionId}/reply`), {
+    await apiFetch(`/api/social/interactions/${interactionId}/reply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ replyText, mode, agentId }),
@@ -255,7 +357,7 @@ export async function triggerAgentExecutionApi(
   prompt: string,
   targetProductId?: string
 ): Promise<{ run: AgentTaskRun; dashboard?: DashboardBundle }> {
-  const res = await fetch(apiUrl('/api/agents/execute'), {
+  const res = await apiFetch('/api/agents/execute', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ agentId, prompt, targetProductId }),
@@ -273,7 +375,7 @@ export async function saveHandoffCheckpointApi(payload: {
   nextStepNote?: string;
 }): Promise<HandoffSnapshot | null> {
   try {
-    const res = await fetch(apiUrl('/api/handoff/checkpoint'), {
+    const res = await apiFetch('/api/handoff/checkpoint', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),

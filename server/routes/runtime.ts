@@ -16,7 +16,7 @@ import {
 } from '../agents/registry';
 import { decideApproval, listApprovals, approvalsForTask, type ApprovalStatus } from '../core/approvals';
 import { getDb } from '../core/db';
-import { audit, listEventsSince, subscribeEvents } from '../core/events';
+import { audit, latestEventId, listEventsSince, subscribeEvents } from '../core/events';
 import { listLocks } from '../core/locks';
 import { currentLimits, limitsForMode, systemSnapshot, type PerformanceMode } from '../core/resources';
 import { setSetting } from '../core/settings';
@@ -379,7 +379,9 @@ export function createRuntimeRouter(): express.Router {
 
   // ── Sự kiện realtime (SSE) ─────────────────────────────────
   router.get('/events', (req, res) => {
-    const lastId = Number(req.header('Last-Event-ID') ?? req.query.since ?? 0) || 0;
+    // Không có điểm tiếp nối → chỉ nhận sự kiện mới (không phát lại lịch sử cũ nhất).
+    const resume = req.header('Last-Event-ID') ?? (typeof req.query.since === 'string' ? req.query.since : undefined);
+    const lastId = resume !== undefined ? Number(resume) || 0 : latestEventId();
     res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.flushHeaders();
     const send = (e: { id: number; type: string }) => res.write(`id: ${e.id}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);

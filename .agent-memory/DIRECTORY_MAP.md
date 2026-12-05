@@ -424,3 +424,47 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `scripts/release-notes.mjs`: Sinh release notes từ SHA256SUMS, commit, link CI, trạng thái slicer và `docs/RELEASE_NOTES_BODY.md`.
 - `docs/RELEASE_NOTES_BODY.md`: Nội dung cố định của release notes: tính năng, nền tảng, ma trận provider/agent/máy in, giới hạn, bảo mật, giấy phép.
 - `src-tauri/resources/bambu-slicer/README.md`: Thư mục slicer sidecar trong bản cài (sinh khi build, không commit).
+
+## 7. Cập nhật v2.0.0-alpha.1 — Dashboard v2 (React)
+
+### Khung, API & tiện ích
+- `src/App.tsx` (viết lại): Khung ứng dụng: cổng đăng nhập, định tuyến hash, menu nhóm, kết nối realtime, drawer task, mọi màn hình mới + giữ nguyên các phân hệ cũ.
+- `src/api/client.ts` (mở rộng): `apiFetch`/`requestJson` dùng chung: Bearer token desktop hoặc cookie + X-CSRF-Token; `ApiError` phân biệt offline/401/403/unsupported.
+- `src/api/types.ts`: Bản sao kiểu dữ liệu phản hồi của server cho giao diện.
+- `src/api/runtime.ts`: Hàm gọi API runtime, AI Manager, phê duyệt, provider, usage, bộ nhớ, remote, backup, GitHub.
+- `src/api/auth.ts`: Token cục bộ desktop, trạng thái đăng nhập, setup/login/ghép thiết bị, người dùng, thiết bị.
+- `src/api/events.ts`: Kết nối SSE duy nhất (EventSource hoặc fetch kèm Authorization), tự kết nối lại có backoff, phát hiện host offline.
+- `src/app/nav.ts`: 6 nhóm menu / 24 tab.
+- `src/app/route.ts`: Định tuyến hash (`#/<tab>`, `#/pair?code=`).
+- `src/i18n/dict.ts`: Từ điển vi/en (TypeScript bắt đủ khóa).
+- `src/i18n/context.ts`: `useT()`, `useLang()`, `useTr(vi, en)`.
+- `src/i18n/I18nProvider.tsx`: Lưu ngôn ngữ đã chọn.
+- `src/lib/hooks.ts`: `useResource` (tải + làm mới theo sự kiện/chu kỳ), `useAction`, `useNow`, `useLiveTick`.
+- `src/lib/storage.ts`: Đọc/ghi localStorage an toàn.
+- `src/lib/theme.ts`: Chủ đề Sáng/Tối/Theo hệ thống.
+- `src/lib/pwa.ts`: Đăng ký service worker (không dùng trong desktop).
+- `src/ui/primitives.tsx`: Thành phần dùng chung (PageHeader, Panel, Badge, Modal, Drawer, Meter, KV, ảnh có xác thực…).
+- `src/ui/status.ts`: Màu theo trạng thái task, mô tả lỗi.
+- `src/styles/app-v2.css`: Chủ đề tối, menu thu gọn/drawer di động, style các màn hình mới, responsive.
+- `public/manifest.webmanifest`: Manifest PWA.
+- `public/sw.js`: Service worker chỉ cache khung giao diện, không cache /api.
+- `e2e/run.mjs`: E2E Playwright: setup Owner, mọi màn hình, kế hoạch AI Manager, task chạy thật, theme/ngôn ngữ, viewport iPhone/Android/iPad.
+
+### Màn hình
+- `src/features/auth/authContext.ts`, `src/features/auth/AuthProvider.tsx`, `src/features/auth/AuthScreens.tsx`: Trạng thái đăng nhập, vai trò; màn Setup/Login/Ghép thiết bị.
+- `src/features/manager/AiManagerScreen.tsx`: AI Manager: yêu cầu, 5 chế độ, xem kế hoạch kèm lý do, giao việc, cây tiến độ trực tiếp.
+- `src/features/agents/AgentCenter.tsx`: Thẻ từng agent (maturity, provider/model/effort, số task, bước hiện tại, lỗi cuối), giao việc, cấu hình, bật/tắt, clone, export/import.
+- `src/features/agents/AssignTaskModal.tsx`: Form giao task cho một agent.
+- `src/features/tasks/TaskManager.tsx`, `src/features/tasks/TaskDetailDrawer.tsx`, `src/features/tasks/TaskBits.tsx`, `src/features/tasks/taskDrawerContext.ts`, `src/features/tasks/taskUtils.ts`: Bảng task 16 trạng thái, chi tiết + log trực tiếp, thao tác cancel/pause/resume/retry/reassign, tải artifact.
+- `src/features/approvals/ApprovalsScreen.tsx`: Approval Center.
+- `src/features/usage/AiUsageScreen.tsx`: Quota chính thức vs token cục bộ, đếm ngược reset, ngưỡng.
+- `src/features/home/HomeOverview.tsx`: Tổng quan với widget ẩn/hiện/sắp xếp (lưu bố cục).
+- `src/features/system/SystemMonitor.tsx`: CPU/RAM/ổ đĩa/GPU (Không khả dụng khi OS không cung cấp), runtime, khóa tài nguyên.
+- `src/features/system/BackupScreen.tsx`: Cấu hình và chạy Backup Agent.
+- `src/features/system/GithubScreen.tsx`: Repo, GitHub Actions, Releases.
+- `src/features/remote/RemoteAccessScreen.tsx`: LAN, Tailscale Serve, Cloudflare Tunnel, mã ghép + QR, thiết bị.
+- `src/features/memory/MemoryScreen.tsx`: Bộ nhớ chung theo namespace.
+- `src/features/files/FileManager.tsx`: File kết quả theo task.
+- `src/features/dev/DeveloperStudio.tsx`: Task lập trình và worktree/branch.
+- `src/features/skills/SkillsLibrary.tsx`: Skill/tool theo agent (import skill: chưa triển khai).
+- `src/features/settings/SettingsScreen.tsx`: Giao diện, ngôn ngữ, hiệu năng, host desktop, AI provider, người dùng.

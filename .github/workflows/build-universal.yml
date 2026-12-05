@@ -47,6 +47,16 @@ jobs:
       - run: npm run build
       - run: npm run agent:verify
       - run: npm test
+      - name: E2E giao diện (Playwright)
+        run: |
+          npx playwright-core install --with-deps chromium
+          node e2e/run.mjs --shots=e2e-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-shots/
+          if-no-files-found: ignore
       - name: Thư viện hệ thống cho Tauri (Linux, chỉ để kiểm tra Rust)
         run: |
           sudo apt-get update
