@@ -3,7 +3,8 @@
 # Dùng: apply-patches.sh <thư-mục-patches> <thư-mục-BambuStudio> <commit-ghim>
 set -euo pipefail
 
-PATCH_DIR="$1"
+# Đường dẫn tuyệt đối: git -C <BambuStudio> sẽ hiểu đường dẫn tương đối theo thư mục BambuStudio.
+PATCH_DIR="$(cd "$1" && pwd)"
 BAMBU_DIR="$2"
 EXPECTED_COMMIT="$3"
 
