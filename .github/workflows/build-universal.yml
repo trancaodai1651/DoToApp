@@ -166,7 +166,10 @@ jobs:
           NODE_VER="$(node -p process.version)"
           curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-darwin-x64.tar.gz" -o node-x64.tar.gz
           curl -fsSL "https://nodejs.org/dist/${NODE_VER}/SHASUMS256.txt" -o SHASUMS256.txt
-          grep " node-${NODE_VER}-darwin-x64.tar.gz$" SHASUMS256.txt | sed 's/node-x64.tar.gz//; s/ node-.*$/  node-x64.tar.gz/' | shasum -a 256 -c -
+          EXPECTED="$(awk -v f="node-${NODE_VER}-darwin-x64.tar.gz" '$2 == f { print $1 }' SHASUMS256.txt)"
+          ACTUAL="$(shasum -a 256 node-x64.tar.gz | awk '{ print $1 }')"
+          echo "SHA256 node-${NODE_VER}-darwin-x64.tar.gz: mong đợi ${EXPECTED:-<không có>}, thực tế $ACTUAL"
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL"
           tar -xzf node-x64.tar.gz
           lipo -create "$(node -p process.execPath)" "node-${NODE_VER}-darwin-x64/bin/node" -output node-universal
           codesign --force --sign - node-universal
