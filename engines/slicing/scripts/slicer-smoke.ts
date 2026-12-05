@@ -162,8 +162,15 @@ export function fourToolArgs(count: number): string[] {
   return ['--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', ids, '--filament-colour', colours];
 }
 
-function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name']): SmokeCase {
-  const dir = path.join(work, `${target}-${name}`);
+/** Môi trường cho tiến trình CLI. Chẩn đoán: DOTO_SMOKE_GMALLOC=1 (macOS) chạy dưới Guard Malloc để ghi tràn heap
+ *  crash ngay tại chỗ (Windows chỉ báo 0xC0000374 heap corruption lúc giải phóng). */
+function cliEnv(guardMalloc: boolean): NodeJS.ProcessEnv {
+  if (!guardMalloc) return process.env;
+  return { ...process.env, DYLD_INSERT_LIBRARIES: '/usr/lib/libgmalloc.dylib', MALLOC_STRICT_SIZE: '1' };
+}
+
+function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name'], guardMalloc = false): SmokeCase {
+  const dir = path.join(work, `${target}-${name}${guardMalloc ? '-gmalloc' : ''}`);
   const outDir = path.join(dir, 'out');
   fs.mkdirSync(outDir, { recursive: true });
   const pla = targetFilamentFor(target, 'PLA', 0.4);
@@ -196,7 +203,7 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
   args.push(...stls);
 
   const started = Date.now();
-  const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: cliEnv(guardMalloc) });
   const durationMs = Date.now() - started;
   const exitCode = normalizeExitCode(r.status);
   const crashed = r.status === null || (normalizeExitCode(r.status) ?? 0) < -1000;
@@ -276,6 +283,14 @@ function main() {
       console.log(`${c.passed ? 'ĐẠT ' : 'LỖI '} ${c.displayName} / ${c.name}: exit=${c.exitCode} gcode=${c.gcodeBytes}B validator=${c.validatorStatus} tools=${c.toolsUsed.join(',')}`);
       if (!c.passed) console.log(c.errors.join('\n') || c.logTail);
       cases.push(c);
+    }
+  }
+  // Chẩn đoán (không tính vào kết quả): chạy lại ca 4 đầu dưới Guard Malloc trên macOS để tìm ghi tràn heap
+  if (process.platform === 'darwin' && process.env.DOTO_SMOKE_GMALLOC === '1' && fs.existsSync('/usr/lib/libgmalloc.dylib')) {
+    for (const target of PRINTER_TARGET_IDS) {
+      const c = runCase(path.resolve(exe), work, target, 'four_tools', true);
+      console.log(`[gmalloc] ${c.displayName} / four_tools: exit=${c.exitCode} gcode=${c.gcodeBytes}B`);
+      if (c.exitCode !== 0) console.log(c.logTail);
     }
   }
   fs.writeFileSync(path.join(out, 'slicer-smoke-report.json'), `${JSON.stringify({ label, cases }, null, 2)}\n`);

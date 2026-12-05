@@ -441,6 +441,9 @@ jobs:
 
       - name: Kiểm chứng slicing thật (Creator 5 / 5 Pro / Snapmaker U1)
         working-directory: doto
+        env:
+          # Chẩn đoán ghi tràn heap ở ca 4 đầu (Windows báo 0xC0000374) — không ảnh hưởng kết quả
+          DOTO_SMOKE_GMALLOC: '1'
         run: npx tsx engines/slicing/scripts/slicer-smoke.ts --exe ../stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio --out ../smoke --label "macOS Universal (chạy trên $(uname -m))"
 
       - name: Lưu kết quả kiểm chứng slicing
