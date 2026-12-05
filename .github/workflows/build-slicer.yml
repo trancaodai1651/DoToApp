@@ -196,12 +196,14 @@ jobs:
       - name: Công cụ build (theo CI upstream, CMake 3.31)
         run: |
           brew install automake texinfo nasm yasm x264
-          brew unlink cmake || true
-          brew tap-new "$USER/old-cmake"
-          brew extract --version=3.31.0 cmake "$USER/old-cmake"
-          brew install "$USER/old-cmake/cmake@3.31.0"
-          brew link --overwrite cmake@3.31.0
-          brew pin cmake@3.31.0
+          # `brew extract` cần tap homebrew/core cục bộ, runner hiện không còn → dùng bản CMake chính thức đã ghim + kiểm SHA-256.
+          CMAKE_VER=3.31.6
+          CMAKE_SHA=330b9514f5112e5ed4fb08b8b05803b776fd9b539a6ae12927d14dcc0ee2ba8d
+          curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VER}/cmake-${CMAKE_VER}-macos-universal.tar.gz" -o cmake.tar.gz
+          echo "${CMAKE_SHA}  cmake.tar.gz" | shasum -a 256 -c -
+          tar -xzf cmake.tar.gz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/cmake-${CMAKE_VER}-macos-universal/CMake.app/Contents/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/cmake-${CMAKE_VER}-macos-universal/CMake.app/Contents/bin/cmake" --version
 
       - name: Build dependencies
         if: steps.cache-deps.outputs.cache-hit != 'true'

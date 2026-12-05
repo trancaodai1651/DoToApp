@@ -278,7 +278,8 @@ jobs:
   release:
     name: GitHub Release
     needs: [validate, security, slicer, desktop, web]
-    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.security.result == 'success' && needs.desktop.result == 'success' && needs.web.result == 'success' }}
+    # Slicer đã được yêu cầu thì phải build thành công; chỉ bỏ qua khi người dùng chọn không build slicer.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.security.result == 'success' && needs.desktop.result == 'success' && needs.web.result == 'success' && (needs.slicer.result == 'success' || needs.slicer.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
