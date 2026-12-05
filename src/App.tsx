@@ -1,44 +1,84 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import {
-  CheckCircle2,
-  Laptop,
-  RefreshCw,
-  Wifi,
-} from 'lucide-react';
-import type {
-  AdsCampaign,
-  AgentProviderId,
-  ExecutionMode,
-  SocialPostItem,
-} from '../shared/types';
+import { Menu, RefreshCw } from 'lucide-react';
+import type { AdsCampaign, AgentProviderId, AutomationJob, ExecutionMode, SocialPostItem } from '../shared/types';
 import {
   applyProductOptimalPriceApi,
   createAdsCampaignApi,
   createSocialPostApi,
   deleteSocialPostApi,
+  fetchAutomationJobs,
+  fetchBrowserAccounts,
   fetchDashboardBundle,
+  fetchInventory,
+  IS_TAURI,
   replySocialInteractionApi,
   saveHandoffCheckpointApi,
   triggerAgentExecutionApi,
+  type BrowserAccountsSnapshot,
   type DashboardBundle,
+  type InventorySnapshot,
 } from './api/client';
+import { eventTypeIn, live, useLiveState } from './api/events';
+import { fetchApprovals } from './api/runtime';
+import type { NavTabId } from './app/nav';
+import { navigate, tabFromRoute, useHashRoute } from './app/route';
 import { AdsCampaignStudio } from './components/AdsCampaignStudio';
 import { AiAgentWorkspace } from './components/AiAgentWorkspace';
+import { BrowserAccountsPanel } from './components/BrowserAccountsPanel';
 import { HandoffMemoryExplorer } from './components/HandoffMemoryExplorer';
+import { InventorySyncPanel } from './components/InventorySyncPanel';
 import { OverviewDashboard } from './components/OverviewDashboard';
 import { PricingOptimizerPanel } from './components/PricingOptimizerPanel';
-import { Sidebar, type NavTabId } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
 import { SocialOmnichannelHub } from './components/SocialOmnichannelHub';
+import PrintingStudio from './components/printing/PrintingStudio';
+import { AgentCenter } from './features/agents/AgentCenter';
+import { ApprovalsScreen } from './features/approvals/ApprovalsScreen';
+import { AuthProvider } from './features/auth/AuthProvider';
+import { LoginScreen, PairScreen, SetupScreen, Splash } from './features/auth/AuthScreens';
+import { useAuth } from './features/auth/authContext';
+import { DeveloperStudio } from './features/dev/DeveloperStudio';
+import { FileManager } from './features/files/FileManager';
+import { HomeOverview } from './features/home/HomeOverview';
+import { AiManagerScreen } from './features/manager/AiManagerScreen';
+import { MemoryScreen } from './features/memory/MemoryScreen';
+import { RemoteAccessScreen } from './features/remote/RemoteAccessScreen';
+import { SettingsScreen } from './features/settings/SettingsScreen';
+import { SkillsLibrary } from './features/skills/SkillsLibrary';
+import { BackupScreen } from './features/system/BackupScreen';
+import { GithubScreen } from './features/system/GithubScreen';
+import { SystemMonitor } from './features/system/SystemMonitor';
+import { TaskDetailDrawer } from './features/tasks/TaskDetailDrawer';
+import { TaskManager } from './features/tasks/TaskManager';
+import { TaskDrawerContext } from './features/tasks/taskDrawerContext';
+import { AiUsageScreen } from './features/usage/AiUsageScreen';
+import { I18nProvider } from './i18n/I18nProvider';
+import { useT, useTr } from './i18n/context';
+import { useResource } from './lib/hooks';
+import { readStored, writeStored } from './lib/storage';
+import { Loading } from './ui/primitives';
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTabId>('overview');
-  const [pricingFocusProductId, setPricingFocusProductId] = useState<
-    string | undefined
-  >(undefined);
+const COLLAPSED_KEY = 'doto.nav.collapsed';
+
+/** Dữ liệu của các phân hệ Marketing/thương mại cũ (giữ nguyên hành vi trước v2). */
+function useLegacyData() {
   const [bundle, setBundle] = useState<DashboardBundle | null>(null);
-  const [liveBackend, setLiveBackend] = useState<boolean>(false);
-  const [runtimeLabel, setRuntimeLabel] = useState<string>('Web App');
+  const [liveBackend, setLiveBackend] = useState(false);
+  const [accountsSnapshot, setAccountsSnapshot] = useState<BrowserAccountsSnapshot | null>(null);
+  const [jobs, setJobs] = useState<AutomationJob[]>([]);
+  const [inventory, setInventory] = useState<InventorySnapshot | null>(null);
+
+  const refreshAutomation = useCallback(async () => {
+    try {
+      const [accounts, jobList, inv] = await Promise.all([fetchBrowserAccounts(), fetchAutomationJobs(), fetchInventory()]);
+      setAccountsSnapshot(accounts);
+      setJobs(jobList);
+      setInventory(inv);
+    } catch {
+      setAccountsSnapshot(null);
+    }
+  }, []);
 
   const loadAll = useCallback(async () => {
     const res = await fetchDashboardBundle();
@@ -47,252 +87,239 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    const first = window.setTimeout(() => {
+      void loadAll();
+      void refreshAutomation();
+    }, 0);
+    const timer = window.setInterval(() => void refreshAutomation(), 5000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [loadAll, refreshAutomation]);
 
-    // Detect Tauri v2 Desktop shell (Windows x64 or macOS Universal)
-    if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-      invoke<{ os: string; arch: string }>('get_desktop_runtime_info')
-        .then((info) => {
-          const osName =
-            info.os === 'macos'
-              ? `macOS Universal (${info.arch})`
-              : info.os === 'windows'
-                ? `Windows (${info.arch})`
-                : `${info.os} (${info.arch})`;
-          setRuntimeLabel(`Desktop · ${osName}`);
-        })
-        .catch(() => {
-          setRuntimeLabel('Tauri Desktop');
-        });
-    }
-  }, [loadAll]);
+  return { bundle, setBundle, liveBackend, accountsSnapshot, jobs, inventory, refreshAutomation, loadAll };
+}
 
-  if (!bundle) {
-    return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          fontWeight: 600,
-        }}
-      >
-        Đang khởi tạo DoTo OmniGrowth & đồng bộ Bộ Nhớ Dự Án...
-      </div>
-    );
-  }
+function Workspace() {
+  const tr = useTr();
+  const route = useHashRoute();
+  const activeTab = tabFromRoute(route);
+  const liveState = useLiveState();
+  const legacy = useLegacyData();
+  const { bundle, setBundle, loadAll } = legacy;
+  const [runtimeLabel, setRuntimeLabel] = useState(IS_TAURI ? 'Desktop' : 'Web');
+  const [collapsed, setCollapsed] = useState(() => readStored<boolean>(COLLAPSED_KEY, false));
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [pricingFocusProductId, setPricingFocusProductId] = useState<string | undefined>(undefined);
+  const pending = useResource(() => fetchApprovals('pending'), [], { refreshOn: eventTypeIn(['approval.']), intervalMs: 60_000 });
 
-  const upcomingModules = bundle.features.filter(
-    (f) => f.category === 'upcoming'
-  );
-  const unrepliedCount = bundle.interactions.filter(
-    (i) => i.status !== 'replied'
-  ).length;
+  useEffect(() => {
+    live.start();
+    return () => live.stop();
+  }, []);
 
-  const handleCreateCampaign = async (
-    payload: Omit<AdsCampaign, 'id' | 'createdAt' | 'metrics'>
-  ): Promise<string[]> => {
+  useEffect(() => {
+    if (!IS_TAURI) return;
+    invoke<{ os: string; arch: string }>('get_desktop_runtime_info')
+      .then((info) => setRuntimeLabel(`Desktop · ${info.os === 'macos' ? 'macOS' : info.os === 'windows' ? 'Windows' : info.os} (${info.arch})`))
+      .catch(() => setRuntimeLabel('Desktop'));
+  }, []);
+
+  const selectTab = (tab: NavTabId) => {
+    navigate(tab);
+    setMobileOpen(false);
+  };
+
+  const legacyReady = (render: (b: DashboardBundle) => React.ReactNode) => (bundle ? render(bundle) : <Loading />);
+
+  const handleCreateCampaign = async (payload: Omit<AdsCampaign, 'id' | 'createdAt' | 'metrics'>): Promise<string[]> => {
     const { campaign, stepLogs } = await createAdsCampaignApi(payload);
-    setBundle((prev) =>
-      prev ? { ...prev, campaigns: [campaign, ...prev.campaigns] } : prev
-    );
+    setBundle((prev) => (prev ? { ...prev, campaigns: [campaign, ...prev.campaigns] } : prev));
     await loadAll();
     return stepLogs;
   };
-
   const handleApplyPrice = async (productId: string, newPriceVnd: number) => {
     await applyProductOptimalPriceApi(productId, newPriceVnd);
-    setBundle((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        products: prev.products.map((p) =>
-          p.id === productId
-            ? { ...p, recommendedPriceVnd: newPriceVnd, currentPriceVnd: newPriceVnd }
-            : p
-        ),
-      };
-    });
     await loadAll();
   };
-
-  const handleCreateSocialPost = async (
-    payload: Omit<SocialPostItem, 'id' | 'stats'>
-  ): Promise<string[]> => {
+  const handleCreateSocialPost = async (payload: Omit<SocialPostItem, 'id' | 'stats'>): Promise<string[]> => {
     const { post, stepLogs } = await createSocialPostApi(payload);
-    setBundle((prev) =>
-      prev ? { ...prev, socialPosts: [post, ...prev.socialPosts] } : prev
-    );
+    setBundle((prev) => (prev ? { ...prev, socialPosts: [post, ...prev.socialPosts] } : prev));
     await loadAll();
     return stepLogs;
   };
-
   const handleDeletePost = async (postId: string) => {
     await deleteSocialPostApi(postId);
-    setBundle((prev) =>
-      prev
-        ? {
-            ...prev,
-            socialPosts: prev.socialPosts.filter((p) => p.id !== postId),
-          }
-        : prev
-    );
+    setBundle((prev) => (prev ? { ...prev, socialPosts: prev.socialPosts.filter((p) => p.id !== postId) } : prev));
   };
-
-  const handleReplyInteraction = async (
-    interactionId: string,
-    replyText: string,
-    mode: ExecutionMode
-  ) => {
+  const handleReplyInteraction = async (interactionId: string, replyText: string, mode: ExecutionMode) => {
     await replySocialInteractionApi(interactionId, replyText, mode, 'user');
-    setBundle((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        interactions: prev.interactions.map((i) =>
-          i.id === interactionId
-            ? {
-                ...i,
-                status: 'replied',
-                finalReply: replyText,
-                repliedVia: mode,
-              }
-            : i
-        ),
-      };
-    });
     await loadAll();
   };
-
-  const handleExecuteAgentTask = async (
-    agentId: AgentProviderId,
-    prompt: string,
-    productId: string
-  ) => {
+  const handleExecuteAgentTask = async (agentId: AgentProviderId, prompt: string, productId: string) => {
     const res = await triggerAgentExecutionApi(agentId, prompt, productId);
-    if (res.dashboard) {
-      setBundle(res.dashboard);
-    } else {
-      await loadAll();
-    }
+    if (res.dashboard) setBundle(res.dashboard);
+    else await loadAll();
+  };
+  const handleSaveCheckpoint = async (payload: { agentId: AgentProviderId; sessionTitle: string; completedNote: string; nextStepNote: string }) => {
+    const updated = await saveHandoffCheckpointApi(payload);
+    if (updated) setBundle((prev) => (prev ? { ...prev, handoff: updated } : prev));
+    await loadAll();
   };
 
-  const handleSaveCheckpoint = async (payload: {
-    agentId: AgentProviderId;
-    sessionTitle: string;
-    completedNote: string;
-    nextStepNote: string;
-  }) => {
-    const updated = await saveHandoffCheckpointApi(payload);
-    if (updated) {
-      setBundle((prev) => (prev ? { ...prev, handoff: updated } : prev));
-    }
-    await loadAll();
+  const unreplied = bundle ? bundle.interactions.filter((i) => i.status !== 'replied').length : 0;
+  const automationPending = legacy.jobs.filter((j) => j.status === 'queued' || j.status === 'running' || j.status === 'needs_human').length;
+  const liveLabel: Record<string, string> = {
+    idle: tr('Chưa kết nối', 'Not connected'),
+    connecting: tr('Đang kết nối máy host…', 'Connecting to host…'),
+    live: tr('Đã kết nối trực tiếp', 'Live'),
+    reconnecting: tr('Đang kết nối lại…', 'Reconnecting…'),
+    offline: tr('Máy host offline / đang ngủ', 'Host offline / asleep'),
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? 'nav-collapsed' : ''}`}>
       <Sidebar
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        campaignCount={bundle.campaigns.length}
-        unrepliedCount={unrepliedCount}
-        lastAgent={bundle.handoff.lastAgent}
-        upcomingModules={upcomingModules}
+        onSelectTab={selectTab}
+        badges={{ approvals: pending.data?.length ?? 0, social_hub: unreplied, browser_accounts: automationPending }}
+        collapsed={collapsed}
+        onToggleCollapsed={() => {
+          setCollapsed((c) => {
+            writeStored(COLLAPSED_KEY, !c);
+            return !c;
+          });
+        }}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
         runtimeLabel={runtimeLabel}
       />
-
       <div className="main-workspace">
         <header className="topbar">
+          <button type="button" className="btn btn-ghost btn-sm mobile-only" aria-label="menu" onClick={() => setMobileOpen(true)}>
+            <Menu size={18} />
+          </button>
           <div className="topbar-meta">
-            <span className="badge badge-neutral">
-              <Laptop size={12} /> Đa nền tảng: Windows · macOS Universal · Web
+            <span className={`badge ${liveState === 'live' ? 'badge-profit' : liveState === 'offline' ? 'badge-danger' : 'badge-amber'}`} data-testid="live-state">
+              {liveLabel[liveState]}
             </span>
-            <span
-              className={`badge ${liveBackend ? 'badge-profit' : 'badge-amber'}`}
-            >
-              <Wifi size={12} />
-              {liveBackend
-                ? 'Automation & Agent Worker: Đang kết nối thực'
-                : 'Chế độ Web Độc lập (Sandbox)'}
-            </span>
-            <span className="badge badge-info">
-              <CheckCircle2 size={12} /> Bàn giao gần nhất:{' '}
-              {bundle.handoff.lastAgent.toUpperCase()}
-            </span>
+            <span className="badge badge-neutral hide-mobile">{runtimeLabel}</span>
           </div>
-
-          <button
-            id="btn-refresh-state"
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => void loadAll()}
-          >
-            <RefreshCw size={13} /> Đồng bộ Bộ nhớ
+          <button type="button" className="btn btn-secondary btn-sm hide-mobile" onClick={() => void loadAll()}>
+            <RefreshCw size={13} /> {tr('Đồng bộ', 'Sync')}
           </button>
         </header>
-
+        {liveState === 'offline' && (
+          <div className="offline-banner" role="status">
+            {tr(
+              'Không kết nối được máy host. Kiểm tra máy host còn bật, chưa ngủ và DoToApp đang chạy. Giao diện tự kết nối lại.',
+              'Cannot reach the host. Check the host is on, awake and running DoToApp. The UI reconnects automatically.'
+            )}
+          </div>
+        )}
         <main className="workspace-content">
-          {activeTab === 'overview' && (
-            <OverviewDashboard
-              features={bundle.features}
-              campaigns={bundle.campaigns}
-              socialPosts={bundle.socialPosts}
-              interactions={bundle.interactions}
-              adapterSlots={bundle.adapterSlots}
-              handoff={bundle.handoff}
-              onNavigate={setActiveTab}
-            />
-          )}
-
-          {activeTab === 'ads_studio' && (
-            <AdsCampaignStudio
-              products={bundle.products}
-              campaigns={bundle.campaigns}
-              onCreateCampaign={handleCreateCampaign}
-              onJumpToPricing={(prodId) => {
-                setPricingFocusProductId(prodId);
-                setActiveTab('pricing_optimizer');
+          {activeTab === 'overview' && <HomeOverview />}
+          {activeTab === 'ai_manager' && <AiManagerScreen />}
+          {activeTab === 'agent_center' && <AgentCenter />}
+          {activeTab === 'task_manager' && <TaskManager />}
+          {activeTab === 'approvals' && <ApprovalsScreen />}
+          {activeTab === 'ai_usage' && <AiUsageScreen />}
+          {activeTab === 'printing_studio' && <PrintingStudio />}
+          {activeTab === 'file_manager' && <FileManager />}
+          {activeTab === 'developer_studio' && <DeveloperStudio />}
+          {activeTab === 'skills_library' && <SkillsLibrary />}
+          {activeTab === 'github_manager' && <GithubScreen />}
+          {activeTab === 'remote_access' && <RemoteAccessScreen />}
+          {activeTab === 'system_monitor' && <SystemMonitor />}
+          {activeTab === 'backup' && <BackupScreen />}
+          {activeTab === 'memory' && <MemoryScreen />}
+          {activeTab === 'settings' && <SettingsScreen />}
+          {activeTab === 'marketing_overview' &&
+            legacyReady((b) => (
+              <OverviewDashboard
+                features={b.features}
+                campaigns={b.campaigns}
+                socialPosts={b.socialPosts}
+                interactions={b.interactions}
+                adapterSlots={b.adapterSlots}
+                handoff={b.handoff}
+                onNavigate={(tab) => navigate(tab as NavTabId)}
+              />
+            ))}
+          {activeTab === 'ads_studio' &&
+            legacyReady((b) => (
+              <AdsCampaignStudio
+                products={b.products}
+                campaigns={b.campaigns}
+                onCreateCampaign={handleCreateCampaign}
+                onJumpToPricing={(prodId) => {
+                  setPricingFocusProductId(prodId);
+                  navigate('pricing_optimizer');
+                }}
+              />
+            ))}
+          {activeTab === 'pricing_optimizer' && legacyReady((b) => <PricingOptimizerPanel products={b.products} initialProductId={pricingFocusProductId} onApplyPrice={handleApplyPrice} />)}
+          {activeTab === 'social_hub' &&
+            legacyReady((b) => (
+              <SocialOmnichannelHub
+                products={b.products}
+                posts={b.socialPosts}
+                interactions={b.interactions}
+                onCreatePost={handleCreateSocialPost}
+                onDeletePost={handleDeletePost}
+                onReplyInteraction={handleReplyInteraction}
+              />
+            ))}
+          {activeTab === 'ai_agents' && legacyReady((b) => <AiAgentWorkspace agents={b.agents} products={b.products} agentRuns={b.agentRuns} onExecuteAgentTask={handleExecuteAgentTask} />)}
+          {activeTab === 'browser_accounts' && <BrowserAccountsPanel live={legacy.liveBackend} snapshot={legacy.accountsSnapshot} jobs={legacy.jobs} onChanged={legacy.refreshAutomation} />}
+          {activeTab === 'inventory_sync' && (
+            <InventorySyncPanel
+              live={legacy.liveBackend}
+              inventory={legacy.inventory}
+              jobs={legacy.jobs}
+              onChanged={async () => {
+                await legacy.refreshAutomation();
+                await loadAll();
               }}
             />
           )}
-
-          {activeTab === 'pricing_optimizer' && (
-            <PricingOptimizerPanel
-              products={bundle.products}
-              initialProductId={pricingFocusProductId}
-              onApplyPrice={handleApplyPrice}
-            />
-          )}
-
-          {activeTab === 'social_hub' && (
-            <SocialOmnichannelHub
-              products={bundle.products}
-              posts={bundle.socialPosts}
-              interactions={bundle.interactions}
-              onCreatePost={handleCreateSocialPost}
-              onDeletePost={handleDeletePost}
-              onReplyInteraction={handleReplyInteraction}
-            />
-          )}
-
-          {activeTab === 'ai_agents' && (
-            <AiAgentWorkspace
-              agents={bundle.agents}
-              products={bundle.products}
-              agentRuns={bundle.agentRuns}
-              onExecuteAgentTask={handleExecuteAgentTask}
-            />
-          )}
-
-          {activeTab === 'handoff_memory' && (
-            <HandoffMemoryExplorer
-              handoff={bundle.handoff}
-              onSaveCheckpoint={handleSaveCheckpoint}
-            />
-          )}
+          {activeTab === 'handoff_memory' && legacyReady((b) => <HandoffMemoryExplorer handoff={b.handoff} onSaveCheckpoint={handleSaveCheckpoint} />)}
         </main>
       </div>
     </div>
+  );
+}
+
+function Root() {
+  const t = useT();
+  const auth = useAuth();
+  const route = useHashRoute();
+  if (auth.phase === 'loading') return <Splash text={t('common.loading')} />;
+  if (route.path === 'pair' && auth.phase !== 'ready') return <PairScreen initialCode={route.params.get('code') ?? ''} />;
+  if (auth.phase === 'setup') return <SetupScreen />;
+  if (auth.phase === 'login') return <LoginScreen />;
+  return <Workspace />;
+}
+
+function TaskDrawerHost({ children }: { children: React.ReactNode }) {
+  const [taskId, setTaskId] = useState<string | null>(null);
+  return (
+    <TaskDrawerContext.Provider value={{ openTask: setTaskId }}>
+      {children}
+      {taskId && <TaskDetailDrawer taskId={taskId} onClose={() => setTaskId(null)} />}
+    </TaskDrawerContext.Provider>
+  );
+}
+
+export default function App() {
+  return (
+    <I18nProvider>
+      <AuthProvider>
+        <TaskDrawerHost>
+          <Root />
+        </TaskDrawerHost>
+      </AuthProvider>
+    </I18nProvider>
   );
 }

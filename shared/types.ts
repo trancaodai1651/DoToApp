@@ -43,6 +43,91 @@ export interface ProductItem {
   currentPriceVnd: number;
   recommendedPriceVnd: number;
   USP: string;
+  /** Tồn kho thực tế trong kho nội bộ — nguồn sự thật duy nhất cho đồng bộ sàn. */
+  stockOnHand: number;
+}
+
+/** Sàn thương mại điện tử có thể đồng bộ sản phẩm & tồn kho. */
+export type CommerceChannel = 'shopee' | 'tiktok_shop';
+
+/** Tài khoản đăng nhập qua trình duyệt thật (profile bền vững, không lưu mật khẩu). */
+export type BrowserAccountId =
+  | 'facebook'
+  | 'instagram'
+  | 'threads'
+  | 'youtube'
+  | 'tiktok'
+  | 'shopee'
+  | 'tiktok_shop';
+
+export interface BrowserAccountStatus {
+  id: BrowserAccountId;
+  label: string;
+  loginUrl: string;
+  /** Đã đăng nhập theo cookie phiên (heuristic), chưa đăng nhập, hoặc chưa kiểm tra. */
+  sessionState: 'logged_in' | 'logged_out' | 'unknown';
+  loginWindowOpen: boolean;
+  lastCheckedAt?: string;
+  lastMessage?: string;
+}
+
+export type AutomationJobKind =
+  | 'publish_post'
+  | 'run_ads'
+  | 'add_product'
+  | 'update_product'
+  | 'sync_stock';
+
+export type AutomationJobStatus = 'queued' | 'running' | 'needs_human' | 'succeeded' | 'failed';
+
+export interface AutomationJob {
+  id: string;
+  kind: AutomationJobKind;
+  account: BrowserAccountId;
+  /** Id đối tượng gốc: chiến dịch, bài đăng, sản phẩm hoặc listing. */
+  refId: string;
+  label: string;
+  payload: Record<string, unknown>;
+  status: AutomationJobStatus;
+  attempts: number;
+  maxAttempts: number;
+  /** Không chạy trước thời điểm này (dùng cho retry có độ trễ). */
+  notBefore?: string;
+  logs: string[];
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Trạng thái một sản phẩm trên một sàn. Một sản phẩm có tối đa một listing cho mỗi sàn. */
+export interface ChannelListing {
+  id: string;
+  productId: string;
+  sku: string;
+  channel: CommerceChannel;
+  status: 'not_listed' | 'listed';
+  /** Phần trăm tồn kho được phép hiển thị trên sàn này (0–100). */
+  allocationPercent: number;
+  lastPushedQuantity: number | null;
+  lastPushedAt?: string;
+  externalListingId?: string;
+  lastError?: string;
+}
+
+export interface StockSyncEvent {
+  id: string;
+  at: string;
+  productId: string;
+  sku: string;
+  reason: 'manual_adjust' | 'channel_sale' | 'product_created' | 'product_updated';
+  sourceChannel?: CommerceChannel;
+  delta: number;
+  onHandAfter: number;
+  affected: Array<{
+    channel: CommerceChannel;
+    quantity: number;
+    action: 'queued' | 'already_queued' | 'unchanged' | 'not_listed';
+  }>;
 }
 
 export interface AdsCampaign {
@@ -67,6 +152,8 @@ export interface AdsCampaign {
   };
   createdAt: string;
   createdByAgent?: AgentProviderId | 'user';
+  /** Mặc định false: robot chỉ điền chiến dịch nháp, người dùng tự bấm Publish trên sàn. */
+  autoPublish?: boolean;
 }
 
 export interface PricingInput {

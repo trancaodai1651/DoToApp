@@ -1,88 +1,325 @@
+# Phát hành DoToApp: Windows x64 (NSIS .exe + .msi), macOS Universal (.dmg + .app.zip), Web.
+# Thứ tự: validate + security + slicer sidecar → build desktop (kiểm tra kiến trúc, chạy thử) + web
+#         → release (chỉ khi mọi job bắt buộc đạt), kèm SHA256SUMS.txt và release notes sinh từ dữ liệu thật.
+# Tag có hậu tố (vd. v2.0.0-alpha.1) được phát hành dạng prerelease. Không bao giờ ghi đè v1.0.0.
 name: Release Web, Windows & macOS Universal
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag phát hành (vd. v2.0.0-alpha.1). Phải khớp version trong package.json.'
+        required: true
+        type: string
+      build_slicer:
+        description: 'Build và đóng gói slicer sidecar BambuStudio (mất vài giờ)'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22'
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
 jobs:
-  publish-desktop:
-    name: Build & Release Desktop (${{ matrix.label }})
+  validate:
+    name: Validate (lint, typecheck, test, Rust)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Kiểm tra tag và version
+        run: node scripts/check-release-version.mjs "$RELEASE_TAG"
+      - run: npm run lint
+      - run: npm run build
+      - run: npm run agent:verify
+      - run: npm test
+      - name: E2E giao diện (Playwright)
+        run: |
+          npx playwright-core install --with-deps chromium
+          node e2e/run.mjs --shots=e2e-shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: e2e-shots/
+          if-no-files-found: ignore
+      - name: Thư viện hệ thống cho Tauri (Linux, chỉ để kiểm tra Rust)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: cargo fmt
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: npm audit (production, mức high trở lên)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Quét secret và giấy phép
+        run: node scripts/security-scan.mjs --out=security-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-report
+          path: security-report.json
+
+  slicer:
+    name: Slicer sidecar
+    if: github.event_name == 'push' || inputs.build_slicer
+    uses: ./.github/workflows/build-slicer.yml
+
+  desktop:
+    name: Desktop (${{ matrix.label }})
+    needs: [validate, slicer]
+    if: ${{ !cancelled() && needs.validate.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-latest
-            args: --target universal-apple-darwin
+            label: macOS Universal
+            target: universal-apple-darwin
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
-            label: macOS Universal (Apple Silicon + Intel)
+            slug: macos-universal
+            slicer_artifact: bambu-slicer-macos-universal
           - platform: windows-latest
-            args: --target x86_64-pc-windows-msvc
+            label: Windows x64
+            target: x86_64-pc-windows-msvc
             rust_targets: x86_64-pc-windows-msvc
-            label: Windows 10/11 (NSIS .exe & .msi)
+            slug: windows-x64
+            slicer_artifact: bambu-slicer-windows-x64
     runs-on: ${{ matrix.platform }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
-
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-
       - run: npm ci
+      - run: npm run build
 
-      - name: Build Tauri Installer & Upload to GitHub Release
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tải slicer sidecar
+        if: needs.slicer.result == 'success'
+        uses: actions/download-artifact@v4
         with:
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-          releaseName: 'DoTo OmniGrowth ${{ startsWith(github.ref, ''refs/tags/'') && github.ref_name || ''v1.0.0'' }}'
-          releaseBody: |
-            ## DoTo OmniGrowth — Bộ Cài Đặt Đa Nền Tảng
+          name: ${{ matrix.slicer_artifact }}
+          path: slicer-artifact
+      - name: Đặt slicer vào resources
+        shell: bash
+        run: |
+          if [ -f slicer-artifact/bambu-slicer-macos-universal.tar.gz ]; then
+            tar -C src-tauri/resources -xzf slicer-artifact/bambu-slicer-macos-universal.tar.gz
+            echo "SLICER_BUNDLED=yes" >> "$GITHUB_ENV"
+          elif [ -d slicer-artifact/bambu-slicer ]; then
+            cp -R slicer-artifact/bambu-slicer/. src-tauri/resources/bambu-slicer/
+            echo "SLICER_BUNDLED=yes" >> "$GITHUB_ENV"
+          else
+            echo "Không có slicer sidecar trong lần build này"
+            echo "SLICER_BUNDLED=no" >> "$GITHUB_ENV"
+          fi
 
-            - **Windows 10/11 (64-bit):** Tải tệp `*_x64-setup.exe` hoặc `*_x64_en-US.msi`
-            - **macOS Universal (chạy gốc cả chip Apple Silicon M1/M2/M3/M4 & chip Intel):** Tải tệp `*_universal.dmg`
-            - **Bản Web tĩnh:** Tải tệp `doto-omnigrowth-web-dist.zip`
+      - name: Đóng gói worker (Windows x64)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node scripts/build-worker.mjs
+      - name: Đóng gói worker (macOS, Node universal)
+        if: runner.os == 'macOS'
+        run: |
+          NODE_VER="$(node -p process.version)"
+          curl -fsSL "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-darwin-x64.tar.gz" -o node-x64.tar.gz
+          curl -fsSL "https://nodejs.org/dist/${NODE_VER}/SHASUMS256.txt" -o SHASUMS256.txt
+          EXPECTED="$(awk -v f="node-${NODE_VER}-darwin-x64.tar.gz" '$2 == f { print $1 }' SHASUMS256.txt)"
+          ACTUAL="$(shasum -a 256 node-x64.tar.gz | awk '{ print $1 }')"
+          echo "SHA256 node-${NODE_VER}-darwin-x64.tar.gz: mong đợi ${EXPECTED:-<không có>}, thực tế $ACTUAL"
+          test -n "$EXPECTED" && test "$EXPECTED" = "$ACTUAL"
+          tar -xzf node-x64.tar.gz
+          lipo -create "$(node -p process.execPath)" "node-${NODE_VER}-darwin-x64/bin/node" -output node-universal
+          codesign --force --sign - node-universal
+          chmod +x node-universal
+          node scripts/build-worker.mjs --node-binary="$PWD/node-universal"
 
-            > Tất cả phiên bản dùng chung 1 codebase, tích hợp phân hệ Marketing Sản Phẩm (Chạy Ads đa sàn theo bán kính tọa độ, Tối ưu giá bán có lãi, Quản trị 5 MXH) và Hệ thống điều phối & bàn giao 3 AI Agent (`Antigravity`, `Claude`, `Codex`).
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+      - name: Build Tauri
+        run: npx tauri build --target ${{ matrix.target }}
 
-  publish-web:
-    name: Build & Attach Web Bundle
-    needs: publish-desktop
+      - name: Kiểm tra binary universal (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          APP="$(ls -d src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app | head -n1)"
+          echo "APP_PATH=$APP" >> "$GITHUB_ENV"
+          bad=0
+          while IFS= read -r f; do
+            if file "$f" | grep -q 'Mach-O'; then
+              archs="$(lipo -archs "$f" 2>/dev/null || true)"
+              case "$archs" in
+                *x86_64*arm64*|*arm64*x86_64*) ;;
+                *) echo "KHÔNG universal: $f ($archs)"; bad=1 ;;
+              esac
+            fi
+          done < <(find "$APP" -type f -perm -u+x)
+          lipo -info "$APP/Contents/MacOS/"*
+          lipo -info "$(find "$APP" -path '*worker/bin/node' -type f | head -n1)"
+          otool -l "$APP/Contents/MacOS/"* | grep -A4 LC_BUILD_VERSION | grep minos || true
+          exit $bad
+
+      - name: Chạy thử app và worker (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "$APP_PATH/Contents/MacOS/"* &
+          PID=$!
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/api/health; then ok=1; break; fi
+            sleep 2
+          done
+          curl -fsS -o /dev/null http://127.0.0.1:3001/ && echo "Giao diện web phục vụ OK"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/agents)" = "401"
+          kill "$PID" || true
+          sleep 3
+          test "${ok:-0}" = "1"
+
+      - name: Cài đặt, chạy thử và gỡ cài đặt (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -Wait -FilePath $setup.FullName -ArgumentList '/S'
+          $exe = Get-ChildItem -Path "$env:LOCALAPPDATA", "$env:ProgramFiles" -Recurse -Filter 'doto-omnigrowth.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'Không tìm thấy app sau khi cài' }
+          Write-Host "Đã cài: $($exe.FullName)"
+          $proc = Start-Process -FilePath $exe.FullName -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            try { Invoke-RestMethod http://127.0.0.1:3001/api/health | Out-Host; $ok = $true; break } catch { Start-Sleep 2 }
+          }
+          try { Invoke-WebRequest http://127.0.0.1:3001/api/agents -UseBasicParsing | Out-Null; throw 'API không yêu cầu đăng nhập' } catch { if ($_.Exception.Response.StatusCode.value__ -ne 401) { throw } }
+          Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$($exe.DirectoryName)*" } | Stop-Process -Force
+          Start-Sleep 3
+          $uninstall = Get-ChildItem -Path $exe.DirectoryName -Filter 'uninstall*.exe' | Select-Object -First 1
+          if ($uninstall) { Start-Process -Wait -FilePath $uninstall.FullName -ArgumentList '/S' }
+          if (-not $ok) { throw 'Worker không khởi động sau khi cài' }
+
+      - name: Đặt tên file phát hành
+        shell: bash
+        run: |
+          mkdir -p release
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            cp src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg "release/DoToApp-${RELEASE_TAG}-macos-universal.dmg"
+            ditto -c -k --keepParent "$APP_PATH" "release/DoToApp-${RELEASE_TAG}-macos-universal.app.zip"
+          else
+            cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe "release/DoToApp-${RELEASE_TAG}-windows-x64-setup.exe"
+            cp src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi "release/DoToApp-${RELEASE_TAG}-windows-x64.msi"
+          fi
+          echo "${{ matrix.slug }}: slicer=${SLICER_BUNDLED}" > "release/.slicer-${{ matrix.slug }}"
+          ls -la release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.slug }}
+          path: release/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  web:
+    name: Web bundle
+    needs: validate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
-
       - run: npm ci
-      - run: npm run agent:verify
       - run: npm run build
+      - name: Đóng gói web
+        run: |
+          mkdir -p release
+          (cd dist && zip -qr "../release/DoToApp-${RELEASE_TAG}-web.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-web
+          path: release/
+          if-no-files-found: error
 
-      - name: Package Web Dist
-        run: zip -r doto-omnigrowth-web-dist.zip dist
-
-      - name: Attach Web Bundle to GitHub Release
+  release:
+    name: GitHub Release
+    needs: [validate, security, slicer, desktop, web]
+    # Slicer đã được yêu cầu thì phải build thành công; chỉ bỏ qua khi người dùng chọn không build slicer.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.security.result == 'success' && needs.desktop.result == 'success' && needs.web.result == 'success' && (needs.slicer.result == 'success' || needs.slicer.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+      - name: Kiểm tra đủ asset và tạo SHA256SUMS
+        run: |
+          cd assets
+          for f in "DoToApp-${RELEASE_TAG}-windows-x64-setup.exe" "DoToApp-${RELEASE_TAG}-windows-x64.msi" "DoToApp-${RELEASE_TAG}-macos-universal.dmg" "DoToApp-${RELEASE_TAG}-macos-universal.app.zip" "DoToApp-${RELEASE_TAG}-web.zip"; do
+            test -s "$f" || { echo "Thiếu $f"; exit 1; }
+          done
+          rm -f .slicer-*
+          sha256sum DoToApp-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Release notes
+        run: |
+          node scripts/release-notes.mjs --tag="$RELEASE_TAG" --assets=assets --sha="$GITHUB_SHA" \
+            --run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --slicer="${{ needs.slicer.result }}" > notes.md
+      - name: Tạo GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-        run: gh release upload "$RELEASE_TAG" doto-omnigrowth-web-dist.zip --clobber
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG đã tồn tại — không ghi đè. Xóa release đó hoặc dùng tag mới."
+            exit 1
+          fi
+          PRE=""
+          case "$RELEASE_TAG" in *-*) PRE="--prerelease" ;; esac
+          gh release create "$RELEASE_TAG" assets/* --title "DoToApp $RELEASE_TAG" --notes-file notes.md --target "$GITHUB_SHA" $PRE
+      - name: Xác minh asset tải về
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir verify && cd verify
+          gh release download "$RELEASE_TAG" --pattern 'DoToApp-*' --pattern 'SHA256SUMS.txt'
+          sha256sum -c SHA256SUMS.txt

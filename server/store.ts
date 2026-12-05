@@ -4,11 +4,14 @@ import type {
   AdsCampaign,
   AgentProviderId,
   AgentTaskRun,
+  AutomationJob,
+  ChannelListing,
   DirectoryEntryDoc,
   HandoffSnapshot,
   ProductItem,
   SocialInteractionItem,
   SocialPostItem,
+  StockSyncEvent,
 } from '../shared/types';
 import {
   ADAPTER_SLOTS,
@@ -20,9 +23,9 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_SOCIAL_POSTS,
 } from '../src/data/seedData';
+import { MEMORY_DIR } from './paths';
+import { ensureListingsForProduct, type SyncState } from './sync/inventory';
 
-const ROOT_DIR = process.cwd();
-const MEMORY_DIR = path.join(ROOT_DIR, '.agent-memory');
 const HANDOFF_LOGS_DIR = path.join(MEMORY_DIR, 'handoff-logs');
 const STATE_FILE = path.join(MEMORY_DIR, 'state.json');
 const HANDOFF_MD_FILE = path.join(MEMORY_DIR, 'HANDOFF.md');
@@ -35,6 +38,12 @@ export interface AppPersistentState {
   socialPosts: SocialPostItem[];
   interactions: SocialInteractionItem[];
   agentRuns: AgentTaskRun[];
+  /** Hàng đợi tác vụ trình duyệt (đăng bài, chạy ads, thêm/đồng bộ sản phẩm). */
+  jobs: AutomationJob[];
+  /** Trạng thái sản phẩm trên từng sàn thương mại điện tử. */
+  listings: ChannelListing[];
+  /** Nhật ký thay đổi tồn kho và số lượng đã đẩy lên sàn. */
+  stockEvents: StockSyncEvent[];
   lastAgent: AgentProviderId;
   sessionTitle: string;
   completedItems: string[];
@@ -172,10 +181,325 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     usedByAgents: true,
   },
   {
-    path: 'server/agents/orchestrator.ts',
+    path: 'server/security/',
+    kind: 'directory',
+    branchGroup: '19. Bảo Mật & Truy Cập Từ Xa (server/security)',
+    responsibility: 'Xác thực, phân quyền, CSRF, ghép thiết bị, kho secret của hệ điều hành.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/integrations/remote.ts',
     kind: 'file',
-    branchGroup: '05. Backend Worker & Sidecar (server/agents)',
-    responsibility: 'Bộ điều phối Antigravity, Claude, Codex tự thực thi yêu cầu người dùng kèm cơ chế khóa an toàn bắt buộc đọc/ghi file bàn giao.',
+    branchGroup: '19. Bảo Mật & Truy Cập Từ Xa (server/integrations)',
+    responsibility: 'Tailscale Serve riêng tư và Cloudflare Tunnel.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/net.ts',
+    kind: 'file',
+    branchGroup: '19. Bảo Mật & Truy Cập Từ Xa (server)',
+    responsibility: 'Bind 127.0.0.1 mặc định; LAN chỉ khi Owner bật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/routes/access.ts',
+    kind: 'file',
+    branchGroup: '09. Route Tự Động Hóa (server/routes)',
+    responsibility: 'REST xác thực, truy cập từ xa, backup, GitHub.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/printing/',
+    kind: 'directory',
+    branchGroup: '20. 3D Printing Studio (server/printing)',
+    responsibility: 'Đọc/chuyển đổi 3MF Bambu sang Flashforge Creator 5/5 Pro, thông số, T0–T3, G-code, chi phí, sidecar slicer.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src/components/printing/',
+    kind: 'directory',
+    branchGroup: '20. 3D Printing Studio (src/components/printing)',
+    responsibility: 'Giao diện 3D Printing Studio 12 tab.',
+    usedByAgents: true,
+  },
+  {
+    path: 'engines/slicing/',
+    kind: 'directory',
+    branchGroup: '20. 3D Printing Studio (engines/slicing)',
+    responsibility: 'Build BambuStudio sidecar và profile Flashforge; ghi chú AGPL.',
+    usedByAgents: true,
+  },
+  {
+    path: 'shared/contracts/tasks.ts',
+    kind: 'file',
+    branchGroup: '10. Runtime Đa Agent (shared/contracts)',
+    responsibility: 'Hợp đồng task dùng chung: 16 trạng thái, bảng chuyển trạng thái hợp lệ, TaskContract, quyền hạn, hành động cần phê duyệt.',
+    usedByAgents: true,
+  },
+  {
+    path: 'shared/contracts/agents.ts',
+    kind: 'file',
+    branchGroup: '10. Runtime Đa Agent (shared/contracts)',
+    responsibility: 'Kiểu AgentManifest/AgentRecord/AgentRuntimeStatus và mức độ sẵn sàng active/experimental/planned.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/db.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'SQLite tích hợp Node (node:sqlite, WAL), migrations đánh số, transaction lồng bằng savepoint.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/taskStore.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Repository task: tạo (idempotency key), chuyển trạng thái có kiểm tra + optimistic concurrency, dependency, checkpoint.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/scheduler.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Task Scheduler: queue riêng mỗi agent, giới hạn toàn cục/agent/provider, DAG, phê duyệt, quota, RAM, khóa, retry backoff, circuit breaker, cancel/pause/resume, khôi phục sau crash.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/supervisor.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Chạy tiến trình con bằng argv (không shell), process group riêng; hủy chỉ cây tiến trình của task; timeout, heartbeat, đo RAM/CPU.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/workspace.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Workspace riêng theo project/agent/task và kiểm tra realpath chặn path traversal, symlink và truy cập chéo agent.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/locks.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Resource Lock Manager: khóa có lease/heartbeat trong SQLite, lấy tất cả-hoặc-không, tự hết hạn sau crash.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/events.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Event bus ghi sự kiện có id tăng dần (replay cho SSE) và audit log.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/approvals.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Approval Center: yêu cầu/duyệt/từ chối hành động nhạy cảm (push, đăng bài, ads, chi tiền, in...).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/resources.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Nhận diện phần cứng (CPU, RAM, ổ đĩa, GPU/VRAM từ công cụ OS) và 3 chế độ hiệu năng Light/Balanced/Max.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/settings.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Cài đặt key/value của runtime trong SQLite (không chứa secret).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/worktrees.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Git worktree + branch agent/<role>/<task> riêng cho agent lập trình; kiểm tra xung đột bằng git merge-tree.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/core/core.test.ts',
+    kind: 'file',
+    branchGroup: '11. Lõi Runtime (server/core)',
+    responsibility: 'Kiểm thử lõi: state machine, song song, retry, hủy đúng tiến trình, crash, khóa, DAG, phê duyệt, quota, khôi phục, path guard.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/agents/catalog.ts',
+    kind: 'file',
+    branchGroup: '12. Agent Chuyên Biệt (server/agents)',
+    responsibility: 'Danh mục ~80 agent chuyên biệt theo nhóm nghiệp vụ, mỗi agent ghi rõ maturity và lý do.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/agents/registry.ts',
+    kind: 'file',
+    branchGroup: '12. Agent Chuyên Biệt (server/agents)',
+    responsibility: 'Agent Registry: seed catalog, override provider/model/effort/giới hạn, bật/tắt, clone, agent tùy chỉnh, export/import, trạng thái runtime.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/agents/handlers.ts',
+    kind: 'file',
+    branchGroup: '12. Agent Chuyên Biệt (server/agents)',
+    responsibility: 'Handler deterministic: định giá, lợi nhuận, giá thành, ngân sách ads, dự báo ads, chạy ads/đăng bài qua trình duyệt, đồng bộ sàn, tồn kho, backup, git, build, báo cáo hệ thống.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/types.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Interface chung ProviderAdapter (detect, auth, models, efforts, usage, capabilities, execute, health).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/executables.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Tìm CLI không qua shell, đường dẫn tùy chỉnh, đọc --help/--version có cache, phân loại lỗi auth/quota.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/claudeCode.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Adapter Claude Code: --print stream-json qua stdin, cờ theo --help thật, auth status, token từ log phiên cục bộ, rate limit qua statusline.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/codex.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Adapter Codex: app-server JSON-RPC (model/list, account/rateLimits/read), exec --json, rate limit từ log phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/antigravity.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Adapter Antigravity: phát hiện CLI và lệnh con; chạy headless chỉ khi người dùng cấu hình, còn lại Unsupported.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/index.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Provider Gateway và handler chạy task bằng AI provider (phiên riêng mỗi task, worktree, prompt/kết quả trong workspace).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/providers/state.ts',
+    kind: 'file',
+    branchGroup: '13. AI Provider Runtime (server/providers)',
+    responsibility: 'Cache trạng thái/model/effort của provider cho router (TTL 10 phút).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/usage/service.ts',
+    kind: 'file',
+    branchGroup: '14. AI Usage Monitor (server/usage)',
+    responsibility: 'Theo dõi usage: quota chính thức vs token cục bộ, ngưỡng 70/85/95, đánh dấu hết quota, thống kê theo agent/project, snapshot.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/orchestrator/router.ts',
+    kind: 'file',
+    branchGroup: '15. AI Manager (server/orchestrator)',
+    responsibility: 'Router deterministic: chọn agent theo từ khóa, chia DAG, chọn provider/model/effort có lý do, kiểm tra kế hoạch.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/orchestrator/manager.ts',
+    kind: 'file',
+    branchGroup: '15. AI Manager (server/orchestrator)',
+    responsibility: 'AI Manager Bot: lập kế hoạch (router hoặc AI provider), giao task con, tổng hợp, giao sửa có giới hạn, ghi bộ nhớ.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/memory/service.ts',
+    kind: 'file',
+    branchGroup: '16. Bộ Nhớ Chung (server/memory)',
+    responsibility: 'Memory service namespaced có version, lịch sử, che secret, tìm kiếm theo quyền, handoff riêng từng agent có khóa.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/system/backup.ts',
+    kind: 'file',
+    branchGroup: '17. Hệ Thống (server/system)',
+    responsibility: 'Backup repo bằng git (clone/update/snapshot, không xóa đích), kiểm tra ổ đĩa Windows, xác minh SHA.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/routes/runtime.ts',
+    kind: 'file',
+    branchGroup: '09. Route Tự Động Hóa (server/routes)',
+    responsibility: 'REST runtime: agent, task, AI Manager, phê duyệt, provider, usage, hệ thống, bộ nhớ, khóa, audit, SSE có replay.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/runtime.ts',
+    kind: 'file',
+    branchGroup: '05. Backend Worker & Sidecar (server)',
+    responsibility: 'Khởi động runtime: seed agent, đăng ký handler, scheduler, làm mới provider, polling usage, tắt êm.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/runtime.test.ts',
+    kind: 'file',
+    branchGroup: '18. Kiểm Thử (server/testing)',
+    responsibility: 'Kiểm thử tích hợp: adapter, router, Manager, bộ nhớ, backup và 10 bài kiểm thử đồng thời bắt buộc.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/testing/harness.ts',
+    kind: 'file',
+    branchGroup: '18. Kiểm Thử (server/testing)',
+    responsibility: 'Môi trường test: DB/workspace tạm, CLI giả lập, scheduler thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/testing/fakeClaude.mjs',
+    kind: 'file',
+    branchGroup: '18. Kiểm Thử (server/testing)',
+    responsibility: 'CLI Claude Code giả lập định dạng stream-json để test không tốn quota.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/testing/fakeCodex.mjs',
+    kind: 'file',
+    branchGroup: '18. Kiểm Thử (server/testing)',
+    responsibility: 'CLI Codex giả lập exec --json và app-server JSON-RPC.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/run-tests.mjs',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Chạy test server với DOTO_DATA_DIR tạm để không ghi vào dữ liệu thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/backup-project.sh',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Backup mã nguồn kèm lịch sử Git (macOS/Linux), không xóa đích, snapshot khi đích có thay đổi.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/backup-project.ps1',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Backup mã nguồn trên Windows (vd. E:\\...), kiểm tra ổ đĩa, không xóa đích.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/verify-backup.mjs',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Xác minh bản backup: trùng commit SHA, đủ file, không chứa thư mục nặng/secret.',
     usedByAgents: true,
   },
   {
@@ -183,6 +507,13 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     kind: 'file',
     branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
     responsibility: 'Cấu hình gói Rust cho Tauri v2 tạo bộ cài siêu nhẹ trên Windows (.msi/.exe) và macOS Universal (Apple Silicon + Intel).',
+    usedByAgents: false,
+  },
+  {
+    path: 'src-tauri/Cargo.lock',
+    kind: 'file',
+    branchGroup: '06. Đóng Gói Windows & macOS Universal (src-tauri)',
+    responsibility: 'Khóa phiên bản crate Rust (sinh bởi cargo) để bản build Windows và macOS Universal tái lập được.',
     usedByAgents: false,
   },
   {
@@ -311,6 +642,104 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     responsibility: 'Trình kiểm tra trực tiếp file HANDOFF.md, PROJECT_MEMORY.md, sơ đồ từng nhánh thư mục DIRECTORY_MAP.md và xuất bàn giao mới.',
     usedByAgents: false,
   },
+  {
+    path: 'server/paths.ts',
+    kind: 'file',
+    branchGroup: '05. Máy chủ Tự động hóa (server)',
+    responsibility: 'Đường dẫn dữ liệu chạy của worker: DOTO_DATA_DIR (app-data khi cài Desktop), .doto-data/browser-profiles và .agent-memory.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/accounts.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Danh sách 7 tài khoản (Facebook, Instagram, Threads, YouTube, TikTok, Shopee Seller, TikTok Shop Seller): URL đăng nhập và tên cookie phiên.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/session.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Mở cửa sổ Chrome/Edge để người dùng tự đăng nhập, kiểm tra phiên bằng cookie, cấp profile cho job; không lưu mật khẩu.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/steps.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Bộ thực thi kịch bản theo bước (goto, fill, click, upload, expectText); dừng với NeedsHumanError khi gặp checkpoint/xác minh.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/steps.test.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Kiểm thử bộ thực thi kịch bản trên trang HTML cục bộ bằng Chromium thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/browser/recipes.ts',
+    kind: 'file',
+    branchGroup: '06. Phiên Trình Duyệt Thật (server/browser)',
+    responsibility: 'Công thức thao tác theo sàn và loại tác vụ (đăng bài, chạy ads nháp, thêm/cập nhật sản phẩm, đồng bộ tồn kho). Selector chưa kiểm thử trên tài khoản thật.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/jobs/queue.ts',
+    kind: 'file',
+    branchGroup: '07. Hàng Đợi Tự Động Hóa (server/jobs)',
+    responsibility: 'Hàng đợi job chạy tuần tự: queued → running → succeeded/failed/needs_human, retry có độ trễ, chờ khi cửa sổ đăng nhập đang mở.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/sync/inventory.ts',
+    kind: 'file',
+    branchGroup: '08. Đồng Bộ Sản Phẩm & Tồn Kho (server/sync)',
+    responsibility: 'Engine thuần đồng bộ tồn kho và sản phẩm giữa Shopee và TikTok Shop: tỉ lệ phân bổ, gộp job trùng, cập nhật listing sau khi job xong.',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/sync/inventory.test.ts',
+    kind: 'file',
+    branchGroup: '08. Đồng Bộ Sản Phẩm & Tồn Kho (server/sync)',
+    responsibility: 'Unit test cho engine đồng bộ tồn kho (node:test).',
+    usedByAgents: true,
+  },
+  {
+    path: 'server/routes/automation.ts',
+    kind: 'file',
+    branchGroup: '09. Route Tự Động Hóa (server/routes)',
+    responsibility: 'REST route cho tài khoản trình duyệt, hàng đợi job, sản phẩm, tồn kho, bán hàng theo sàn và tỉ lệ hiển thị.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src/components/BrowserAccountsPanel.tsx',
+    kind: 'file',
+    branchGroup: '10. Giao Diện Tự Động Hóa (src/components)',
+    responsibility: 'Tab "Tài khoản & Trình duyệt": thẻ 7 tài khoản (mở đăng nhập, kiểm tra phiên, đóng cửa sổ) và hàng đợi job có nhật ký, thử lại.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src/components/InventorySyncPanel.tsx',
+    kind: 'file',
+    branchGroup: '10. Giao Diện Tự Động Hóa (src/components)',
+    responsibility: 'Tab "Kho & Đồng bộ sàn": bảng sản phẩm × Shopee × TikTok Shop, nhập/xuất kho, ghi nhận bán, tỉ lệ hiển thị, form thêm sản phẩm, nhật ký đồng bộ.',
+    usedByAgents: true,
+  },
+  {
+    path: 'scripts/build-worker.mjs',
+    kind: 'file',
+    branchGroup: '03. Công Cụ Kiểm Tra & Tự Động Bàn Giao (scripts)',
+    responsibility: 'Đóng gói worker cho Desktop: bundle server bằng esbuild, copy playwright-core, ảnh sản phẩm và binary Node vào src-tauri/resources/worker.',
+    usedByAgents: true,
+  },
+  {
+    path: 'src-tauri/resources/worker/README.md',
+    kind: 'file',
+    branchGroup: '11. Worker đóng gói cho Desktop (src-tauri/resources)',
+    responsibility: 'Ghi chú: các tệp trong thư mục này (server.mjs, bin/, node_modules/, public/) do build-worker.mjs sinh ra và không commit.',
+    usedByAgents: true,
+  },
 ];
 
 function safeReadText(filePath: string, fallback: string): string {
@@ -355,24 +784,46 @@ ${state.criticalWarnings.map((w) => `- **Lưu ý:** ${w}`).join('\n')}
 `;
 }
 
+/**
+ * Bổ sung các trường của phiên bản mới cho state.json cũ (v1.0.0 không có jobs/listings/stockOnHand).
+ * Hàm này chỉ sửa đối tượng trong bộ nhớ; state được ghi lại ở lần lưu kế tiếp.
+ */
+function migrateState(state: AppPersistentState): AppPersistentState {
+  state.jobs ??= [];
+  state.listings ??= [];
+  state.stockEvents ??= [];
+  for (const product of state.products) {
+    if (typeof product.stockOnHand !== 'number') {
+      product.stockOnHand = INITIAL_PRODUCTS.find((p) => p.id === product.id)?.stockOnHand ?? 0;
+    }
+  }
+  for (const product of state.products) {
+    ensureListingsForProduct(state as SyncState, product);
+  }
+  return state;
+}
+
 export function ensureStoreInitialized(): AppPersistentState {
   fs.mkdirSync(HANDOFF_LOGS_DIR, { recursive: true });
 
   if (fs.existsSync(STATE_FILE)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) as AppPersistentState;
-      return parsed;
+      return migrateState(parsed);
     } catch {
       // recreate if corrupted
     }
   }
 
   const initial: AppPersistentState = {
-    products: INITIAL_PRODUCTS,
+    products: INITIAL_PRODUCTS.map((p) => ({ ...p })),
     campaigns: INITIAL_CAMPAIGNS,
     socialPosts: INITIAL_SOCIAL_POSTS,
     interactions: INITIAL_INTERACTIONS,
     agentRuns: INITIAL_AGENT_RUNS,
+    jobs: [],
+    listings: [],
+    stockEvents: [],
     lastAgent: 'antigravity',
     sessionTitle: 'Khởi tạo kiến trúc toàn trình DoToApp v1.0 (Web + Windows + macOS Universal)',
     completedItems: [
@@ -399,8 +850,30 @@ export function ensureStoreInitialized(): AppPersistentState {
     lastUpdatedAt: new Date().toISOString(),
   };
 
+  migrateState(initial);
   saveStateAndSyncHandoff(initial);
   return initial;
+}
+
+/**
+ * Ghi state.json mà KHÔNG ghi lại HANDOFF.md (dùng cho thay đổi nhỏ như trạng thái job).
+ * Chạy đồng bộ nên không có hai thao tác nào xen kẽ khi đang ghi.
+ */
+export function persistState(state: AppPersistentState): void {
+  fs.mkdirSync(MEMORY_DIR, { recursive: true });
+  state.lastUpdatedAt = new Date().toISOString();
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf8');
+}
+
+/**
+ * Đọc state mới nhất, áp một thay đổi đồng bộ, rồi ghi lại.
+ * Mọi thay đổi (route HTTP hoặc worker chạy job) đều đi qua đây để không ghi đè lên nhau.
+ */
+export function mutateState<T>(fn: (state: AppPersistentState) => T): T {
+  const state = ensureStoreInitialized();
+  const result = fn(state);
+  persistState(state);
+  return result;
 }
 
 export function saveStateAndSyncHandoff(

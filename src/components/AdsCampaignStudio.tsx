@@ -73,6 +73,8 @@ export function AdsCampaignStudio({
   const [executionMode, setExecutionMode] =
     useState<ExecutionMode>('browser_session');
   const [dailyBudgetVnd, setDailyBudgetVnd] = useState<number>(1500000);
+  // Mặc định tắt: robot chỉ điền chiến dịch nháp, người dùng tự bấm Publish trên sàn.
+  const [autoPublish, setAutoPublish] = useState<boolean>(false);
 
   // Granular Targeting States
   const [ageMin, setAgeMin] = useState<number>(22);
@@ -226,6 +228,7 @@ export function AdsCampaignStudio({
         platforms,
         executionMode,
         status: 'running',
+        autoPublish,
         dailyBudgetVnd,
         sellingPriceVnd: effectiveSellingPrice,
         targeting: targetingObject,
@@ -832,6 +835,22 @@ export function AdsCampaignStudio({
                 .
               </div>
             )}
+
+            <label
+              className="field-hint"
+              style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '12px 0' }}
+            >
+              <input
+                type="checkbox"
+                checked={autoPublish}
+                disabled={executionMode !== 'browser_session'}
+                onChange={(e) => setAutoPublish(e.target.checked)}
+              />
+              <span>
+                Tự bấm Publish trên sàn (tiền quảng cáo sẽ bị trừ theo ngân sách). Mặc định tắt: robot chỉ điền
+                chiến dịch nháp để bạn kiểm tra và tự bấm Publish.
+              </span>
+            </label>
 
             <button
               id="btn-launch-campaign"

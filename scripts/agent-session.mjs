@@ -16,7 +16,12 @@ const IGNORED_DIRS = new Set([
   'target',
   'handoff-logs',
   'icons',
+  '.doto-data',
+  '.claude',
 ]);
+
+/** Thư mục sinh ra khi đóng gói worker hoặc build Tauri (không commit). README của worker vẫn được kiểm tra. */
+const IGNORED_PATH_PREFIXES = ['src-tauri/resources/worker/', 'src-tauri/resources/bambu-slicer/', 'src-tauri/gen/'];
 
 function parseArgs(argv) {
   const mode = argv[2] || 'start';
@@ -39,7 +44,7 @@ function collectProjectFiles(dir, relPrefix = '') {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       results.push(...collectProjectFiles(fullPath, relPath));
-    } else {
+    } else if (!IGNORED_PATH_PREFIXES.some((prefix) => `${relPath}`.startsWith(prefix)) || relPath.endsWith('README.md')) {
       results.push(relPath);
     }
   }

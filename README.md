@@ -4,6 +4,23 @@
 
 ---
 
+## 0. DoToApp v2.0.0-alpha.1 — Văn phòng AI ảo
+
+Mỗi chức năng nghiệp vụ là một **AI agent chuyên biệt** (76 agent) có queue, workspace, phiên AI và quyền riêng; nhiều agent chạy song song trên máy host mà không ghi đè dữ liệu của nhau. **AI Manager** nhận yêu cầu bằng tiếng Việt/Anh, chia việc, chọn agent + Claude Code / Codex / Antigravity + model + effort (kèm lý do) và theo dõi kết quả.
+
+- Kiến trúc: `docs/AGENT_ARCHITECTURE.md` · Ma trận agent: `docs/AGENT_CAPABILITIES.md`
+- Cài đặt: `docs/INSTALLATION_GUIDE.md` · Truy cập từ xa: `docs/REMOTE_ACCESS_GUIDE.md`
+- Bảo mật: `docs/SECURITY_REPORT.md` · Backup: `docs/BACKUP_RESTORE_GUIDE.md`
+- In 3D: `docs/PRINTING_COMPATIBILITY.md` · Kiểm thử đồng thời: `docs/CONCURRENCY_TEST_REPORT.md`
+- Báo cáo bàn giao: `docs/FINAL_DELIVERY_REPORT.md` · Thay đổi: `CHANGELOG.md`
+
+```bash
+npm ci
+npm run dev:all        # worker + giao diện tại http://localhost:5173 (tạo tài khoản Owner lần đầu)
+npm test               # 192 test (gồm 10 bài kiểm thử đồng thời)
+npm run e2e            # Playwright: các màn hình + viewport iPhone/iPad/Android
+```
+
 ## 1. Tính Năng Cốt Lõi Hiện Tại & Lộ Trình Hệ Sinh Thái
 
 ### Phân Hệ Đang Hoạt Động (Mở Khóa 100%)
@@ -47,6 +64,21 @@ npm run tauri:build:mac-universal
 ```
 
 Dự án cũng tích hợp sẵn GitHub Actions tại `.github/workflows/build-universal.yml` để tự động đóng gói cả 3 nền tảng trên đám mây.
+
+---
+
+## 3b. Tài Khoản Trình Duyệt, Hàng Đợi Tự Động Hóa & Kho Đa Sàn (v1.1.0)
+
+- **Yêu cầu:** máy có **Google Chrome** hoặc **Microsoft Edge** (Edge có sẵn trên Windows 10/11). Nếu không có, bấm "Cài Chromium" trong tab *Tài khoản & Trình duyệt*.
+- **Đăng nhập:** tab *Tài khoản & Trình duyệt* → "Mở đăng nhập" → tự đăng nhập trong cửa sổ hiện ra → đóng cửa sổ. App không lưu mật khẩu; phiên được giữ trong `.doto-data/browser-profiles/`.
+- **Xác minh 2FA / CAPTCHA:** app dừng ở trạng thái *Cần xử lý*. Mở cửa sổ đăng nhập, hoàn tất xác minh, đóng cửa sổ, rồi bấm *Thử lại*.
+- **Chạy ads:** chiến dịch mặc định chỉ điền bản nháp. Bật "Tự bấm Publish" chỉ khi bạn muốn tiền quảng cáo chạy ngay.
+- **Đồng bộ kho:** tab *Kho & Đồng bộ sàn*. Điều chỉnh tồn hoặc ghi nhận đơn bán, số lượng mới được đưa lên Shopee và TikTok Shop.
+- **Kiểm thử engine:** `npm test` (chạy unit test đồng bộ kho và kịch bản trình duyệt trên trang cục bộ).
+- **Đóng gói worker cho Desktop:** `npm run worker:bundle` (CI chạy bước này trước khi build Tauri).
+
+> ⚠️ Tự động hóa thao tác trên Shopee, TikTok Shop, Meta có thể vi phạm điều khoản nền tảng và khiến tài khoản bị hạn chế. Ưu tiên API chính thức khi đã có khóa; slot `server/adapters/officialApiSlots.ts` được giữ sẵn cho việc đó.
+> Các công thức thao tác (`server/browser/recipes.ts`) chưa được kiểm thử trên tài khoản thật; giao diện sàn thay đổi thường xuyên.
 
 ---
 
