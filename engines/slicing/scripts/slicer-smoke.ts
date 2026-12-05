@@ -155,7 +155,10 @@ function findGcode(outDir: string): string | null {
 /** Cờ CLI cho ca nhiều đầu: filament i lên đầu in i, gán thủ công. */
 export function fourToolArgs(count: number): string[] {
   const ids = Array.from({ length: count }, (_, i) => i + 1).join(',');
-  return ['--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', ids];
+  // Màu filament: không có màu dự án thì CLI không tính lại ma trận xả nhựa theo số đầu in và crash
+  // (FilamentGroup::calc_one_change_budget — CI run 47556696820; cũng là BambuStudio issue #12866).
+  const colours = ['#E53935', '#43A047', '#1E88E5', '#FDD835'].slice(0, count).join(';');
+  return ['--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', ids, '--filament-colour', colours];
 }
 
 function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name']): SmokeCase {

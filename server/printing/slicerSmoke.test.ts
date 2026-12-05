@@ -17,7 +17,10 @@ describe('slicer-smoke (DoTo Slicer CI)', () => {
 
   it('ca 4 đầu: cờ CLI dạng gạch ngang (ConfigOptionDef::cli_args), gán filament thủ công', () => {
     const a = fourToolArgs(4);
-    assert.deepEqual(a, ['--load-filament-ids', '1,2,3,4', '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', '1,2,3,4']);
+    assert.deepEqual(a.slice(0, 7), ['--load-filament-ids', '1,2,3,4', '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', '1,2,3,4']);
+    // Có màu filament để CLI tính lại ma trận xả nhựa theo số đầu in
+    assert.equal(a[7], '--filament-colour');
+    assert.equal(a[8].split(';').length, 4);
     assert.ok(a.filter((x) => x.startsWith('--')).every((x) => !x.includes('_')));
   });
 

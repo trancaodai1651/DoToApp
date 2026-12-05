@@ -87,6 +87,9 @@ describe('chuyển đổi 3MF → Flashforge', () => {
     );
     const out = read3mf(result.output as Uint8Array);
     assert.deepEqual(out.projectSettings?.filament_map, ['1', '2', '3', '4']);
+    // Ma trận xả nhựa theo máy nguồn không được mang sang (BambuStudio tự tính lại cho 4 đầu)
+    assert.equal(out.projectSettings?.flush_volumes_matrix, undefined);
+    assert.equal(out.projectSettings?.flush_multiplier, undefined);
     assert.deepEqual(out.projectSettings?.nozzle_temperature, ['210', '210', '255', '255']);
     assert.deepEqual(out.projectSettings?.filament_colour, MULTI.map((f) => f.color));
     assert.ok(result.report.settings.counts.D_unsupported > 0);

@@ -254,6 +254,15 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
     filament_map: toolMap.assignments.map((a) => String(a.tool + 1)),
     filament_map_mode: 'Manual',
   });
+  // Ma trận xả nhựa của dự án nguồn có kích thước theo số đầu in của máy NGUỒN; BambuStudio cắt ma trận theo số đầu
+  // của máy đích nên ma trận cũ làm CLI crash với máy 4 đầu (FilamentGroup::calc_one_change_budget, CI run 47556696820).
+  // Bỏ để BambuStudio tự tính lại theo filament_colour + số đầu in của máy đích (BambuStudio.cpp: khi thiếu ma trận).
+  for (const key of ['flush_volumes_matrix', 'flush_multiplier', 'flush_multiplier_fast']) {
+    if (key in projectSettings) {
+      delete projectSettings[key];
+      warnings.push(`Bỏ ${key} của dự án nguồn — DoTo Slicer tự tính lại cho ${target.displayName}.`);
+    }
+  }
 
   const removed: string[] = [];
   const removedSet = new Set<string>();
