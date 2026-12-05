@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BambuAdapter } from './bambu';
 import { FlashforgeAdapter } from './flashforge';
+import { SnapmakerAdapter } from './snapmaker';
 import { InMemoryPrinterLock } from './lock';
 
 describe('khoá máy in', () => {
@@ -31,7 +32,7 @@ describe('khoá máy in', () => {
 });
 
 describe('adapter thiết bị', () => {
-  for (const adapter of [new BambuAdapter(), new FlashforgeAdapter()]) {
+  for (const adapter of [new BambuAdapter(), new FlashforgeAdapter(), new SnapmakerAdapter()]) {
     it(`${adapter.id}: mọi khả năng là planned, không giả kết nối`, () => {
       const info = adapter.info();
       assert.equal(info.connection, 'not_connected');

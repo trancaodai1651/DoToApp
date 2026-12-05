@@ -1,0 +1,13 @@
+<svg width="562" height="238" viewBox="0 0 562 238" fill="none" xmlns="http://www.w3.org/2000/svg">
+<title>DoTo Slicer</title>
+<rect x="1" y="1" width="560" height="237" fill="#D84E1D"/>
+<g transform="translate(40 39) scale(0.156)">
+<rect x="392" y="170" width="240" height="190" rx="28" fill="#FFFFFF"/>
+<path d="M432 360H592L512 470Z" fill="#FFFFFF"/>
+<rect x="352" y="520" width="320" height="70" rx="22" fill="#FFFFFF"/>
+<rect x="292" y="610" width="440" height="70" rx="22" fill="#FFFFFF"/>
+<rect x="232" y="700" width="560" height="70" rx="22" fill="#FFFFFF"/>
+</g>
+<text x="215" y="128" fill="#FFFFFF" font-family="Helvetica, Arial, sans-serif" font-size="52" font-weight="700">DoTo Slicer</text>
+<text x="217" y="162" fill="#FFFFFF" font-family="Helvetica, Arial, sans-serif" font-size="17" opacity="0.9">based on Bambu Studio · AGPL-3.0</text>
+</svg>

@@ -1,15 +1,18 @@
 import type { ProfileSource } from '../../../shared/printing/types';
-import { ORCA_PR13259 } from './sources';
+import { PROFILE_SOURCES, profileSourceByDir } from './sources';
 import { VENDOR_FILES } from './vendorFiles.generated';
 
 /**
- * Giải quyết chuỗi kế thừa (`inherits`) của profile Orca/Flashforge đã vendor,
+ * Giải quyết chuỗi kế thừa (`inherits`) của profile Orca (Flashforge, Snapmaker…) đã vendor,
  * ghi lại file nguồn cho TỪNG khoá (provenance). Không bịa giá trị: khoá không có trong chuỗi → không có.
+ * Mỗi file thuộc đúng một nguồn ghim (sources.ts); profile cha được tìm trước trong CÙNG nguồn, rồi cùng vendor.
  */
 
 export type RawProfile = Record<string, unknown>;
 
 export interface VendorProfileFile {
+  /** Thư mục nguồn trong vendor/ (vd. orca-pr13259), khớp PROFILE_SOURCES[].vendorDir */
+  source: string;
   /** Đường dẫn tương đối dưới resources/profiles/ (vd. Flashforge/machine/x.json) */
   path: string;
   vendor: string;
@@ -24,12 +27,13 @@ export interface ResolvedProfile {
   chain: ProfileSource[];
 }
 
-export function sourceFor(path: string): ProfileSource {
+export function sourceFor(file: Pick<VendorProfileFile, 'source' | 'path'>): ProfileSource {
+  const pin = profileSourceByDir(file.source);
   return {
-    project: ORCA_PR13259.project,
-    ref: ORCA_PR13259.ref,
-    commit: ORCA_PR13259.commit,
-    file: `${ORCA_PR13259.vendorDirPrefix}${path}`,
+    project: pin.project,
+    ref: pin.ref,
+    commit: pin.commit,
+    file: `${pin.vendorDirPrefix}${file.path}`,
   };
 }
 
@@ -38,34 +42,56 @@ let cache: VendorProfileFile[] | null = null;
 export function loadVendorProfiles(): VendorProfileFile[] {
   if (cache) return cache;
   const out: VendorProfileFile[] = [];
-  for (const [path, text] of Object.entries(VENDOR_FILES)) {
+  for (const [key, text] of Object.entries(VENDOR_FILES)) {
+    const slash = key.indexOf('/');
+    const source = key.slice(0, slash);
+    const path = key.slice(slash + 1);
     const data = JSON.parse(text) as RawProfile;
     const name = typeof data.name === 'string' ? data.name : path.replace(/^.*\//, '').replace(/\.json$/, '');
-    out.push({ path, vendor: path.split('/')[0], name, data });
+    out.push({ source, path, vendor: path.split('/')[0], name, data });
   }
+  // Thứ tự ổn định theo PROFILE_SOURCES (nguồn khai báo trước được ưu tiên khi trùng tên)
+  const rank = (dir: string) => PROFILE_SOURCES.findIndex((s) => s.vendorDir === dir);
+  out.sort((a, b) => rank(a.source) - rank(b.source) || a.path.localeCompare(b.path));
   cache = out;
   return out;
 }
 
-export function findProfile(name: string, preferVendor?: string): VendorProfileFile | null {
-  const all = loadVendorProfiles().filter((p) => p.name === name);
-  if (all.length === 0) return null;
-  return all.find((p) => p.vendor === preferVendor) ?? all[0];
+export interface FindPreference {
+  vendor?: string;
+  source?: string;
 }
 
-export function resolveProfile(name: string, preferVendor = 'Flashforge'): ResolvedProfile {
+/**
+ * Tìm profile theo tên. Khi trùng tên giữa các nguồn/vendor: ưu tiên cùng nguồn + cùng vendor, rồi cùng nguồn,
+ * rồi cùng vendor, cuối cùng theo thứ tự PROFILE_SOURCES.
+ */
+export function findProfile(name: string, prefer: FindPreference | string = {}): VendorProfileFile | null {
+  const pref: FindPreference = typeof prefer === 'string' ? { vendor: prefer } : prefer;
+  const all = loadVendorProfiles().filter((p) => p.name === name);
+  if (all.length === 0) return null;
+  return (
+    all.find((p) => p.source === pref.source && p.vendor === pref.vendor) ??
+    all.find((p) => p.source === pref.source) ??
+    all.find((p) => p.vendor === pref.vendor) ??
+    all[0]
+  );
+}
+
+export function resolveProfile(name: string, prefer: FindPreference | string = {}): ResolvedProfile {
   const chain: VendorProfileFile[] = [];
   const seen = new Set<string>();
-  let current = findProfile(name, preferVendor);
+  let current = findProfile(name, prefer);
   if (!current) throw new Error(`Không có profile "${name}" trong dữ liệu vendor đã ghim`);
   while (current) {
-    if (seen.has(current.path)) throw new Error(`Vòng lặp kế thừa tại ${current.path}`);
-    seen.add(current.path);
+    const key = `${current.source}/${current.path}`;
+    if (seen.has(key)) throw new Error(`Vòng lặp kế thừa tại ${key}`);
+    seen.add(key);
     chain.push(current);
     const parent = typeof current.data.inherits === 'string' ? current.data.inherits : '';
     if (!parent) break;
-    const next = findProfile(parent, current.vendor);
-    if (!next) throw new Error(`Thiếu profile cha "${parent}" (kế thừa bởi ${current.path})`);
+    const next = findProfile(parent, { source: current.source, vendor: current.vendor });
+    if (!next) throw new Error(`Thiếu profile cha "${parent}" (kế thừa bởi ${key})`);
     current = next;
   }
   const values: RawProfile = {};
@@ -74,10 +100,15 @@ export function resolveProfile(name: string, preferVendor = 'Flashforge'): Resol
   for (const file of [...chain].reverse()) {
     for (const [key, value] of Object.entries(file.data)) {
       values[key] = value;
-      provenance[key] = sourceFor(file.path);
+      provenance[key] = sourceFor(file);
     }
   }
-  return { name, values, provenance, chain: chain.map((f) => sourceFor(f.path)) };
+  return { name, values, provenance, chain: chain.map((f) => sourceFor(f)) };
+}
+
+/** Có profile tên này (bất kỳ nguồn nào) hay không. */
+export function hasProfile(name: string): boolean {
+  return loadVendorProfiles().some((p) => p.name === name);
 }
 
 /** Lấy giá trị số đầu tiên (mảng hoặc chuỗi) kèm nguồn. */

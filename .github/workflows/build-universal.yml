@@ -98,6 +98,8 @@ jobs:
     name: Slicer sidecar
     if: github.event_name == 'push' || inputs.build_slicer
     uses: ./.github/workflows/build-slicer.yml
+    with:
+      release-tag: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
 
   desktop:
     name: Desktop (${{ matrix.label }})
@@ -297,8 +299,15 @@ jobs:
           for f in "DoToApp-${RELEASE_TAG}-windows-x64-setup.exe" "DoToApp-${RELEASE_TAG}-windows-x64.msi" "DoToApp-${RELEASE_TAG}-macos-universal.dmg" "DoToApp-${RELEASE_TAG}-macos-universal.app.zip" "DoToApp-${RELEASE_TAG}-web.zip"; do
             test -s "$f" || { echo "Thiếu $f"; exit 1; }
           done
+          if [ "${{ needs.slicer.result }}" = "success" ]; then
+            # DoTo Slicer (fork BambuStudio): bộ cài riêng + nguồn tương ứng AGPL + báo cáo slicing thật
+            for f in "DoTo-Slicer-${RELEASE_TAG}-windows-x64-setup.exe" "DoTo-Slicer-${RELEASE_TAG}-windows-x64-portable.zip" "DoTo-Slicer-${RELEASE_TAG}-macos-universal.dmg" "DoTo-Slicer-${RELEASE_TAG}-macos-universal.app.zip" "DoTo-Slicer-${RELEASE_TAG}-source.tar.gz" "DoTo-Slicer-${RELEASE_TAG}-slicing-check-windows-x64.md" "DoTo-Slicer-${RELEASE_TAG}-slicing-check-macos-universal.md"; do
+              test -s "$f" || { echo "Thiếu $f"; exit 1; }
+            done
+          fi
           rm -f .slicer-*
-          sha256sum DoToApp-* > SHA256SUMS.txt
+          shopt -s nullglob
+          sha256sum DoToApp-* DoTo-Slicer-* > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Release notes
         run: |
@@ -315,11 +324,13 @@ jobs:
           fi
           PRE=""
           case "$RELEASE_TAG" in *-*) PRE="--prerelease" ;; esac
-          gh release create "$RELEASE_TAG" assets/* --title "DoToApp $RELEASE_TAG" --notes-file notes.md --target "$GITHUB_SHA" $PRE
+          TITLE="DoToApp $RELEASE_TAG"
+          ls assets/DoTo-Slicer-* >/dev/null 2>&1 && TITLE="DoToApp $RELEASE_TAG + DoTo Slicer"
+          gh release create "$RELEASE_TAG" assets/* --title "$TITLE" --notes-file notes.md --target "$GITHUB_SHA" $PRE
       - name: Xác minh asset tải về
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir verify && cd verify
-          gh release download "$RELEASE_TAG" --pattern 'DoToApp-*' --pattern 'SHA256SUMS.txt'
+          gh release download "$RELEASE_TAG" --pattern 'DoToApp-*' --pattern 'DoTo-Slicer-*' --pattern 'SHA256SUMS.txt'
           sha256sum -c SHA256SUMS.txt

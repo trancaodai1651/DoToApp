@@ -11,6 +11,7 @@ import { RUNTIME_DIR } from '../paths';
 import { calculateCost, CostInputError, parseCostInput } from './cost';
 import { BambuAdapter } from './devices/bambu';
 import { FlashforgeAdapter } from './devices/flashforge';
+import { SnapmakerAdapter } from './devices/snapmaker';
 import { InMemoryPrinterLock } from './devices/lock';
 import type { PhysicalAction, PrinterAdapter } from './devices/types';
 import { validateGcode } from './gcode/validator';
@@ -18,8 +19,16 @@ import { meshTo3mf, MeshImportError, parseObj, parseStl } from './mesh/import';
 import { PresetError, PresetStore } from './presets';
 import { buildPreview } from './preview';
 import { writeSlicerProfileFiles } from './profiles/export';
-import { findProfile } from './profiles/resolver';
-import { getPrinterTarget, isPrinterTargetId, listPrinterTargets, NOZZLE_VARIANTS, type NozzleVariant } from './profiles/targets';
+import {
+  getPrinterTarget,
+  isNozzleSupported,
+  isPrinterTargetId,
+  listPrinterTargets,
+  printerTargetIdList,
+  targetFilamentNames,
+  targetNozzles,
+  type NozzleVariant,
+} from './profiles/targets';
 import { ProjectStore, ProjectStoreError, detectUploadKind, sanitizeFileName } from './projectStore';
 import { renderReportMarkdown } from './report';
 import { buildUniversalPreset, compareSettings } from './settings/converter';
@@ -49,15 +58,17 @@ class HttpError extends Error {
 const SETTING_ACTIONS: SettingAction[] = ['keep', 'target_default', 'auto', 'override'];
 
 function parseTarget(v: unknown): PrinterTargetId {
-  if (!isPrinterTargetId(v)) throw new HttpError(400, 'targetId phải là flashforge_creator_5 hoặc flashforge_creator_5_pro');
+  if (!isPrinterTargetId(v)) throw new HttpError(400, `targetId phải là một trong: ${printerTargetIdList()}`);
   return v;
 }
 
-function parseNozzle(v: unknown): NozzleVariant {
+function parseNozzle(v: unknown, targetId: PrinterTargetId): NozzleVariant {
   if (v === undefined || v === null || v === '') return 0.4;
   const n = Number(v);
-  if (!(NOZZLE_VARIANTS as readonly number[]).includes(n)) throw new HttpError(400, 'nozzle phải là 0.4, 0.6 hoặc 0.8');
-  return n as NozzleVariant;
+  if (!isNozzleSupported(targetId, n)) {
+    throw new HttpError(400, `nozzle phải là ${targetNozzles(targetId).join(', ')} cho máy ${targetId}`);
+  }
+  return n;
 }
 
 function parseAssignments(v: unknown): ToolAssignmentInput[] | undefined {
@@ -72,15 +83,15 @@ function parseAssignments(v: unknown): ToolAssignmentInput[] | undefined {
   });
 }
 
-function parseToolProfiles(v: unknown): Record<number, string> | undefined {
+function parseToolProfiles(v: unknown, targetId: PrinterTargetId, nozzle: NozzleVariant): Record<number, string> | undefined {
   if (v === undefined || v === null) return undefined;
   if (typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'toolProfiles phải là object');
   const out: Record<number, string> = {};
   for (const [k, name] of Object.entries(v as Record<string, unknown>)) {
     const tool = Number(k);
     if (!Number.isInteger(tool) || tool < 0 || tool > 15) throw new HttpError(400, `Đầu in "${k}" không hợp lệ`);
-    if (typeof name !== 'string' || !findProfile(name) || !name.includes('@FF C5')) {
-      throw new HttpError(400, `Profile filament "${String(name)}" không có trong dữ liệu Flashforge đã ghim`);
+    if (typeof name !== 'string' || !targetFilamentNames(targetId, nozzle).includes(name)) {
+      throw new HttpError(400, `Profile filament "${String(name)}" không thuộc dữ liệu đã ghim của máy ${targetId} (đầu phun ${nozzle} mm)`);
     }
     out[tool] = name;
   }
@@ -143,7 +154,11 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
   const presets = new PresetStore(baseDir);
   const slices = new SliceJobManager(options.spawner);
   const lock = new InMemoryPrinterLock();
-  const adapters: Record<string, PrinterAdapter> = { bambu: new BambuAdapter(), flashforge: new FlashforgeAdapter() };
+  const adapters: Record<string, PrinterAdapter> = {
+    bambu: new BambuAdapter(),
+    flashforge: new FlashforgeAdapter(),
+    snapmaker: new SnapmakerAdapter(),
+  };
   const json = express.json({ limit: '2mb' });
 
   const sourceBytes = (id: string): Uint8Array => {
@@ -159,7 +174,8 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
   router.get(
     '/printing/targets/:id',
     wrap((req, res) => {
-      res.json({ target: getPrinterTarget(parseTarget(param(req, 'id')), parseNozzle(req.query.nozzle)) });
+      const targetId = parseTarget(param(req, 'id'));
+      res.json({ target: getPrinterTarget(targetId, parseNozzle(req.query.nozzle, targetId)) });
     })
   );
 
@@ -212,12 +228,14 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
     wrap((req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const { analysis } = read3mf(sourceBytes(param(req, 'id')));
+      const targetId = parseTarget(body.targetId);
+      const nozzle = parseNozzle(body.nozzle, targetId);
       res.json(
         buildToolMap(analysis.filaments, {
-          targetId: parseTarget(body.targetId),
-          nozzle: parseNozzle(body.nozzle),
+          targetId,
+          nozzle,
           assignments: parseAssignments(body.assignments),
-          toolProfiles: parseToolProfiles(body.toolProfiles),
+          toolProfiles: parseToolProfiles(body.toolProfiles, targetId, nozzle),
         })
       );
     })
@@ -229,13 +247,13 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
     wrap((req, res) => {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const targetId = parseTarget(body.targetId);
-      const nozzle = parseNozzle(body.nozzle);
+      const nozzle = parseNozzle(body.nozzle, targetId);
       const read = read3mf(sourceBytes(param(req, 'id')));
       const map = buildToolMap(read.analysis.filaments, {
         targetId,
         nozzle,
         assignments: parseAssignments(body.assignments),
-        toolProfiles: parseToolProfiles(body.toolProfiles),
+        toolProfiles: parseToolProfiles(body.toolProfiles, targetId, nozzle),
       });
       const comparison = compareSettings(read.projectSettings, {
         targetId,
@@ -254,7 +272,7 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
       const id = param(req, 'id');
       const body = (req.body ?? {}) as Record<string, unknown>;
       const targetId = parseTarget(body.targetId);
-      const nozzle = parseNozzle(body.nozzle);
+      const nozzle = parseNozzle(body.nozzle, targetId);
       const meta = projects.meta(id);
       const bytes = sourceBytes(id);
       const result = convert3mf(bytes, null, {
@@ -262,7 +280,7 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
         nozzle,
         sourceFileName: meta.fileName,
         assignments: parseAssignments(body.assignments),
-        toolProfiles: parseToolProfiles(body.toolProfiles),
+        toolProfiles: parseToolProfiles(body.toolProfiles, targetId, nozzle),
         decisions: parseDecisions(body.decisions),
       });
       const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -327,7 +345,7 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
       for (const v of [maxNozzleTemp, maxBedTemp]) {
         if (v !== undefined && (!Number.isFinite(v) || v <= 0 || v > 600)) throw new HttpError(400, 'Giới hạn nhiệt không hợp lệ');
       }
-      res.json(validateGcode(text, { targetId, nozzle: parseNozzle(req.query.nozzle), maxNozzleTemp, maxBedTemp }));
+      res.json(validateGcode(text, { targetId, nozzle: parseNozzle(req.query.nozzle, targetId), maxNozzleTemp, maxBedTemp }));
     })
   );
 
@@ -382,7 +400,7 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
       const id = param(req, 'id');
       const body = (req.body ?? {}) as Record<string, unknown>;
       const targetId = parseTarget(body.targetId);
-      const nozzle = parseNozzle(body.nozzle);
+      const nozzle = parseNozzle(body.nozzle, targetId);
       const status = await getSlicerStatus();
       if (status.status !== 'available' || !status.executablePath) {
         res.status(409).json({ error: 'Slicer sidecar chưa sẵn sàng', slicer: status });
@@ -394,7 +412,7 @@ export function createPrintingRouter(options: PrintingRouterOptions = {}): expre
       }
       const inputPath = projects.outputPath(id, input);
       const read = read3mf(new Uint8Array(projects.readOutput(id, input)));
-      const map = buildToolMap(read.analysis.filaments, { targetId, nozzle, assignments: parseAssignments(body.assignments), toolProfiles: parseToolProfiles(body.toolProfiles) });
+      const map = buildToolMap(read.analysis.filaments, { targetId, nozzle, assignments: parseAssignments(body.assignments), toolProfiles: parseToolProfiles(body.toolProfiles, targetId, nozzle) });
       if (map.status !== 'ok') throw new HttpError(422, map.errors.join(' '));
       const profiles = filamentProfilesFromToolMap(map);
       if (profiles.some((p) => p === null)) throw new HttpError(422, 'Chưa chọn đủ profile filament cho mọi đầu in');

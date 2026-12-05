@@ -1,5 +1,5 @@
 import type { GcodeIssue, GcodeValidationReport, PrinterTargetId } from '../../../shared/printing/types';
-import { getPrinterTarget, type NozzleVariant } from '../profiles/targets';
+import { getPrinterTarget, resolvedMachine, type NozzleVariant } from '../profiles/targets';
 
 /**
  * Kiểm tra TĨNH G-code (không gửi tới máy in):
@@ -60,8 +60,38 @@ function parseWords(line: string): Map<string, number> {
   return words;
 }
 
+/** Các khoá G-code mẫu trong profile máy (start/end/đổi đầu/đổi lớp/tạm dừng). */
+const PROFILE_GCODE_KEYS = [
+  'machine_start_gcode',
+  'machine_end_gcode',
+  'change_filament_gcode',
+  'before_layer_change_gcode',
+  'layer_change_gcode',
+  'machine_pause_gcode',
+  'time_lapse_gcode',
+];
+
+/**
+ * Lệnh/macro xuất hiện trong G-code mẫu của CHÍNH profile chính thức máy đích (vd. PRINT_START, SM_PRINT_* của
+ * Snapmaker U1) được coi là đã biết cho máy đó. Lệnh nguy hiểm vẫn luôn bị chặn trước bước này.
+ */
+export function profileGcodeCommands(targetId: PrinterTargetId, nozzle: NozzleVariant = 0.4): Set<string> {
+  const machine = resolvedMachine(targetId, nozzle);
+  const out = new Set<string>();
+  for (const key of PROFILE_GCODE_KEYS) {
+    const v = machine.values[key];
+    if (typeof v !== 'string') continue;
+    for (const line of v.split(/\r?\n/)) {
+      const m = /^\s*([A-Z][A-Z0-9_]*)(?=\s|$)/.exec(line.replace(/;.*$/, ''));
+      if (m && !/^[GMT]\d/.test(m[1])) out.add(m[1]);
+    }
+  }
+  return out;
+}
+
 export function validateGcode(text: string, options: GcodeValidateOptions): GcodeValidationReport {
   const target = getPrinterTarget(options.targetId, options.nozzle ?? 0.4);
+  const targetKnown = profileGcodeCommands(options.targetId, options.nozzle ?? 0.4);
   const area = target.printableArea.value;
   const height = target.printableHeight.value;
   const toolCount = target.toolheadCount.value ?? 0;
@@ -129,7 +159,7 @@ export function validateGcode(text: string, options: GcodeValidateOptions): Gcod
       return;
     }
     if (!KNOWN.has(cmd)) {
-      unknown.add(cmd);
+      if (!targetKnown.has(cmd)) unknown.add(cmd);
       return;
     }
     const w = parseWords(upper.slice(head.length));

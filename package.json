@@ -1,7 +1,7 @@
 {
   "name": "doto-omnigrowth",
   "private": true,
-  "version": "2.0.0-alpha.1",
+  "version": "2.0.0-alpha.2",
   "description": "DoTo OmniGrowth — Cross-Platform Marketing & Multi-AI Agent OS (Windows, macOS Universal & Web)",
   "type": "module",
   "scripts": {

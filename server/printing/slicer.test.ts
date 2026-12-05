@@ -11,7 +11,8 @@ describe('slicer sidecar', () => {
     const c = slicerCandidates({ env: { DOTO_SLICER_PATH: '/x/bambu', DOTO_SLICER_RESOURCE_DIR: '/res' }, platform: 'darwin' });
     assert.equal(c[0], '/x/bambu');
     assert.equal(c[1], path.join('/res', 'bambu-slicer', 'BambuStudio.app', 'Contents', 'MacOS', 'BambuStudio'));
-    assert.equal(c[2], '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio');
+    assert.equal(c[2], '/Applications/DoTo Slicer.app/Contents/MacOS/BambuStudio');
+    assert.equal(c[3], '/Applications/BambuStudio.app/Contents/MacOS/BambuStudio');
   });
 
   it('không tìm thấy → unavailable kèm hướng dẫn (không giả lập)', async () => {
@@ -22,13 +23,21 @@ describe('slicer sidecar', () => {
     assert.equal(s.upstream.tag, 'v02.09.02.62');
   });
 
-  it('có BambuStudio nhưng thiếu profile Flashforge → available_without_target_profiles', async () => {
+  it('có BambuStudio nhưng thiếu vendor Flashforge/Snapmaker → available_without_target_profiles', async () => {
     const s = await getSlicerStatus({ env: { DOTO_SLICER_PATH: '/opt/bs/bambu-studio' }, platform: 'linux', exists: (p) => p === '/opt/bs/bambu-studio' });
     assert.equal(s.status, 'available_without_target_profiles');
+    const vendor = (v: string) => path.join('/opt/bs', 'resources', 'profiles', `${v}.json`);
+    const onlyFlashforge = await getSlicerStatus({
+      env: { DOTO_SLICER_PATH: '/opt/bs/bambu-studio' },
+      platform: 'linux',
+      exists: (p) => p === '/opt/bs/bambu-studio' || p === vendor('Flashforge'),
+    });
+    assert.equal(onlyFlashforge.status, 'available_without_target_profiles');
+    assert.ok(onlyFlashforge.guidance.some((g) => g.includes('Snapmaker.json')));
     const ok = await getSlicerStatus({
       env: { DOTO_SLICER_PATH: '/opt/bs/bambu-studio' },
       platform: 'linux',
-      exists: (p) => p === '/opt/bs/bambu-studio' || p === path.join('/opt/bs', 'resources', 'profiles', 'Flashforge.json'),
+      exists: (p) => p === '/opt/bs/bambu-studio' || p === vendor('Flashforge') || p === vendor('Snapmaker'),
     });
     assert.equal(ok.status, 'available');
   });

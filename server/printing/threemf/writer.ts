@@ -8,8 +8,8 @@ import type {
   ToolAssignmentInput,
   ToolMapResult,
 } from '../../../shared/printing/types';
-import { getPrinterTarget, resolvedMachine, resolvedProcess, type NozzleVariant } from '../profiles/targets';
-import { BAMBU_STUDIO_PIN, ORCA_PR13259 } from '../profiles/sources';
+import { getPrinterTarget, resolvedMachine, resolvedProcess, targetProfileSource, type NozzleVariant } from '../profiles/targets';
+import { BAMBU_STUDIO_PIN } from '../profiles/sources';
 import { buildTargetProjectSettings, compareSettings } from '../settings/converter';
 import { buildToolMap, filamentProfilesFromToolMap } from '../toolmap';
 import { writeZip } from '../zip';
@@ -184,7 +184,7 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
   }
 
   const machine = resolvedMachine(options.targetId, nozzle);
-  const process = resolvedProcess(nozzle);
+  const process = resolvedProcess(options.targetId, nozzle);
   const profileSources = [...machine.chain, ...process.chain];
 
   const baseReport = (): CompatibilityReport => ({
@@ -305,7 +305,7 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
     target: options.targetId,
     machineProfile: target.machineProfileName,
     processProfile: target.processProfileName,
-    profileOrigin: { ...ORCA_PR13259 },
+    profileOrigin: { ...targetProfileSource(options.targetId) },
     slicerPin: { ...BAMBU_STUDIO_PIN },
     toolMap: toolMap.assignments,
     calibrated: false,

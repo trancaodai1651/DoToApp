@@ -1,0 +1,179 @@
+import { createHash } from 'node:crypto';
+
+/**
+ * Chuyển profile OrcaSlicer (Flashforge, Snapmaker) sang dạng BambuStudio v02.09.02.62 chạy được — CHỈ dùng khi
+ * xuất cho DoTo Slicer (file --load-settings của CLI, vendor bundle). Thông số hiển thị trong DoToApp không đổi.
+ *
+ * Mỗi thay đổi được ghi lại (BambuAdaptation) với lý do; phát hiện bởi slicer-smoke trên CI (run 47506061318):
+ *  1. Máy nhiều đầu: BambuStudio 2.x dùng mô hình "extruder variant" (H2D/P3C). Thiếu extruder_printable_height thì
+ *     giá trị mặc định là [0] → mọi đường in bị coi là vượt chiều cao đầu in (lỗi -102). Thêm các khoá theo đầu in từ
+ *     chính printable_area / printable_height chính thức (mỗi đầu thay đầu phủ toàn bàn in, như profile gốc khai báo).
+ *  2. ooze_prevention + prime tower: BambuStudio từ chối ("Ooze prevention is currently not supported with the prime
+ *     tower enabled", lỗi -51). Snapmaker U1 tự xả nhựa khi đổi đầu (SM_PRINT_PREEXTRUDE_FILAMENT) → giữ ooze
+ *     prevention, tắt prime tower. Flashforge Creator 5 không có G-code đổi đầu riêng → giữ prime tower để mồi nhựa,
+ *     tắt ooze prevention.
+ *  3. G-code mẫu U1 viết bằng cú pháp riêng của OrcaSlicer (local, gán position[], temperature[], biến bed mesh
+ *     thích ứng) — trình phân tích của BambuStudio không có (lỗi -100). Dịch tương đương; bản dịch chỉ áp khi nội dung
+ *     gốc khớp đúng hash đã ghim, để cập nhật upstream không lặng lẽ dùng bản dịch cũ.
+ */
+
+export interface BambuAdaptation {
+  key: string;
+  change: string;
+  reason: string;
+}
+
+const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
+
+const asArray = (v: unknown): string[] | null => (Array.isArray(v) ? v.map(String) : null);
+const repeat = <T>(n: number, v: T): T[] => Array.from({ length: n }, () => v);
+
+/** Thêm khoá đầu in theo mô hình variant của BambuStudio cho máy nhiều đầu (chỉ khi profile chưa có). */
+function adaptMultiExtruderMachine(json: Record<string, unknown>, out: BambuAdaptation[]): void {
+  const nozzles = asArray(json.nozzle_diameter);
+  const n = nozzles?.length ?? 0;
+  if (n < 2) return;
+  const reason = 'BambuStudio cần khoá theo từng đầu in cho máy nhiều đầu; lấy từ thông số chính thức của profile';
+  const set = (key: string, value: unknown, change: string) => {
+    if (json[key] !== undefined) return;
+    json[key] = value;
+    out.push({ key, change, reason });
+  };
+  const area = asArray(json.printable_area);
+  const height = json.printable_height;
+  if (area) set('extruder_printable_area', repeat(n, area.join(',')), `${n} × printable_area`);
+  if (height !== undefined) set('extruder_printable_height', repeat(n, String(height)), `${n} × printable_height (${String(height)} mm)`);
+  set('extruder_type', repeat(n, 'Direct Drive'), `${n} × Direct Drive`);
+  set('nozzle_volume_type', repeat(n, 'Standard'), `${n} × Standard`);
+  set('default_nozzle_volume_type', repeat(n, 'Standard'), `${n} × Standard`);
+  set('physical_extruder_map', Array.from({ length: n }, (_, i) => String(i)), 'đầu logic i = đầu vật lý i');
+  if (json.printer_extruder_id === undefined) {
+    set('printer_extruder_id', Array.from({ length: n }, (_, i) => String(i + 1)), `1…${n}, mỗi đầu một variant`);
+    set('printer_extruder_variant', repeat(n, 'Direct Drive Standard'), `${n} × Direct Drive Standard`);
+    set('extruder_variant_list', repeat(n, 'Direct Drive Standard'), `${n} × Direct Drive Standard`);
+  }
+}
+
+// --- Snapmaker U1: G-code mẫu dịch sang cú pháp BambuStudio --------------------------------------------------------
+
+/** hash nội dung gốc (OrcaSlicer @ e20db29) → bản dịch. */
+const U1_TEMPLATE_TRANSLATIONS: Record<string, { sourceSha: string; text: string }> = {
+  change_filament_gcode: {
+    sourceSha: '515a2e6b21430e3b',
+    text: [
+      ';===== date: 20260607 — DoToApp: dịch từ G-code đổi đầu OrcaSlicer của Snapmaker U1 sang cú pháp BambuStudio =====',
+      '; Change Tool[previous_extruder] -> Tool[next_extruder] (layer [layer_num])',
+      '; max_layer_z [max_layer_z]',
+      '; Nâng Z tuyệt đối (BambuStudio đọc Z cuối của khối này để biết vị trí đầu in): +1.5 mm khi in theo lớp,',
+      '; +2 mm khi in từng vật thể (giới hạn bởi max_print_height), như bản gốc.',
+      'G1 Z{min(max_layer_z + (print_sequence == "by object" ? 2 : 1.5), max_print_height)} F600',
+      'G90',
+      '; Tốc độ đổi đầu tối đa 350 mm/s như bản gốc',
+      'G1 F21000',
+      '{if not (layer_num < 0 and next_extruder == initial_tool)}',
+      '; [layer_num]',
+      'M109 S{if layer_num == 0}{nozzle_temperature_initial_layer[next_extruder]}{else}{nozzle_temperature[next_extruder]}{endif} T{next_extruder}',
+      '{endif}',
+      'M400',
+      'T{next_extruder}',
+      '{if filament_type[next_extruder] == "PVA"}',
+      'SET_VELOCITY_LIMIT ACCEL=3000',
+      '{endif}',
+      '{if previous_extruder != next_extruder and initial_extruder != next_extruder}',
+      'SM_PRINT_PREEXTRUDE_FILAMENT INDEX={next_extruder}',
+      '{endif}',
+      'G90',
+      '',
+    ].join('\n'),
+  },
+  machine_end_gcode: {
+    sourceSha: 'e6155b6a2b8e41a1',
+    text: [
+      ';===== date: 20260605 — DoToApp: dịch từ G-code kết thúc OrcaSlicer của Snapmaker U1 sang cú pháp BambuStudio =====',
+      '; layer [layer_num]',
+      '; max_layer_z [max_layer_z]',
+      '; print_sequence [print_sequence]',
+      '',
+      '{if print_sequence == "by object"}',
+      'G91',
+      'G1 X2 Y2 Z1 F24000',
+      'G90',
+      'G1 Z{if max_layer_z < ((max_print_height - z_offset) - 2)}{z_offset + min(((max_layer_z - z_offset) + 2), max_print_height)}{else}{max_print_height}{endif} F600',
+      '{endif}',
+      '',
+      'PRINT_END',
+      'TIMELAPSE_STOP',
+      '',
+      '; Dòng siêu dữ liệu "filament_volume_type" của bản gốc dùng size() và biểu thức chỉ số lồng (OrcaSlicer) — bỏ.',
+      '; DoTo Slicer khai báo mọi đầu phun là Standard.',
+      '',
+    ].join('\n'),
+  },
+};
+
+/** Bỏ tham số bed mesh thích ứng (biến chỉ có ở OrcaSlicer) — máy dùng lưới đo toàn bàn mặc định của firmware. */
+function adaptBedMeshLines(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => {
+      if (!/^\s*BED_MESH_CALIBRATE\b/.test(line) || !/adaptive_bed_mesh|bed_mesh_algo|bed_mesh_probe_count/.test(line)) return line;
+      const kept = line
+        .replace(/\s+(mesh_min|mesh_max|ALGORITHM|PROBE_COUNT|ADAPTIVE|ADAPTIVE_MARGIN)=\S+/g, '')
+        .replace(/\s+$/, '');
+      return `${kept} ; DoToApp: bỏ tham số bed mesh thích ứng của OrcaSlicer (BambuStudio không có biến này)`;
+    })
+    .join('\n');
+}
+
+function adaptSnapmakerTemplates(json: Record<string, unknown>, out: BambuAdaptation[]): void {
+  const reason = 'G-code mẫu dùng cú pháp chỉ OrcaSlicer có; dịch tương đương cho BambuStudio';
+  for (const [key, tr] of Object.entries(U1_TEMPLATE_TRANSLATIONS)) {
+    const original = json[key];
+    if (typeof original !== 'string') continue;
+    const got = sha(original).slice(0, tr.sourceSha.length);
+    if (got !== tr.sourceSha) {
+      throw new Error(`${key} của Snapmaker U1 khác bản đã dịch (hash ${got} ≠ ${tr.sourceSha}) — cần dịch lại cho BambuStudio`);
+    }
+    json[key] = tr.text;
+    out.push({ key, change: `thay bằng bản dịch (gốc ${tr.sourceSha})`, reason });
+  }
+  const start = json.machine_start_gcode;
+  if (typeof start === 'string') {
+    const adapted = adaptBedMeshLines(start);
+    if (adapted !== start) {
+      json.machine_start_gcode = adapted;
+      out.push({ key: 'machine_start_gcode', change: 'BED_MESH_CALIBRATE không dùng tham số thích ứng', reason });
+    }
+  }
+}
+
+/** Chỉnh process: BambuStudio không cho ooze prevention cùng prime tower. */
+function adaptProcess(json: Record<string, unknown>, vendor: string, out: BambuAdaptation[]): void {
+  if (String(json.ooze_prevention) !== '1' || String(json.enable_prime_tower) !== '1') return;
+  const reason = 'BambuStudio không hỗ trợ đồng thời ooze prevention và prime tower';
+  if (vendor === 'Snapmaker') {
+    json.enable_prime_tower = '0';
+    out.push({ key: 'enable_prime_tower', change: '1 → 0 (giữ ooze prevention; U1 tự xả nhựa khi đổi đầu)', reason });
+  } else {
+    json.ooze_prevention = '0';
+    out.push({ key: 'ooze_prevention', change: '1 → 0 (giữ prime tower để mồi nhựa sau khi đổi đầu)', reason });
+  }
+}
+
+export function adaptForBambuStudio(
+  json: Record<string, unknown>,
+  kind: 'machine' | 'process' | 'filament',
+  vendor: string
+): BambuAdaptation[] {
+  const out: BambuAdaptation[] = [];
+  if (kind === 'machine') {
+    adaptMultiExtruderMachine(json, out);
+    if (vendor === 'Snapmaker') adaptSnapmakerTemplates(json, out);
+  } else if (kind === 'process') {
+    adaptProcess(json, vendor, out);
+  }
+  return out;
+}
+
+/** Hash 16 ký tự hex dùng để ghim nội dung G-code gốc (xuất cho test). */
+export const templateHash = sha;

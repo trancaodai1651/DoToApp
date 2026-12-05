@@ -212,7 +212,7 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     path: 'server/printing/',
     kind: 'directory',
     branchGroup: '20. 3D Printing Studio (server/printing)',
-    responsibility: 'Đọc/chuyển đổi 3MF Bambu sang Flashforge Creator 5/5 Pro, thông số, T0–T3, G-code, chi phí, sidecar slicer.',
+    responsibility: 'Đọc/chuyển đổi 3MF Bambu sang Flashforge Creator 5/5 Pro và Snapmaker U1, thông số có nguồn, T0–T3, G-code, chi phí, DoTo Slicer.',
     usedByAgents: true,
   },
   {
@@ -226,7 +226,7 @@ export const DIRECTORY_ENTRIES: DirectoryEntryDoc[] = [
     path: 'engines/slicing/',
     kind: 'directory',
     branchGroup: '20. 3D Printing Studio (engines/slicing)',
-    responsibility: 'Build BambuStudio sidecar và profile Flashforge; ghi chú AGPL.',
+    responsibility: 'DoTo Slicer (fork BambuStudio): patch đổi thương hiệu, icon, cài profile Flashforge/Snapmaker U1, build CI; ghi chú AGPL.',
     usedByAgents: true,
   },
   {

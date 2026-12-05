@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.0-alpha.2 (prerelease)
+
+### Mới
+- **DoTo Slicer**: phần mềm slicer riêng dựa trên Bambu Studio `v02.09.02.62` (AGPL-3.0) — tên/icon riêng, thư mục cấu hình riêng `DoToSlicer`, bundle id `com.dotoapp.doto-slicer`, ghi công Bambu Studio trong About. Bộ cài riêng Windows x64 (`setup.exe`, `portable.zip`) và macOS Universal (`.dmg`, `.app.zip`) kèm nguồn tương ứng; cùng bản build được nhúng trong DoToApp.
+- **Snapmaker U1** (4 đầu in thay đầu, Klipper): profile chính thức từ OrcaSlicer `main` @ `e20db29`; máy đích mới trong 3D Printing Studio (đầu phun 0.2/0.4/0.6/0.8, preset, ánh xạ T0–T3, chuyển đổi 3MF, kiểm G-code), có trong DoTo Slicer.
+- CI kiểm chứng slicing thật cho Creator 5 / 5 Pro / U1 (1 đầu và 4 đầu) bằng chính bản build, báo cáo đính kèm release.
+
+### Thay đổi
+- Dữ liệu profile hỗ trợ nhiều nguồn ghim, ghi nguồn theo từng file; đầu phun, process, filament chọn theo từng máy.
+- Bộ kiểm tra G-code chấp nhận macro có trong G-code mẫu của chính profile máy đích.
+
 ## v2.0.0-alpha.1 (prerelease)
 
 ### Mới

@@ -4,20 +4,21 @@
 
 ---
 
-## 0. DoToApp v2.0.0-alpha.1 — Văn phòng AI ảo
+## 0. DoToApp v2.0 (alpha) — Văn phòng AI ảo + DoTo Slicer
 
 Mỗi chức năng nghiệp vụ là một **AI agent chuyên biệt** (76 agent) có queue, workspace, phiên AI và quyền riêng; nhiều agent chạy song song trên máy host mà không ghi đè dữ liệu của nhau. **AI Manager** nhận yêu cầu bằng tiếng Việt/Anh, chia việc, chọn agent + Claude Code / Codex / Antigravity + model + effort (kèm lý do) và theo dõi kết quả.
 
 - Kiến trúc: `docs/AGENT_ARCHITECTURE.md` · Ma trận agent: `docs/AGENT_CAPABILITIES.md`
 - Cài đặt: `docs/INSTALLATION_GUIDE.md` · Truy cập từ xa: `docs/REMOTE_ACCESS_GUIDE.md`
 - Bảo mật: `docs/SECURITY_REPORT.md` · Backup: `docs/BACKUP_RESTORE_GUIDE.md`
-- In 3D: `docs/PRINTING_COMPATIBILITY.md` · Kiểm thử đồng thời: `docs/CONCURRENCY_TEST_REPORT.md`
+- In 3D: `docs/PRINTING_COMPATIBILITY.md` (Flashforge Creator 5 / 5 Pro, Snapmaker U1) · Kiểm thử đồng thời: `docs/CONCURRENCY_TEST_REPORT.md`
+- **DoTo Slicer** — slicer riêng dựa trên Bambu Studio (AGPL-3.0), có sẵn Creator 5 / 5 Pro / Snapmaker U1: `engines/slicing/README.md`
 - Báo cáo bàn giao: `docs/FINAL_DELIVERY_REPORT.md` · Thay đổi: `CHANGELOG.md`
 
 ```bash
 npm ci
 npm run dev:all        # worker + giao diện tại http://localhost:5173 (tạo tài khoản Owner lần đầu)
-npm test               # 192 test (gồm 10 bài kiểm thử đồng thời)
+npm test               # 208 test (gồm 10 bài kiểm thử đồng thời)
 npm run e2e            # Playwright: các màn hình + viewport iPhone/iPad/Android
 ```
 

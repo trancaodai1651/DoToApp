@@ -62,7 +62,7 @@ export function renderReportMarkdown(r: CompatibilityReport, options: { maxRows?
   for (const [k, v] of Object.entries(r.settings.statusCounts)) L.push(`- Trạng thái \`${k}\`: ${v}`);
   const rows = r.settings.rows.filter((x) => x.original !== null || x.warning !== null);
   const max = options.maxRows ?? 400;
-  L.push('', '| Khoá | Nhóm | Gốc (Bambu) | Đích (Flashforge) | Trạng thái | Cảnh báo |', '|---|---|---|---|---|---|');
+  L.push('', '| Khoá | Nhóm | Gốc (Bambu) | Đích | Trạng thái | Cảnh báo |', '|---|---|---|---|---|---|');
   for (const x of rows.slice(0, max)) {
     L.push(`| \`${x.key}\` | ${x.settingClass.slice(0, 1)} | ${cell(x.original)} | ${cell(x.target)} | ${x.status} | ${(x.warning ?? '').replace(/\|/g, '\\|')} |`);
   }
