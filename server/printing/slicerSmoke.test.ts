@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cubeStl, fourToolArgs, renderMarkdown, type SmokeCase } from '../../engines/slicing/scripts/slicer-smoke';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { cubeStl, fourToolArgs, macCrashReport, renderMarkdown, type SmokeCase } from '../../engines/slicing/scripts/slicer-smoke';
 
 /** Phần thuần của script kiểm chứng DoTo Slicer trong CI (engines/slicing/scripts/slicer-smoke.ts). */
 describe('slicer-smoke (DoTo Slicer CI)', () => {
@@ -16,6 +19,22 @@ describe('slicer-smoke (DoTo Slicer CI)', () => {
     const a = fourToolArgs(4);
     assert.deepEqual(a, ['--load-filament-ids', '1,2,3,4', '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', '1,2,3,4']);
     assert.ok(a.filter((x) => x.startsWith('--')).every((x) => !x.includes('_')));
+  });
+
+  it('đọc báo cáo crash macOS (.ips): luồng bị crash, tên hàm + thư viện', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doto-ips-'));
+    const body = {
+      exception: { type: 'EXC_BAD_ACCESS', signal: 'SIGSEGV' },
+      threads: [{ frames: [] }, { triggered: true, frames: [{ symbol: 'Slic3r::FilamentGroup::calc', imageIndex: 0 }, { imageOffset: 4096, imageIndex: 1 }] }],
+      usedImages: [{ name: 'BambuStudio' }, { name: 'libc++.1.dylib' }],
+    };
+    fs.writeFileSync(path.join(dir, 'BambuStudio-2026-12-05.ips'), `{"app_name":"BambuStudio"}\n${JSON.stringify(body)}`);
+    const r = macCrashReport(Date.now() - 60_000, [dir]);
+    assert.match(r, /EXC_BAD_ACCESS SIGSEGV/);
+    assert.match(r, /#0 Slic3r::FilamentGroup::calc \(BambuStudio\)/);
+    assert.match(r, /#1 0x1000 \(libc\+\+\.1\.dylib\)/);
+    assert.equal(macCrashReport(Date.now() + 60_000, [dir]), '');
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   it('báo cáo ghi rõ ca không đạt kèm log, không khai là đạt', () => {

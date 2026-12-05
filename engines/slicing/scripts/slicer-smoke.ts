@@ -14,6 +14,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { PrinterTargetId } from '../../../shared/printing/types';
 import { validateGcode } from '../../../server/printing/gcode/validator';
@@ -97,6 +98,42 @@ export function cliDiagnostics(outDir: string, dataDir: string): string {
   return parts.join('\n');
 }
 
+/**
+ * macOS: khi CLI crash, hệ điều hành ghi báo cáo .ips (JSON) vào DiagnosticReports. Trích luồng bị crash (tên hàm +
+ * thư viện) để biết chính xác chỗ lỗi — log của BambuStudio dừng trước khi crash.
+ */
+export function macCrashReport(sinceMs: number, reportDirs = [path.join(os.homedir(), 'Library/Logs/DiagnosticReports'), '/Library/Logs/DiagnosticReports']): string {
+  for (const dir of reportDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => /^BambuStudio.*\.(ips|crash)$/i.test(f))
+      .map((f) => path.join(dir, f))
+      .filter((f) => fs.statSync(f).mtimeMs >= sinceMs - 2000)
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    if (!files[0]) continue;
+    const text = fs.readFileSync(files[0], 'utf8');
+    const nl = text.indexOf('\n');
+    try {
+      const body = JSON.parse(text.slice(nl + 1)) as {
+        exception?: { type?: string; signal?: string; subtype?: string };
+        threads?: { triggered?: boolean; frames?: { symbol?: string; imageIndex?: number; imageOffset?: number }[] }[];
+        usedImages?: { name?: string }[];
+      };
+      const t = body.threads?.find((x) => x.triggered) ?? body.threads?.[0];
+      const frames = (t?.frames ?? []).slice(0, 30).map((f, i) => {
+        const img = f.imageIndex !== undefined ? (body.usedImages?.[f.imageIndex]?.name ?? '?') : '?';
+        return `  #${i} ${f.symbol ?? `0x${(f.imageOffset ?? 0).toString(16)}`} (${img})`;
+      });
+      const e = body.exception ?? {};
+      return [`crash report ${path.basename(files[0])}: ${e.type ?? ''} ${e.signal ?? ''} ${e.subtype ?? ''}`, ...frames].join('\n');
+    } catch {
+      return `crash report ${path.basename(files[0])}:\n${text.slice(0, 4000)}`;
+    }
+  }
+  return '';
+}
+
 function findGcode(outDir: string): string | null {
   const files = fs.existsSync(outDir) ? fs.readdirSync(outDir) : [];
   const direct = files.find((f) => /^plate_1.*\.gcode$/.test(f));
@@ -135,7 +172,8 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     return file;
   });
   const args = [
-    '--debug', '2',
+    // Ca nhiều đầu: log mức trace (5) để thấy bước cuối trước khi lỗi
+    '--debug', name === 'single' ? '2' : '5',
     '--datadir', path.join(dir, 'datadir'),
     '--arrange', '1',
     '--orient', '0',
@@ -157,7 +195,17 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
   const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   const durationMs = Date.now() - started;
   const exitCode = normalizeExitCode(r.status);
-  const diag = cliDiagnostics(outDir, path.join(dir, 'datadir'));
+  const crashed = r.status === null || (normalizeExitCode(r.status) ?? 0) < -1000;
+  let crash = '';
+  if (crashed && process.platform === 'darwin') {
+    // ReportCrash ghi báo cáo vài giây sau khi tiến trình chết
+    for (let i = 0; i < 15 && !crash; i += 1) {
+      crash = macCrashReport(started);
+      if (!crash) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    }
+  }
+  if (crash) fs.writeFileSync(path.join(dir, 'crash.txt'), crash);
+  const diag = [cliDiagnostics(outDir, path.join(dir, 'datadir')), crash].filter(Boolean).join('\n');
   const log = `${r.stdout ?? ''}\n${r.stderr ?? ''}${r.error ? `\n${String(r.error)}` : ''}${diag ? `\n${diag}` : ''}`;
   fs.writeFileSync(path.join(dir, 'cli.log'), `${exe} ${args.map((a) => JSON.stringify(a)).join(' ')}\n\n${log}`);
   const gcode = exitCode === 0 ? findGcode(outDir) : null;
@@ -179,7 +227,7 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     toolsUsed,
     passed: exitCode === 0 && gcode !== null && report !== null && report.status !== 'fail' && toolsOk,
     durationMs,
-    logTail: log.split(/\r?\n/).filter(Boolean).slice(-40).join('\n'),
+    logTail: [...log.split(/\r?\n/).filter(Boolean).filter((l) => !crash || !crash.includes(l)).slice(-40), ...(crash ? crash.split('\n') : [])].join('\n'),
   };
 }
 
