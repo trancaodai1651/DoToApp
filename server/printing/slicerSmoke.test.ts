@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cubeStl, renderMarkdown, type SmokeCase } from '../../engines/slicing/scripts/slicer-smoke';
+import { cubeStl, fourToolArgs, renderMarkdown, type SmokeCase } from '../../engines/slicing/scripts/slicer-smoke';
 
 /** Phần thuần của script kiểm chứng DoTo Slicer trong CI (engines/slicing/scripts/slicer-smoke.ts). */
 describe('slicer-smoke (DoTo Slicer CI)', () => {
@@ -10,6 +10,12 @@ describe('slicer-smoke (DoTo Slicer CI)', () => {
     assert.equal((stl.match(/vertex /g) ?? []).length, 36);
     assert.match(stl, /vertex 25 35 15/);
     assert.match(stl, /^solid c\n/);
+  });
+
+  it('ca 4 đầu: cờ CLI dạng gạch ngang (ConfigOptionDef::cli_args), gán filament thủ công', () => {
+    const a = fourToolArgs(4);
+    assert.deepEqual(a, ['--load-filament-ids', '1,2,3,4', '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', '1,2,3,4']);
+    assert.ok(a.filter((x) => x.startsWith('--')).every((x) => !x.includes('_')));
   });
 
   it('báo cáo ghi rõ ca không đạt kèm log, không khai là đạt', () => {

@@ -115,6 +115,12 @@ function findGcode(outDir: string): string | null {
   return null;
 }
 
+/** Cờ CLI cho ca nhiều đầu: filament i lên đầu in i, gán thủ công. */
+export function fourToolArgs(count: number): string[] {
+  const ids = Array.from({ length: count }, (_, i) => i + 1).join(',');
+  return ['--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament-map-mode', 'Manual', '--filament-map', ids];
+}
+
 function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name']): SmokeCase {
   const dir = path.join(work, `${target}-${name}`);
   const outDir = path.join(dir, 'out');
@@ -140,10 +146,10 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     '--load-filaments', profiles.filamentFiles.join(';'),
   ];
   if (count > 1) {
-    const ids = Array.from({ length: count }, (_, i) => i + 1).join(',');
     // Gán filament i → đầu in i thủ công, giống 3MF DoToApp xuất ra (threemf/writer.ts: filament_map +
     // filament_map_mode = Manual). Chế độ tự nhóm (Auto) của BambuStudio làm CLI crash với máy 4 đầu (CI run 47513742491).
-    args.push('--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament_map_mode', 'Manual', '--filament_map', ids);
+    // Tên cờ CLI = khoá cấu hình với "_" đổi thành "-" (ConfigOptionDef::cli_args); dạng gạch dưới bị từ chối (-2).
+    args.push(...fourToolArgs(count));
   }
   args.push(...stls);
 
