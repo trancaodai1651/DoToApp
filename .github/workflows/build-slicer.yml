@@ -194,6 +194,25 @@ jobs:
           [ -f "$exe" ] || exe=../stage/bambu-slicer/bambu-studio.exe
           npx tsx engines/slicing/scripts/slicer-smoke.ts --exe "$exe" --out ../smoke --label "Windows x64"
 
+      # Chẩn đoán (chỉ khi chạy tay workflow này, không ảnh hưởng kết quả): ca 4 đầu trên Windows lỗi 0xC0000374 (heap
+      # corruption). Bật full page heap để lệnh ghi tràn gây lỗi ngay, chạy dưới cdb với PDB của bản build để in stack.
+      - name: Chẩn đoán heap ca 4 đầu (page heap + cdb)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        continue-on-error: true
+        shell: bash
+        working-directory: doto
+        run: |
+          dbg="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64"
+          if [ ! -f "$dbg/cdb.exe" ]; then echo "Không có cdb.exe"; ls "/c/Program Files (x86)/Windows Kits/10/" || true; exit 0; fi
+          exe=../stage/bambu-slicer/bambu-studio-console.exe
+          [ -f "$exe" ] || exe=../stage/bambu-slicer/bambu-studio.exe
+          "$dbg/gflags.exe" /p /enable "$(basename "$exe")" /full
+          pdbs=$(find ../bambu/build -iname '*.pdb' -path '*Release*' -printf '%h\n' 2>/dev/null | sort -u | head -n 5 | while read -r d; do cygpath -w "$d"; done | paste -sd ';' -)
+          echo "Symbol path: $pdbs"
+          export DOTO_SMOKE_DIAG_CMD=$(node -e 'console.log(JSON.stringify([process.argv[1], "-g", "-G", "-lines", "-y", process.argv[2], "-c", ".symopt+0x40; .ecxr; kb 60; q"]))' "$(cygpath -w "$dbg/cdb.exe")" "$pdbs")
+          DOTO_SMOKE_DIAG_ONLY=flashforge_creator_5 npx tsx engines/slicing/scripts/slicer-smoke.ts --exe "$exe" --out ../smoke-diag --label diag --diag-only
+          "$dbg/gflags.exe" /p /disable "$(basename "$exe")" || true
+
       - name: Lưu kết quả kiểm chứng slicing
         if: always()
         uses: actions/upload-artifact@v4
@@ -441,9 +460,6 @@ jobs:
 
       - name: Kiểm chứng slicing thật (Creator 5 / 5 Pro / Snapmaker U1)
         working-directory: doto
-        env:
-          # Chẩn đoán ghi tràn heap ở ca 4 đầu (Windows báo 0xC0000374) — không ảnh hưởng kết quả
-          DOTO_SMOKE_GMALLOC: '1'
         run: npx tsx engines/slicing/scripts/slicer-smoke.ts --exe ../stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio --out ../smoke --label "macOS Universal (chạy trên $(uname -m))"
 
       - name: Lưu kết quả kiểm chứng slicing

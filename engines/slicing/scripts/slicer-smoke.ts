@@ -169,8 +169,20 @@ function cliEnv(guardMalloc: boolean): NodeJS.ProcessEnv {
   return { ...process.env, DYLD_INSERT_LIBRARIES: '/usr/lib/libgmalloc.dylib', MALLOC_STRICT_SIZE: '1' };
 }
 
-function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name'], guardMalloc = false): SmokeCase {
-  const dir = path.join(work, `${target}-${name}${guardMalloc ? '-gmalloc' : ''}`);
+/**
+ * Chẩn đoán: DOTO_SMOKE_DIAG_CMD = mảng JSON lệnh bọc (vd. cdb.exe với page heap) chạy trước CLI, để lỗi ghi tràn
+ * heap dừng đúng tại lệnh ghi sai và in stack. Chỉ dùng trong bước chẩn đoán, không tính vào kết quả.
+ */
+function diagWrapper(): string[] | null {
+  const raw = process.env.DOTO_SMOKE_DIAG_CMD;
+  if (!raw) return null;
+  const cmd = JSON.parse(raw) as unknown;
+  if (!Array.isArray(cmd) || cmd.length === 0 || !cmd.every((x) => typeof x === 'string')) throw new Error('DOTO_SMOKE_DIAG_CMD phải là mảng JSON chuỗi');
+  return cmd as string[];
+}
+
+function runCase(exe: string, work: string, target: PrinterTargetId, name: SmokeCase['name'], guardMalloc = false, wrapper: string[] | null = null): SmokeCase {
+  const dir = path.join(work, `${target}-${name}${guardMalloc ? '-gmalloc' : ''}${wrapper ? '-diag' : ''}`);
   const outDir = path.join(dir, 'out');
   fs.mkdirSync(outDir, { recursive: true });
   const pla = targetFilamentFor(target, 'PLA', 0.4);
@@ -203,7 +215,8 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
   args.push(...stls);
 
   const started = Date.now();
-  const r = spawnSync(exe, args, { encoding: 'utf8', timeout: 15 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: cliEnv(guardMalloc) });
+  const [cmd, cmdArgs] = wrapper ? [wrapper[0], [...wrapper.slice(1), exe, ...args]] : [exe, args];
+  const r = spawnSync(cmd, cmdArgs, { encoding: 'utf8', timeout: 30 * 60 * 1000, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: cliEnv(guardMalloc) });
   const durationMs = Date.now() - started;
   const exitCode = normalizeExitCode(r.status);
   const crashed = r.status === null || (normalizeExitCode(r.status) ?? 0) < -1000;
@@ -238,7 +251,7 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     toolsUsed,
     passed: exitCode === 0 && gcode !== null && report !== null && report.status !== 'fail' && toolsOk,
     durationMs,
-    logTail: [...log.split(/\r?\n/).filter(Boolean).filter((l) => !crash || !crash.includes(l)).slice(-40), ...(crash ? crash.split('\n') : [])].join('\n'),
+    logTail: [...log.split(/\r?\n/).filter(Boolean).filter((l) => !crash || !crash.includes(l)).slice(wrapper ? -150 : -40), ...(crash ? crash.split('\n') : [])].join('\n'),
   };
 }
 
@@ -276,6 +289,21 @@ function main() {
   }
   fs.mkdirSync(out, { recursive: true });
   const work = path.join(path.resolve(out), 'work');
+  const wrapper = diagWrapper();
+  if (process.argv.includes('--diag-only')) {
+    if (!wrapper) {
+      console.error('--diag-only cần DOTO_SMOKE_DIAG_CMD');
+      process.exit(2);
+    }
+    const only = (process.env.DOTO_SMOKE_DIAG_ONLY ?? PRINTER_TARGET_IDS[0]).split(',') as PrinterTargetId[];
+    for (const target of only) {
+      const c = runCase(path.resolve(exe), work, target, 'four_tools', false, wrapper);
+      console.log(`[diag] ${c.displayName} / four_tools: exit=${c.exitCode}`);
+      console.log(`${c.logTail}`);
+      fs.writeFileSync(path.join(out, `diag-${target}.txt`), fs.readFileSync(path.join(work, `${target}-four_tools-diag`, 'cli.log'), 'utf8'));
+    }
+    return;
+  }
   const cases: SmokeCase[] = [];
   for (const target of PRINTER_TARGET_IDS) {
     for (const name of ['single', 'four_tools'] as const) {
