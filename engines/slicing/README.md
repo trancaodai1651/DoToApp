@@ -92,8 +92,8 @@ Quy trình bám sát CI của chính upstream tại tag ghim (`.github/workflows
    Ghi chú: `BuildMac.sh` của upstream cũng hỗ trợ `-a universal` trên một runner; workflow tách 2 runner theo yêu cầu
    (build song song, mỗi arch có cache riêng).
 7. Kiểm chứng thật (`slicer-smoke.ts`): mỗi máy slice khối lập phương 1 đầu và 4 đầu (`--load-filament-ids 1,2,3,4`),
-   đọc `plate_1.gcode`, chạy bộ kiểm tra G-code của DoToApp. Ca 1 đầu không đạt → job lỗi (không phát hành);
-   ca 4 đầu không đạt → ghi rõ trong báo cáo (`slicing-check-*.md`, nhúng vào release notes).
+   đọc `plate_1.gcode`, chạy bộ kiểm tra G-code của DoToApp. Bất kỳ ca nào không đạt (kể cả 4 đầu, từ alpha.3) →
+   job lỗi, không phát hành. Báo cáo (`slicing-check-*.md`) được nhúng vào release notes.
 8. Artifact sidecar: `bambu-slicer-windows-x64` (thư mục `bambu-slicer/`), `bambu-slicer-macos-universal`
    (`bambu-slicer-macos-universal.tar.gz` chứa `bambu-slicer/BambuStudio.app`). Kèm `LICENSE-*.txt` và `SOURCE.txt`.
 9. Bộ cài riêng (`release-doto-slicer-*`): `DoTo-Slicer-<tag>-windows-x64-setup.exe` (NSIS; CI cài im lặng, kiểm có

@@ -7,8 +7,9 @@
  * (server/printing/gcode/validator.ts: biên máy, nhiệt độ, chuỗi đổi đầu, lệnh nguy hiểm).
  *
  * Kết quả ghi vào <out>/slicer-smoke-report.{json,md}. Mã thoát:
- *   0 — mọi ca đơn đầu đạt (ca 4 đầu có thể không đạt: ghi rõ trong báo cáo, không khai là đạt)
- *   1 — có ca đơn đầu không đạt (bản build không dùng được)
+ *   0 — mọi ca đạt (1 đầu và 4 đầu, cả 3 máy)
+ *   1 — có ca không đạt → job CI lỗi, không phát hành (v2.0.0-alpha.2 phát hành khi chỉ ca 1 đầu được yêu cầu;
+ *       từ alpha.3 slice 4 đầu là chức năng đã công bố nên cũng bắt buộc)
  *
  * Dùng: npx tsx engines/slicing/scripts/slicer-smoke.ts --exe <bambu-studio> --out <thư mục> [--label <nền tảng>]
  */
@@ -279,9 +280,9 @@ function main() {
   }
   fs.writeFileSync(path.join(out, 'slicer-smoke-report.json'), `${JSON.stringify({ label, cases }, null, 2)}\n`);
   fs.writeFileSync(path.join(out, 'slicer-smoke-report.md'), renderMarkdown(label, cases));
-  const singleFailed = cases.filter((c) => c.name === 'single' && !c.passed);
-  if (singleFailed.length > 0) {
-    console.error(`Không đạt (1 đầu): ${singleFailed.map((c) => c.displayName).join(', ')}`);
+  const failed = cases.filter((c) => !c.passed);
+  if (failed.length > 0) {
+    console.error(`Không đạt: ${failed.map((c) => `${c.displayName} (${c.name === 'single' ? '1 đầu' : '4 đầu'})`).join(', ')}`);
     process.exit(1);
   }
 }
