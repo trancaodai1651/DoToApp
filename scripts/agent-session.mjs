@@ -21,7 +21,7 @@ const IGNORED_DIRS = new Set([
 ]);
 
 /** Thư mục sinh ra khi đóng gói worker hoặc build Tauri (không commit). README của worker vẫn được kiểm tra. */
-const IGNORED_PATH_PREFIXES = ['src-tauri/resources/worker/', 'src-tauri/gen/'];
+const IGNORED_PATH_PREFIXES = ['src-tauri/resources/worker/', 'src-tauri/resources/bambu-slicer/', 'src-tauri/gen/'];
 
 function parseArgs(argv) {
   const mode = argv[2] || 'start';

@@ -1,8 +1,8 @@
 {
   "name": "doto-omnigrowth",
   "private": true,
-  "version": "1.1.0",
-  "description": "DoTo OmniGrowth — Cross-Platform Marketing & Multi-AI Agent OS (Windows, macOS Universal & Web)",
+  "version": "2.0.0-alpha.1",
+  "description": "DoTo OmniGrowth \u2014 Cross-Platform Marketing & Multi-AI Agent OS (Windows, macOS Universal & Web)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -19,7 +19,8 @@
     "tauri:build:mac-universal": "tauri build --target universal-apple-darwin",
     "agent:start": "node scripts/agent-session.mjs start",
     "agent:verify": "node scripts/agent-session.mjs verify",
-    "agent:finish": "node scripts/agent-session.mjs finish"
+    "agent:finish": "node scripts/agent-session.mjs finish",
+    "security:scan": "node scripts/security-scan.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.9.0",

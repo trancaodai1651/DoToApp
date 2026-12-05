@@ -137,6 +137,11 @@ fn spawn_worker(app: &AppHandle, token: &str) -> Option<Child> {
         .env("DOTO_API_PORT", "3001")
         .env("DOTO_LOCAL_TOKEN", token)
         .env("DOTO_WEB_DIST", worker_dir.join("dist"))
+        // Slicer sidecar BambuStudio (nếu bản cài có) nằm cạnh thư mục worker: <resources>/bambu-slicer/
+        .env(
+            "DOTO_SLICER_RESOURCE_DIR",
+            worker_dir.parent().unwrap_or(&worker_dir),
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err));

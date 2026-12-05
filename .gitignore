@@ -32,6 +32,8 @@ src-tauri/resources/worker/node_modules/
 src-tauri/resources/worker/public/
 src-tauri/resources/worker/server.mjs
 src-tauri/resources/worker/dist/
+src-tauri/resources/bambu-slicer/*
+!src-tauri/resources/bambu-slicer/README.md
 .doto-data/
 .doto-local.json
 

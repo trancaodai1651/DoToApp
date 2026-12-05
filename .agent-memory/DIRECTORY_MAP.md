@@ -415,3 +415,12 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_pla.json`
 - `server/printing/profiles/vendor/orca-pr13259/OrcaFilamentLibrary/filament/base/fdm_filament_tpu.json`
 
+
+## 6. Cập nhật v2.0.0-alpha.1 — CI/CD & phát hành
+
+- `.github/workflows/build-universal.yml`: Pipeline phát hành: validate (lint, build, verify, test, cargo fmt/clippy) → security → slicer sidecar → desktop Windows/macOS Universal (kiểm lipo, chạy thử cài đặt) → web → GitHub Release prerelease kèm SHA256SUMS và xác minh tải về.
+- `scripts/security-scan.mjs`: Quét secret trong file Git theo dõi và báo cáo giấy phép dependency production.
+- `scripts/check-release-version.mjs`: Kiểm tag SemVer khớp package.json/tauri.conf/Cargo, chặn phát hành đè v1.0.0.
+- `scripts/release-notes.mjs`: Sinh release notes từ SHA256SUMS, commit, link CI, trạng thái slicer và `docs/RELEASE_NOTES_BODY.md`.
+- `docs/RELEASE_NOTES_BODY.md`: Nội dung cố định của release notes: tính năng, nền tảng, ma trận provider/agent/máy in, giới hạn, bảo mật, giấy phép.
+- `src-tauri/resources/bambu-slicer/README.md`: Thư mục slicer sidecar trong bản cài (sinh khi build, không commit).
