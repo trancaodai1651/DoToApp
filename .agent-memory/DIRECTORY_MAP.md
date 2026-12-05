@@ -303,6 +303,7 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/toolmap.ts`: Map filament sang đầu in T0–T3, quy tắc remap khi >4 màu, cảnh báo vật liệu.
 - `server/printing/profiles/sources.ts`: Pin commit upstream của profile.
 - `server/printing/profiles/resolver.ts`: Giải chuỗi inherits và ghi nguồn từng khóa.
+- `server/printing/profiles/bambuCompat.ts`: Điều chỉnh profile OrcaSlicer để BambuStudio (DoTo Slicer) chạy được: khoá đầu in cho máy nhiều đầu, ooze prevention/prime tower, dịch G-code mẫu Snapmaker U1 (ghim hash bản gốc).
 - `server/printing/profiles/targets.ts`: Định nghĩa máy đích Creator 5 / 5 Pro / Snapmaker U1 (đầu phun, process, filament theo từng máy; thông số có nguồn).
 - `server/printing/profiles/export.ts`: Làm phẳng profile cho CLI BambuStudio.
 - `server/printing/profiles/generate-vendor-module.ts`: Sinh module nhúng profile vendor.
@@ -379,6 +380,7 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/toolmap.test.ts`: kiểm thử tự động của module tương ứng.
 - `server/printing/zip.test.ts`: kiểm thử tự động của module tương ứng.
 - `server/printing/slicerSmoke.test.ts`: kiểm thử phần thuần của script kiểm chứng DoTo Slicer (STL khối lập phương, báo cáo).
+- `server/printing/profiles/bambuCompat.test.ts`: kiểm thử profile xuất cho BambuStudio: chỉ dùng biến G-code BambuStudio có, đủ khoá đầu in, không bật đồng thời ooze prevention + prime tower.
 - `server/printing/profiles/vendorBundle.test.ts`: kiểm thử kế hoạch cài vendor bundle Flashforge/Snapmaker cho DoTo Slicer.
 
 ### Profile vendor nhúng nguyên văn (OrcaSlicer main @ e20db29 — Snapmaker U1, AGPL-3.0, không sửa)

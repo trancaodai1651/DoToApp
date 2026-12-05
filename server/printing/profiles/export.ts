@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PrinterTargetId } from '../../../shared/printing/types';
 import { BAMBU_CONFIG_KEYS } from '../settings/bambuConfigKeys';
+import { adaptForBambuStudio, type BambuAdaptation } from './bambuCompat';
 import { resolveProfile, type ResolvedProfile } from './resolver';
 import { machineProfileName, processProfileName, type NozzleVariant } from './targets';
 
@@ -20,6 +21,8 @@ export interface FlatProfile {
   json: Record<string, unknown>;
   droppedKeys: string[];
   sources: string[];
+  /** Điều chỉnh để BambuStudio chạy được (bambuCompat.ts), kèm lý do. */
+  adaptations: BambuAdaptation[];
 }
 
 export function flattenProfile(name: string, kind: ProfileKind, options: { from?: string } = {}): FlatProfile {
@@ -41,10 +44,13 @@ export function flattenProfile(name: string, kind: ProfileKind, options: { from?
   json.instantiation = 'true';
   if (typeof resolved.values.setting_id === 'string') json.setting_id = resolved.values.setting_id;
   if (typeof resolved.values.version === 'string') json.version = resolved.values.version;
+  const vendor = /resources\/profiles\/([^/]+)\//.exec(resolved.chain[0]?.file ?? '')?.[1] ?? '';
+  const adaptations = adaptForBambuStudio(json, kind, vendor);
   return {
     json: Object.fromEntries(Object.entries(json).sort(([a], [b]) => a.localeCompare(b))),
     droppedKeys: dropped.sort(),
     sources: resolved.chain.map((s) => s.file),
+    adaptations,
   };
 }
 

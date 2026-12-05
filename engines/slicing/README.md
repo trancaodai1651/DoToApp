@@ -50,6 +50,22 @@ engines/slicing/
     └── extract-bambu-config-keys.mjs — sinh lại danh sách khoá cấu hình BambuStudio cho bộ chuyển đổi thiết lập
 ```
 
+## Điều chỉnh profile cho BambuStudio (`server/printing/profiles/bambuCompat.ts`)
+
+Profile chính thức Flashforge / Snapmaker viết cho OrcaSlicer. Kiểm chứng slicing thật trên CI cho thấy BambuStudio
+v02.09.02.62 từ chối chúng ở 3 chỗ; khi xuất cho DoTo Slicer (file `--load-settings` và vendor bundle) DoToApp điều chỉnh,
+mỗi thay đổi kèm lý do trong `FlatProfile.adaptations`:
+
+| Lỗi CLI | Nguyên nhân | Điều chỉnh |
+|---|---|---|
+| -17 `CLI_PROCESS_NOT_COMPATIBLE` | File làm phẳng ghi `from = User`, `inherits` rỗng → "system name" của máy rỗng | Ghi `from = system` (đúng là profile hệ thống chính thức) |
+| -102 `CLI_GCODE_PATH_IN_UNPRINTABLE_AREA` | Máy 4 đầu thiếu khoá theo đầu in của BambuStudio 2.x; `extruder_printable_height` mặc định `[0]` | Thêm `extruder_printable_area/height` (= printable_area/height chính thức), `extruder_type`, `nozzle_volume_type`, `printer_extruder_id/variant`, `extruder_variant_list`, `physical_extruder_map` khi thiếu |
+| -51 `CLI_VALIDATE_ERROR` | `ooze_prevention = 1` cùng `enable_prime_tower = 1` — BambuStudio không hỗ trợ | Snapmaker U1: tắt prime tower (máy tự xả nhựa khi đổi đầu). Flashforge: tắt ooze prevention (giữ prime tower để mồi nhựa) |
+| -100 `CLI_SLICING_ERROR` | G-code mẫu U1 dùng cú pháp chỉ OrcaSlicer có (`local`, gán `position[]`, `temperature[]`, biến bed mesh thích ứng) | Dịch tương đương sang cú pháp BambuStudio; chỉ áp khi nội dung gốc khớp hash ghim |
+
+`bambuCompat.test.ts` kiểm mọi biến trong G-code mẫu đã xuất đều là khoá cấu hình hoặc biến runtime mà BambuStudio
+thật sự đặt (đã đối chiếu mã nguồn). In thật trên máy: **NOT VERIFIED**.
+
 ## Workflow `.github/workflows/build-slicer.yml`
 
 Kích hoạt: `workflow_dispatch` (input `rebuild-deps`, `release-tag`) hoặc `workflow_call` từ `build-universal.yml`.

@@ -150,12 +150,14 @@ describe('profile Snapmaker U1 đã ghim (OrcaSlicer main @ e20db29)', () => {
     assert.equal(petg.nozzleTemperatureRangeHigh.value, 260);
   });
 
-  it('làm phẳng profile máy U1: giữ G-code đổi đầu và 4 đầu phun', () => {
+  it('làm phẳng profile máy U1: G-code đổi đầu (đã dịch cho BambuStudio) và 4 đầu phun', () => {
     const flat = flattenProfile('Snapmaker U1 (0.4 nozzle)', 'machine');
     assert.equal(flat.json.inherits, '');
     assert.deepEqual(flat.json.nozzle_diameter, ['0.4', '0.4', '0.4', '0.4']);
     assert.equal(flat.json.printer_model, 'Snapmaker U1');
-    assert.match(String(flat.json.change_filament_gcode), /"T" \+ next_extruder/);
+    // G-code đổi đầu OrcaSlicer được dịch sang cú pháp BambuStudio (bambuCompat.ts), vẫn đổi đầu bằng T<n>
+    assert.match(String(flat.json.change_filament_gcode), /^T\{next_extruder\}$/m);
+    assert.ok(flat.adaptations.some((a) => a.key === 'change_filament_gcode'));
     assert.ok(flat.droppedKeys.includes('machine_tool_change_time'));
   });
 });
