@@ -139,7 +139,12 @@ function runCase(exe: string, work: string, target: PrinterTargetId, name: Smoke
     '--load-settings', profiles.settingsFiles.join(';'),
     '--load-filaments', profiles.filamentFiles.join(';'),
   ];
-  if (count > 1) args.push('--load-filament-ids', Array.from({ length: count }, (_, i) => i + 1).join(','), '--allow-multicolor-oneplate');
+  if (count > 1) {
+    const ids = Array.from({ length: count }, (_, i) => i + 1).join(',');
+    // Gán filament i → đầu in i thủ công, giống 3MF DoToApp xuất ra (threemf/writer.ts: filament_map +
+    // filament_map_mode = Manual). Chế độ tự nhóm (Auto) của BambuStudio làm CLI crash với máy 4 đầu (CI run 47513742491).
+    args.push('--load-filament-ids', ids, '--allow-multicolor-oneplate', '--filament_map_mode', 'Manual', '--filament_map', ids);
+  }
   args.push(...stls);
 
   const started = Date.now();

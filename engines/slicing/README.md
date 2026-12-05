@@ -20,7 +20,7 @@ DoToApp không tự viết thuật toán slice. **DoTo Slicer** là Bambu Studio
 |---|---|
 | Tên hiển thị | "DoTo Slicer" (cửa sổ, About, Info.plist, tài nguyên Windows). Tên file thực thi giữ `bambu-studio(.exe)` / `BambuStudio` vì CMake, `BuildMac.sh` và catalog dịch dùng tên này. |
 | Thư mục cấu hình | `%APPDATA%\DoToSlicer` / `~/Library/Application Support/DoToSlicer` — không dùng chung preset với Bambu Studio gốc. |
-| macOS | Bundle `DoTo Slicer.app`, id `com.dotoapp.doto-slicer`, URL scheme `dotoslicer` (không chiếm `bambustudioopen`). |
+| macOS | Bundle `DoTo Slicer.app`, id `com.dotoapp.doto-slicer` (đặt qua `MACOSX_BUNDLE_*` trong `src/CMakeLists.txt` vì CMake sinh Info.plist của bundle từ các biến này), URL scheme `dotoslicer` (không chiếm `bambustudioopen`). |
 | Icon / logo | Icon DoTo Slicer (`branding/`), thay toàn bộ icon/logo Bambu Lab trong `resources/images`. |
 | About | Thêm dòng: bản sửa đổi của Bambu Studio (Bambu Lab), AGPL-3.0, link nguồn. Giữ nguyên ghi công gốc. |
 | Máy in | Thêm vendor `Flashforge` (Creator 5 / 5 Pro, đầu phun 0.4/0.6/0.8) và `Snapmaker` (U1, đầu phun 0.2/0.4/0.6/0.8, bàn in STL/texture). |
@@ -62,6 +62,8 @@ mỗi thay đổi kèm lý do trong `FlatProfile.adaptations`:
 | -102 `CLI_GCODE_PATH_IN_UNPRINTABLE_AREA` | Máy 4 đầu thiếu khoá theo đầu in của BambuStudio 2.x; `extruder_printable_height` mặc định `[0]` | Thêm `extruder_printable_area/height` (= printable_area/height chính thức), `extruder_type`, `nozzle_volume_type`, `printer_extruder_id/variant`, `extruder_variant_list`, `physical_extruder_map` khi thiếu |
 | -51 `CLI_VALIDATE_ERROR` | `ooze_prevention = 1` cùng `enable_prime_tower = 1` — BambuStudio không hỗ trợ | Snapmaker U1: tắt prime tower (máy tự xả nhựa khi đổi đầu). Flashforge: tắt ooze prevention (giữ prime tower để mồi nhựa) |
 | -100 `CLI_SLICING_ERROR` | G-code mẫu U1 dùng cú pháp chỉ OrcaSlicer có (`local`, gán `position[]`, `temperature[]`, biến bed mesh thích ứng) | Dịch tương đương sang cú pháp BambuStudio; chỉ áp khi nội dung gốc khớp hash ghim |
+
+| Crash (0xC0000005 / tín hiệu) khi slice 4 đầu | Chế độ tự nhóm filament → vòi phun (`filament_map_mode` Auto, thiết kế cho H2D/P3C) với máy 4 đầu bên thứ ba | Gán thủ công `filament_map_mode = Manual`, `filament_map` = đầu in của từng filament: 3MF do DoToApp xuất đã ghi sẵn (`threemf/writer.ts`); `slicer-smoke.ts` truyền cùng cờ trên CLI |
 
 `bambuCompat.test.ts` kiểm mọi biến trong G-code mẫu đã xuất đều là khoá cấu hình hoặc biến runtime mà BambuStudio
 thật sự đặt (đã đối chiếu mã nguồn). In thật trên máy: **NOT VERIFIED**.

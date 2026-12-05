@@ -1,3 +1,21 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 64dbc1a..86de1e0 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -306,9 +306,11 @@ else ()
+     if (CMAKE_MACOSX_BUNDLE)
+         set(BIN_RESOURCES_DIR "${CMAKE_CURRENT_BINARY_DIR}/${BIN_CONF_DIR}/BambuStudio.app/Contents/Resources")
+         set(MACOSX_BUNDLE_ICON_FILE Icon.icns)
+-        set(MACOSX_BUNDLE_BUNDLE_NAME "Bambu Studio")
++        # DoToApp: Info.plist của bundle sinh từ các biến MACOSX_BUNDLE_* (không dùng platform/osx/Info.plist.in)
++        set(MACOSX_BUNDLE_BUNDLE_NAME "DoTo Slicer")
++        set(MACOSX_BUNDLE_GUI_IDENTIFIER "com.dotoapp.doto-slicer")
+         set(MACOSX_BUNDLE_SHORT_VERSION_STRING ${SLIC3R_VERSION})
+-        set(MACOSX_BUNDLE_COPYRIGHT "Copyright(C) 2021-2025 Lunkuo All Rights Reserved")
++        set(MACOSX_BUNDLE_COPYRIGHT "DoTo Slicer, based on Bambu Studio - Copyright(C) 2021-2025 Lunkuo. AGPL-3.0")
+     endif()
+     add_custom_command(TARGET BambuStudio POST_BUILD
+         COMMAND ln -sfn "${SLIC3R_RESOURCES_DIR}" "${BIN_RESOURCES_DIR}"
 diff --git a/src/platform/osx/Info.plist.in b/src/platform/osx/Info.plist.in
 index 017f1a7..ceeaf4c 100644
 --- a/src/platform/osx/Info.plist.in
