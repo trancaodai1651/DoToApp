@@ -15,8 +15,9 @@
 # "bản sửa đổi của Bambu Studio, AGPL-3.0" trong hộp thoại About. Icon/logo thay bằng scripts/apply-branding.sh.
 0002-doto-slicer-branding.patch
 
-# Máy nhiều hơn 2 đầu in độc lập (Flashforge Creator 5 / 5 Pro, Snapmaker U1: 4 đầu): GCodeWriter giữ bảng
-# "filament hiện tại theo đầu in" cố định 2 phần tử (đủ cho máy Bambu 2 đầu) → đổi sang đầu 3–4 ghi ngoài vùng nhớ
-# (page heap + cdb: GCodeWriter::toolchange, GCodeWriter.cpp:425, CI run 47623855811). Bảng có 1 phần tử cho mỗi đầu
-# đang dùng; máy ≤ 2 đầu giữ nguyên hành vi gốc.
-0003-gcodewriter-more-than-two-extruders.patch
+# Máy nhiều hơn 2 đầu in độc lập (Flashforge Creator 5 / 5 Pro, Snapmaker U1: 4 đầu): vài bảng theo đầu in của
+# BambuStudio cố định 2 phần tử (đủ cho máy Bambu 2 đầu) → đổi sang đầu 3–4 ghi ngoài vùng nhớ heap. Page heap + cdb:
+# GCodeWriter::toolchange (GCodeWriter.cpp:425, CI run 47623855811) và Extruder::reset_E (m_share_E, Extruder.hpp:40,
+# CI run 47632838027). Bảng có 1 phần tử cho mỗi đầu đang dùng / tự mở rộng như m_share_retracted đã làm sẵn;
+# máy ≤ 2 đầu giữ nguyên hành vi gốc.
+0003-more-than-two-extruders.patch
