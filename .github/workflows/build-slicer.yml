@@ -202,6 +202,8 @@ jobs:
         shell: bash
         working-directory: doto
         run: |
+          # Git Bash đổi tham số dạng "/p" thành đường dẫn — tắt chuyển đổi cho các lệnh Windows bên dưới
+          export MSYS2_ARG_CONV_EXCL='*'
           dbg="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64"
           if [ ! -f "$dbg/cdb.exe" ]; then echo "Không có cdb.exe"; ls "/c/Program Files (x86)/Windows Kits/10/" || true; exit 0; fi
           exe=../stage/bambu-slicer/bambu-studio-console.exe
