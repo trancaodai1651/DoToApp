@@ -101,7 +101,7 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
       const f = flattenProfile(targetFilamentFor(id, 'PLA') as string, 'filament').json;
       assert.deepEqual(f.filament_prime_volume, ['45'], id);
       assert.deepEqual(f.filament_prime_volume_nc, ['60'], id);
-      assert.deepEqual(f.filament_printable, ['3'], id);
+      assert.deepEqual(f.filament_printable, ['15'], id); // 4 đầu: bit 0–3
       assert.deepEqual(f.override_process_overhang_speed, ['0'], id);
       assert.deepEqual(f.filament_enable_overhang_speed, ['0'], id);
     }

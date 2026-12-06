@@ -73,7 +73,6 @@ const FILAMENT_DEFAULTS: Record<string, string[]> = {
   filament_prime_volume: ['45'],
   filament_prime_volume_nc: ['60'],
   filament_tower_interface_pre_extrusion_length: ['0'],
-  filament_printable: ['3'],
   filament_is_mixed: ['0'],
   filament_mixed_components: [''],
   override_process_overhang_speed: ['0'],
@@ -305,6 +304,15 @@ export function adaptForBambuStudio(
   } else if (kind === 'process') {
     adaptProcess(json, vendor, extruders, out);
   } else {
+    // filament_printable là mặt nạ bit theo đầu in (bit i = in được ở đầu i+1); mặc định BambuStudio là 3 (chỉ
+    // đầu 1–2, máy 2 đầu của Bambu) → máy 4 đầu bị CLI từ chối filament ở đầu 3–4 (return_code -68, CI run
+    // 47609312902). Profile OrcaSlicer không giới hạn đầu in nào → bật đủ bit cho mọi đầu của máy tương thích.
+    if (json.filament_printable === undefined) {
+      const n = Math.max(2, extruders);
+      const mask = String(2 ** n - 1);
+      json.filament_printable = [mask];
+      out.push({ key: 'filament_printable', change: `thêm ${mask} (in được ở cả ${n} đầu)`, reason: 'Mặc định BambuStudio (3) chỉ cho đầu 1–2; profile gốc không giới hạn đầu in' });
+    }
     for (const [key, value] of Object.entries(FILAMENT_DEFAULTS)) {
       if (json[key] !== undefined) continue;
       json[key] = value;
