@@ -6,39 +6,43 @@ import type {
   SourcedValue,
   TargetFilamentProfile,
 } from '../../../shared/printing/types';
-import { numberAt, resolveProfile, stringAt, type ResolvedProfile } from './resolver';
+import { hasProfile, numberAt, resolveProfile, stringAt, type ResolvedProfile } from './resolver';
+import { ORCA_PR13259, ORCA_SNAPMAKER_U1, type ProfileSourcePin } from './sources';
 
 /**
- * Máy đích Flashforge Creator 5 / Creator 5 Pro.
- * MỌI thông số lấy từ profile chính thức (OrcaSlicer PR #13259 @ ab05406…), kèm file nguồn.
+ * Máy đích: Flashforge Creator 5 / Creator 5 Pro (OrcaSlicer PR #13259 @ ab05406…) và Snapmaker U1
+ * (OrcaSlicer main @ e20db29…). MỌI thông số lấy từ profile chính thức đã ghim, kèm file nguồn.
  * Thông số không có trong profile (nhiệt độ đầu phun/bàn tối đa của phần cứng) để trống + cảnh báo.
  */
 
-export const NOZZLE_VARIANTS = [0.4, 0.6, 0.8] as const;
+/** Mọi đường kính đầu phun DoToApp hỗ trợ (hợp của các máy); máy cụ thể xem `targetNozzles()`. */
+export const NOZZLE_VARIANTS = [0.2, 0.4, 0.6, 0.8] as const;
 export type NozzleVariant = (typeof NOZZLE_VARIANTS)[number];
 
-const TARGET_DEFS: Record<PrinterTargetId, { displayName: string; machinePrefix: string; filamentSuffix: string }> = {
-  flashforge_creator_5: {
-    displayName: 'Flashforge Creator 5',
-    machinePrefix: 'Flashforge Creator 5',
-    filamentSuffix: '@FF C5',
-  },
-  flashforge_creator_5_pro: {
-    displayName: 'Flashforge Creator 5 Pro',
-    machinePrefix: 'Flashforge Creator 5 Pro',
-    filamentSuffix: '@FF C5P',
-  },
-};
+interface TargetDef {
+  displayName: string;
+  vendor: 'Flashforge' | 'Snapmaker';
+  /** Nguồn profile chính thức đã ghim (sources.ts). */
+  source: ProfileSourcePin;
+  nozzles: readonly NozzleVariant[];
+  machineName: (nozzle: NozzleVariant) => string;
+  /** Profile process mặc định theo đường kính đầu phun (default_print_profile của máy). */
+  processByNozzle: Partial<Record<NozzleVariant, string>>;
+  /** Tên gốc các profile filament đã vendor (không kèm hậu tố máy). */
+  filamentBases: readonly string[];
+  filamentName: (base: string, nozzle: NozzleVariant) => string;
+  /** Loại vật liệu nguồn → profile filament (chọn theo filament_type, chưa hiệu chuẩn). */
+  materialToBase: Record<string, string>;
+}
 
-/** Profile process mặc định theo đường kính đầu phun (đều nằm trong PR #13259). */
-const PROCESS_BY_NOZZLE: Record<NozzleVariant, string> = {
+const FLASHFORGE_PROCESS: Partial<Record<NozzleVariant, string>> = {
   0.4: '0.20mm Standard @FF C5',
   0.6: '0.30mm Standard @FF C5 0.6 nozzle',
   0.8: '0.4mm Standard @FF C5 0.8 nozzle',
 };
 
 /** Các profile filament Flashforge đã vendor (tên gốc, không kèm hậu tố máy). */
-export const VENDORED_FILAMENT_BASES = [
+const FLASHFORGE_FILAMENTS = [
   'Flashforge PLA Basic',
   'Flashforge HS PLA',
   'Flashforge PETG Pro',
@@ -49,8 +53,7 @@ export const VENDORED_FILAMENT_BASES = [
   'Generic PLA',
 ] as const;
 
-/** Ánh xạ loại vật liệu nguồn → profile filament Flashforge (chọn theo filament_type, chưa hiệu chuẩn). */
-const MATERIAL_TO_BASE: Record<string, (typeof VENDORED_FILAMENT_BASES)[number]> = {
+const FLASHFORGE_MATERIALS: Record<string, string> = {
   PLA: 'Flashforge PLA Basic',
   'PLA-HS': 'Flashforge HS PLA',
   PETG: 'Flashforge PETG Pro',
@@ -60,8 +63,105 @@ const MATERIAL_TO_BASE: Record<string, (typeof VENDORED_FILAMENT_BASES)[number]>
   'TPU-95A': 'Flashforge TPU-95A',
 };
 
+/** Filament Snapmaker U1 đã vendor. Generic * có bản riêng theo đầu phun; Snapmaker ABS/ASA chỉ có bản 0.4. */
+const SNAPMAKER_U1_FILAMENTS = [
+  'Generic PLA',
+  'Generic PLA High Speed',
+  'Generic PLA-CF',
+  'Generic PETG',
+  'Generic PETG HF',
+  'Generic PETG-CF',
+  'Generic TPU',
+  'Snapmaker ABS',
+  'Snapmaker ASA',
+] as const;
+
+const SNAPMAKER_U1_MATERIALS: Record<string, string> = {
+  PLA: 'Generic PLA',
+  'PLA-HS': 'Generic PLA High Speed',
+  'PLA-CF': 'Generic PLA-CF',
+  PETG: 'Generic PETG',
+  'PETG-HF': 'Generic PETG HF',
+  'PETG-CF': 'Generic PETG-CF',
+  ABS: 'Snapmaker ABS',
+  ASA: 'Snapmaker ASA',
+  TPU: 'Generic TPU',
+  'TPU-95A': 'Generic TPU',
+};
+
+const TARGET_DEFS: Record<PrinterTargetId, TargetDef> = {
+  flashforge_creator_5: {
+    displayName: 'Flashforge Creator 5',
+    vendor: 'Flashforge',
+    source: ORCA_PR13259,
+    nozzles: [0.4, 0.6, 0.8],
+    machineName: (n) => `Flashforge Creator 5 ${n} nozzle`,
+    processByNozzle: FLASHFORGE_PROCESS,
+    filamentBases: FLASHFORGE_FILAMENTS,
+    filamentName: (base) => `${base} @FF C5`,
+    materialToBase: FLASHFORGE_MATERIALS,
+  },
+  flashforge_creator_5_pro: {
+    displayName: 'Flashforge Creator 5 Pro',
+    vendor: 'Flashforge',
+    source: ORCA_PR13259,
+    nozzles: [0.4, 0.6, 0.8],
+    machineName: (n) => `Flashforge Creator 5 Pro ${n} nozzle`,
+    processByNozzle: FLASHFORGE_PROCESS,
+    filamentBases: FLASHFORGE_FILAMENTS,
+    filamentName: (base) => `${base} @FF C5P`,
+    materialToBase: FLASHFORGE_MATERIALS,
+  },
+  snapmaker_u1: {
+    displayName: 'Snapmaker U1',
+    vendor: 'Snapmaker',
+    source: ORCA_SNAPMAKER_U1,
+    nozzles: [0.2, 0.4, 0.6, 0.8],
+    machineName: (n) => `Snapmaker U1 (${n} nozzle)`,
+    processByNozzle: {
+      0.2: '0.10 Standard @Snapmaker U1 (0.2 nozzle)',
+      0.4: '0.20 Standard @Snapmaker U1 (0.4 nozzle)',
+      0.6: '0.30 Standard @Snapmaker U1 (0.6 nozzle)',
+      0.8: '0.40 Standard @Snapmaker U1 (0.8 nozzle)',
+    },
+    filamentBases: SNAPMAKER_U1_FILAMENTS,
+    filamentName: (base, n) => (base.startsWith('Snapmaker ') ? `${base} @U1` : `${base} @U1 ${n} nozzle`),
+    materialToBase: SNAPMAKER_U1_MATERIALS,
+  },
+};
+
+export const PRINTER_TARGET_IDS = Object.keys(TARGET_DEFS) as PrinterTargetId[];
+
 export function isPrinterTargetId(value: unknown): value is PrinterTargetId {
-  return value === 'flashforge_creator_5' || value === 'flashforge_creator_5_pro';
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(TARGET_DEFS, value);
+}
+
+/** Đường kính đầu phun máy này có profile chính thức. */
+export function targetNozzles(id: PrinterTargetId): readonly NozzleVariant[] {
+  return TARGET_DEFS[id].nozzles;
+}
+
+export function isNozzleSupported(id: PrinterTargetId, nozzle: number): nozzle is NozzleVariant {
+  return (TARGET_DEFS[id].nozzles as readonly number[]).includes(nozzle);
+}
+
+export function targetVendor(id: PrinterTargetId): TargetDef['vendor'] {
+  return TARGET_DEFS[id].vendor;
+}
+
+export function targetProfileSource(id: PrinterTargetId): ProfileSourcePin {
+  return TARGET_DEFS[id].source;
+}
+
+/** Danh sách mã máy hợp lệ, dùng cho thông báo lỗi. */
+export function printerTargetIdList(): string {
+  return PRINTER_TARGET_IDS.join(', ');
+}
+
+function assertNozzle(id: PrinterTargetId, nozzle: NozzleVariant): void {
+  if (!isNozzleSupported(id, nozzle)) {
+    throw new Error(`${TARGET_DEFS[id].displayName} không có profile đầu phun ${nozzle} mm (hỗ trợ: ${TARGET_DEFS[id].nozzles.join(', ')})`);
+  }
 }
 
 function sourced<T>(value: T | null, source: ProfileSource | null, missing: string): SourcedValue<T> {
@@ -69,22 +169,48 @@ function sourced<T>(value: T | null, source: ProfileSource | null, missing: stri
 }
 
 export function machineProfileName(id: PrinterTargetId, nozzle: NozzleVariant = 0.4): string {
-  return `${TARGET_DEFS[id].machinePrefix} ${nozzle} nozzle`;
+  assertNozzle(id, nozzle);
+  return TARGET_DEFS[id].machineName(nozzle);
 }
 
-export function processProfileName(nozzle: NozzleVariant = 0.4): string {
-  return PROCESS_BY_NOZZLE[nozzle];
+export function processProfileName(id: PrinterTargetId, nozzle: NozzleVariant = 0.4): string {
+  assertNozzle(id, nozzle);
+  const name = TARGET_DEFS[id].processByNozzle[nozzle];
+  if (!name) throw new Error(`Chưa có profile process cho ${TARGET_DEFS[id].displayName} đầu phun ${nozzle} mm`);
+  return name;
 }
 
-export function filamentProfileName(id: PrinterTargetId, base: string): string {
-  return `${base} ${TARGET_DEFS[id].filamentSuffix}`;
+export function filamentProfileName(id: PrinterTargetId, base: string, nozzle: NozzleVariant = 0.4): string {
+  return TARGET_DEFS[id].filamentName(base, nozzle);
 }
 
-export function targetFilamentFor(id: PrinterTargetId, sourceType: string | null): string | null {
+/** Profile filament (đã vendor) của máy này, đúng đầu phun, cho một loại vật liệu nguồn; không có → null. */
+export function targetFilamentFor(id: PrinterTargetId, sourceType: string | null, nozzle: NozzleVariant = 0.4): string | null {
   if (!sourceType) return null;
+  const map = TARGET_DEFS[id].materialToBase;
   const key = sourceType.trim().toUpperCase();
-  const base = MATERIAL_TO_BASE[key] ?? MATERIAL_TO_BASE[key.split(/[\s-]/)[0]];
-  return base ? filamentProfileName(id, base) : null;
+  const base = map[key] ?? map[key.split(/[\s-]/)[0]];
+  if (!base) return null;
+  const name = filamentProfileName(id, base, nozzle);
+  return isFilamentAvailable(id, name, nozzle) ? name : null;
+}
+
+/**
+ * Profile filament có trong dữ liệu đã ghim VÀ dùng được cho máy + đầu phun này: nếu profile khai báo
+ * compatible_printers thì phải chứa tên profile máy (vd. "Snapmaker ABS @U1" chỉ dành cho đầu phun 0.4).
+ */
+function isFilamentAvailable(id: PrinterTargetId, name: string, nozzle: NozzleVariant): boolean {
+  if (!hasProfile(name)) return false;
+  const compatible = resolveProfile(name).values.compatible_printers;
+  if (!Array.isArray(compatible) || compatible.length === 0) return true;
+  return compatible.includes(machineProfileName(id, nozzle));
+}
+
+/** Các profile filament đã vendor cho máy + đầu phun này (chỉ những bản thực sự có). */
+export function targetFilamentNames(id: PrinterTargetId, nozzle: NozzleVariant = 0.4): string[] {
+  return TARGET_DEFS[id].filamentBases
+    .map((b) => filamentProfileName(id, b, nozzle))
+    .filter((name) => isFilamentAvailable(id, name, nozzle));
 }
 
 export function describeFilament(name: string): TargetFilamentProfile {
@@ -116,7 +242,7 @@ export function getPrinterTarget(id: PrinterTargetId, nozzle: NozzleVariant = 0.
   if (cached) return cached;
   const def = TARGET_DEFS[id];
   const machineName = machineProfileName(id, nozzle);
-  const processName = processProfileName(nozzle);
+  const processName = processProfileName(id, nozzle);
   const machine = resolveProfile(machineName);
   const process = resolveProfile(processName);
   const warnings: string[] = [];
@@ -180,7 +306,7 @@ export function getPrinterTarget(id: PrinterTargetId, nozzle: NozzleVariant = 0.
   };
   warnings.push(maxNozzleTemperature.warning ?? '', maxBedTemperature.warning ?? '');
 
-  const filamentProfiles = VENDORED_FILAMENT_BASES.map((base) => describeFilament(filamentProfileName(id, base)));
+  const filamentProfiles = targetFilamentNames(id, nozzle).map((name) => describeFilament(name));
 
   const target: PrinterTarget = {
     id,
@@ -217,12 +343,12 @@ export function resolvedMachine(id: PrinterTargetId, nozzle: NozzleVariant = 0.4
   return resolveProfile(machineProfileName(id, nozzle));
 }
 
-export function resolvedProcess(nozzle: NozzleVariant = 0.4): ResolvedProfile {
-  return resolveProfile(processProfileName(nozzle));
+export function resolvedProcess(id: PrinterTargetId, nozzle: NozzleVariant = 0.4): ResolvedProfile {
+  return resolveProfile(processProfileName(id, nozzle));
 }
 
 export function listPrinterTargets(): PrinterTargetSummary[] {
-  return (Object.keys(TARGET_DEFS) as PrinterTargetId[]).map((id) => {
+  return PRINTER_TARGET_IDS.map((id) => {
     const t = getPrinterTarget(id);
     const a = t.printableArea.value;
     return {
@@ -232,6 +358,8 @@ export function listPrinterTargets(): PrinterTargetSummary[] {
       toolheadCount: t.toolheadCount.value,
       printableArea: a ? `${a.maxX - a.minX} × ${a.maxY - a.minY} mm` : 'không có nguồn',
       printableHeight: t.printableHeight.value,
+      nozzles: [...TARGET_DEFS[id].nozzles],
+      vendor: TARGET_DEFS[id].vendor,
       source: t.printableArea.source,
     };
   });

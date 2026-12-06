@@ -39,3 +39,6 @@ src-tauri/resources/bambu-slicer/*
 
 # Worktree của subagent trong phiên phát triển
 .claude/
+
+# Báo cáo sinh bởi scripts/security-scan.mjs (CI tải lên artifact riêng)
+security-report.json

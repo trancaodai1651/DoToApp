@@ -1,5 +1,5 @@
 /**
- * Ghim phiên bản upstream (không dùng nhánh trôi).
+ * Ghim phiên bản upstream (không dùng nhánh trôi — mỗi nguồn ghim đúng một commit).
  *
  * - Profile Flashforge Creator 5 / Creator 5 Pro: OrcaSlicer PR #13259 (do Flashforge đóng góp),
  *   head commit ab0540662ccfa497413e9e65eb13ea770b318cc4. Lấy bằng
@@ -17,7 +17,35 @@ export const ORCA_PR13259 = {
   commit: 'ab0540662ccfa497413e9e65eb13ea770b318cc4',
   license: 'AGPL-3.0',
   vendorDirPrefix: 'resources/profiles/',
+  /** Thư mục con trong server/printing/profiles/vendor/ */
+  vendorDir: 'orca-pr13259',
 } as const;
+
+/**
+ * - Profile Snapmaker U1 (máy 4 đầu in thay đầu, Klipper): OrcaSlicer nhánh main tại commit
+ *   e20db290c41acd72df61a58591706f24c2b05640. Chỉ chép file U1 (machine, process chuẩn theo đầu phun, filament
+ *   Generic/Snapmaker @U1) và toàn bộ chuỗi `inherits` của chúng (fdm_toolchanger, fdm_klipper, OrcaFilamentLibrary…),
+ *   kèm bed STL/texture/cover. Lấy bằng sparse checkout `resources/profiles/{Snapmaker,OrcaFilamentLibrary}`.
+ */
+export const ORCA_SNAPMAKER_U1 = {
+  project: 'OrcaSlicer/OrcaSlicer',
+  ref: 'refs/heads/main',
+  commit: 'e20db290c41acd72df61a58591706f24c2b05640',
+  license: 'AGPL-3.0',
+  vendorDirPrefix: 'resources/profiles/',
+  vendorDir: 'orca-e20db29',
+} as const;
+
+export type ProfileSourcePin = typeof ORCA_PR13259 | typeof ORCA_SNAPMAKER_U1;
+
+/** Mọi nguồn profile đã vendor, theo thứ tự ưu tiên khi cùng tên. */
+export const PROFILE_SOURCES: readonly ProfileSourcePin[] = [ORCA_PR13259, ORCA_SNAPMAKER_U1];
+
+export function profileSourceByDir(dir: string): ProfileSourcePin {
+  const found = PROFILE_SOURCES.find((s) => s.vendorDir === dir);
+  if (!found) throw new Error(`Thư mục vendor "${dir}" chưa khai báo trong PROFILE_SOURCES`);
+  return found;
+}
 
 export const BAMBU_STUDIO_PIN = {
   project: 'bambulab/BambuStudio',

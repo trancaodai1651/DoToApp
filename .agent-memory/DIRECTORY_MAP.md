@@ -303,7 +303,8 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/toolmap.ts`: Map filament sang đầu in T0–T3, quy tắc remap khi >4 màu, cảnh báo vật liệu.
 - `server/printing/profiles/sources.ts`: Pin commit upstream của profile.
 - `server/printing/profiles/resolver.ts`: Giải chuỗi inherits và ghi nguồn từng khóa.
-- `server/printing/profiles/targets.ts`: Dữ liệu máy Creator 5 / 5 Pro (có nguồn) và chọn profile filament.
+- `server/printing/profiles/bambuCompat.ts`: Điều chỉnh profile OrcaSlicer để BambuStudio (DoTo Slicer) chạy được: khoá đầu in cho máy nhiều đầu, ooze prevention/prime tower, dịch G-code mẫu Snapmaker U1 (ghim hash bản gốc).
+- `server/printing/profiles/targets.ts`: Định nghĩa máy đích Creator 5 / 5 Pro / Snapmaker U1 (đầu phun, process, filament theo từng máy; thông số có nguồn).
 - `server/printing/profiles/export.ts`: Làm phẳng profile cho CLI BambuStudio.
 - `server/printing/profiles/generate-vendor-module.ts`: Sinh module nhúng profile vendor.
 - `server/printing/profiles/vendorFiles.generated.ts`: Profile vendor nhúng nguyên văn để bản worker esbuild đọc được.
@@ -315,6 +316,7 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/devices/types.ts`: Cổng phê duyệt cho thao tác vật lý trên máy in.
 - `server/printing/devices/bambu.ts`: Adapter máy Bambu (mọi thao tác ở trạng thái planned).
 - `server/printing/devices/flashforge.ts`: Adapter máy Flashforge (mọi thao tác ở trạng thái planned).
+- `server/printing/devices/snapmaker.ts`: Adapter máy Snapmaker U1 (mọi thao tác ở trạng thái planned; ghi chú host_type/gcode_flavor từ profile).
 - `server/printing/mesh/import.ts`: Nhập STL/OBJ và bọc thành 3MF chuẩn.
 - `server/printing/preview.ts`: Dữ liệu mesh toạ độ thế giới cho xem trước 3D.
 - `server/printing/projectStore.ts`: Lưu project in theo id; file gốc ghi một lần, chỉ đọc; kiểm tra id/tên file.
@@ -337,9 +339,27 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 ### Slicer sidecar, CI & tài liệu
 - `engines/slicing/README.md`: Hướng dẫn build BambuStudio sidecar, thời gian, rủi ro, nghĩa vụ AGPL.
 - `engines/slicing/upstream.json`: Pin tag/commit BambuStudio và OrcaSlicer.
-- `engines/slicing/patches/series`: Danh sách bản vá áp lên BambuStudio (hiện chưa có bản vá mã).
+- `engines/slicing/patches/series`: Danh sách bản vá áp lên BambuStudio theo thứ tự.
+- `engines/slicing/patches/0002-doto-slicer-branding.patch`: Patch BambuStudio thành DoTo Slicer: tên hiển thị, thư mục dữ liệu riêng DoToSlicer, bundle id com.dotoapp.doto-slicer, URL scheme riêng, dòng ghi công AGPL trong About.
+- `engines/slicing/patches/0003-more-than-two-extruders.patch`: Sửa GCodeWriter, Extruder và GCodeProcessor của BambuStudio (bảng theo đầu in cố định 2 phần tử: m_curr_filament_extruder, m_share_E, m_filament_id/m_last_filament_id/m_remaining_volume) để máy 4 đầu (Creator 5 / 5 Pro, Snapmaker U1) đổi đầu T2–T3 không ghi ngoài vùng nhớ.
 - `engines/slicing/scripts/apply-patches.sh`: Áp bản vá sau khi kiểm commit.
-- `engines/slicing/scripts/install-flashforge-profiles.ts`: Sinh bộ profile vendor Flashforge cho BambuStudio.
+- `engines/slicing/scripts/install-vendor-profiles.ts`: Cài vendor bundle Flashforge (Creator 5/5 Pro) và Snapmaker (U1, kèm bed STL/texture/cover) đã làm phẳng vào checkout BambuStudio.
+- `engines/slicing/scripts/slicer-smoke.ts`: Kiểm chứng thật bản build DoTo Slicer trong CI: slice khối lập phương 1 đầu và 4 đầu cho Creator 5 / 5 Pro / Snapmaker U1, kiểm G-code, ghi báo cáo.
+- `engines/slicing/scripts/write-source-notice.sh`: In SOURCE.txt (nguồn tương ứng AGPL-3.0) cho bản build DoTo Slicer.
+- `engines/slicing/installer/doto-slicer.nsi`: Script NSIS tạo bộ cài Windows x64 DoTo Slicer (Program Files, Start Menu, gỡ cài đặt).
+- `engines/slicing/scripts/apply-branding.sh`: Thay icon/logo Bambu Lab trong checkout BambuStudio bằng icon DoTo Slicer.
+- `engines/slicing/branding/doto-slicer-1024.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-128.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-154.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-192-grayscale.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-192.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-256.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-32.png`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer-about.svg`: Banner hộp thoại About của DoTo Slicer (ghi "based on Bambu Studio · AGPL-3.0").
+- `engines/slicing/branding/doto-slicer.icns`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer.ico`: Icon DoTo Slicer (sinh bởi make-icons.py).
+- `engines/slicing/branding/doto-slicer.svg`: Logo vector DoTo Slicer (thay BambuStudio.svg/splash_logo.svg).
+- `engines/slicing/branding/make-icons.py`: Script Pillow sinh icon DoTo Slicer (PNG/ICO/ICNS) cùng màu với icon DoToApp.
 - `engines/slicing/scripts/make-universal-app.sh`: lipo mọi Mach-O thành universal, kiểm lipo -info, ký ad-hoc.
 - `engines/slicing/scripts/extract-bambu-config-keys.mjs`: Sinh lại danh sách khóa cấu hình BambuStudio.
 - `.github/workflows/build-slicer.yml`: CI build BambuStudio sidecar cho Windows x64 và macOS universal (dispatch/call).
@@ -360,6 +380,80 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `server/printing/threemf/writer.test.ts`: kiểm thử tự động của module tương ứng.
 - `server/printing/toolmap.test.ts`: kiểm thử tự động của module tương ứng.
 - `server/printing/zip.test.ts`: kiểm thử tự động của module tương ứng.
+- `server/printing/slicerSmoke.test.ts`: kiểm thử phần thuần của script kiểm chứng DoTo Slicer (STL khối lập phương, báo cáo).
+- `server/printing/profiles/bambuCompat.test.ts`: kiểm thử profile xuất cho BambuStudio: chỉ dùng biến G-code BambuStudio có, đủ khoá đầu in, không bật đồng thời ooze prevention + prime tower.
+- `server/printing/profiles/vendorBundle.test.ts`: kiểm thử kế hoạch cài vendor bundle Flashforge/Snapmaker cho DoTo Slicer.
+
+### Profile vendor nhúng nguyên văn (OrcaSlicer main @ e20db29 — Snapmaker U1, AGPL-3.0, không sửa)
+- `server/printing/profiles/vendor/orca-e20db29/LICENSE.txt`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PETG @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PETG HF @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PETG HF @base.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PETG-CF @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PETG-CF @base.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PLA @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PLA High Speed @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic PLA-CF @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/Generic TPU @System.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/base/fdm_filament_common.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/base/fdm_filament_pet.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/base/fdm_filament_pla.json`
+- `server/printing/profiles/vendor/orca-e20db29/OrcaFilamentLibrary/filament/base/fdm_filament_tpu.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/Snapmaker U1_bed.stl`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/Snapmaker U1_cover.png`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/Snapmaker U1_texture.svg`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG @U1 0.2 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG HF @U1 0.2 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG HF @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG HF @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG HF @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG-CF @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG-CF @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PETG-CF @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA @U1 0.2 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA High Speed @U1 0.2 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA High Speed @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA High Speed @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA High Speed @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA-CF @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA-CF @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic PLA-CF @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic TPU @U1 0.4 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic TPU @U1 0.6 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Generic TPU @U1 0.8 nozzle.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Snapmaker ABS @U1 base.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Snapmaker ABS @U1.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Snapmaker ASA @U1 base.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/Snapmaker ASA @U1.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/fdm_filament_abs.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/fdm_filament_asa.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/filament/fdm_filament_common.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1 (0.2 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1 (0.4+0.6 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1 (0.6 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1 (0.8 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/Snapmaker U1.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/fdm_U1.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/fdm_klipper.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/machine/fdm_toolchanger.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/0.10 Standard @Snapmaker U1 (0.2 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4+0.6 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/0.30 Standard @Snapmaker U1 (0.6 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/0.40 Standard @Snapmaker U1 (0.8 nozzle).json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1_0.10_nozzle_0.2.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1_0.20.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1_0.30_nozzle_0.6.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1_0.40_nozzle_0.8.json`
+- `server/printing/profiles/vendor/orca-e20db29/Snapmaker/process/fdm_process_U1_common.json`
 
 ### Profile vendor nhúng nguyên văn (OrcaSlicer PR 13259, AGPL-3.0, không sửa)
 - `server/printing/profiles/vendor/orca-pr13259/Flashforge/filament/Flashforge ABS Basic @FF C5.json`
@@ -480,5 +574,6 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `docs/BACKUP_RESTORE_GUIDE.md`: Sao lưu/khôi phục mã nguồn.
 - `docs/AUDIT_REPORT.md`: Audit baseline trước/sau nâng cấp.
 
+- `docs/RELEASE_REPORT.md`: Báo cáo phát hành: link release, kết quả từng job CI, kiểm chứng slicing thật, file + SHA256.
 - `docs/FINAL_DELIVERY_REPORT.md`: Báo cáo bàn giao cuối: trạng thái từng phase (DONE/PARTIAL/NOT VERIFIED/BLOCKED), kiểm thử, build & phát hành.
 - `engines/slicing/patches/0001-boost-locale-source-group.patch`: Patch BambuStudio: thêm script `deps/Boost/DoToApp-locale-source-group.cmake` (chạy bằng `cmake -P` trong PATCH_COMMAND của Boost) bỏ các lệnh source_group của Boost.Locale gây lỗi cấu hình với CMake mới trên runner Windows.

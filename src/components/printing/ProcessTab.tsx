@@ -77,7 +77,7 @@ export function ProcessTab({ comparison, decisions, busy, onDecision, onRecomput
             <tr>
               <th>Khoá</th>
               <th>Gốc Bambu</th>
-              <th>Đích Flashforge</th>
+              <th>Máy đích</th>
               <th>Trạng thái</th>
               <th>Cảnh báo</th>
               <th>Hành động</th>

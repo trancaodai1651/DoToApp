@@ -1,8 +1,12 @@
-# Build slicer sidecar BambuStudio (AGPL-3.0) cho DoToApp — Windows x64 và macOS Universal (arm64 + x86_64).
+# Build DoTo Slicer — bản sửa đổi của BambuStudio (AGPL-3.0), có profile Flashforge Creator 5 / 5 Pro và Snapmaker U1 —
+# cho Windows x64 và macOS Universal (arm64 + x86_64). Cùng một bản build dùng cho:
+#   - sidecar nhúng trong DoToApp (artifact bambu-slicer-*),
+#   - bộ cài DoTo Slicer riêng (artifact release-doto-slicer-*: setup.exe, portable.zip, .dmg, .app.zip, nguồn AGPL),
+# và được kiểm chứng bằng slicing thật cho từng máy (engines/slicing/scripts/slicer-smoke.ts).
 # Làm theo đúng quy trình CI của upstream tại tag ghim (.github/workflows/build_deps.yml, build_bambu.yml, BuildMac.sh).
 # KHÔNG build và KHÔNG đóng gói plugin mạng độc quyền của Bambu Lab.
 # Chi tiết, thời gian build dự kiến, rủi ro và nghĩa vụ AGPL: engines/slicing/README.md
-name: Build Slicer Sidecar (BambuStudio)
+name: Build DoTo Slicer (BambuStudio)
 
 on:
   workflow_dispatch:
@@ -11,11 +15,19 @@ on:
         description: 'Bỏ qua cache và build lại dependencies'
         type: boolean
         default: false
+      release-tag:
+        description: 'Tag dùng trong tên file bộ cài DoTo Slicer'
+        type: string
+        default: 'dev'
   workflow_call:
     inputs:
       rebuild-deps:
         type: boolean
         default: false
+        required: false
+      release-tag:
+        type: string
+        default: 'dev'
         required: false
 
 permissions:
@@ -30,6 +42,7 @@ env:
   BAMBU_TAG: v02.09.02.62
   BAMBU_COMMIT: 23a33758933e712c6041e1f8f135f7d6b50004aa
   NODE_VERSION: '22'
+  DOTO_SLICER_TAG: ${{ inputs.release-tag || 'dev' }}
 
 jobs:
   windows-x64:
@@ -67,9 +80,24 @@ jobs:
         shell: bash
         run: bash doto/engines/slicing/scripts/apply-patches.sh doto/engines/slicing/patches bambu "$BAMBU_COMMIT"
 
-      - name: Cài profile Flashforge Creator 5 / 5 Pro
+      - name: Đổi icon/logo thành DoTo Slicer
+        shell: bash
+        run: bash doto/engines/slicing/scripts/apply-branding.sh bambu
+
+      - name: Cài profile Flashforge Creator 5 / 5 Pro + Snapmaker U1
         working-directory: doto
-        run: npx tsx engines/slicing/scripts/install-flashforge-profiles.ts --bambu-dir ../bambu
+        run: npx tsx engines/slicing/scripts/install-vendor-profiles.ts --bambu-dir ../bambu
+
+      # Khoá cache = hash nguồn deps/ (đã áp patch) tính MỘT lần trước khi build. Không dùng hashFiles('bambu/deps/**')
+      # ở bước lưu: sau khi build, deps/build chứa hàng chục nghìn file → hashFiles quá 120 giây và job lỗi.
+      - name: Khoá cache dependencies
+        id: deps-key
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null; then S="sha256sum"; else S="shasum -a 256"; fi
+          h=$(cd bambu/deps && find . -path ./build -prune -o -type f -print | LC_ALL=C sort | tr '\n' '\0' | xargs -0 $S | $S | cut -c1-16)
+          echo "hash=$h" >> "$GITHUB_OUTPUT"
+          echo "deps hash: $h"
 
       - name: Cache dependencies
         id: cache-deps
@@ -77,7 +105,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/BambuStudio_dep
-          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - uses: microsoft/setup-msbuild@v2
 
@@ -101,7 +129,26 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: bambu/deps/build/BambuStudio_dep
-          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: windows-x64-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
+
+      # BambuStudio tải Node.js cho trang DeviceWeb và giải nén bằng PowerShell Expand-Archive; trên runner Windows
+      # bước này báo thành công nhưng không có node.exe (lỗi Expand-Archive không đổi mã thoát). Tải trước đúng phiên bản
+      # + SHA-256 mà upstream ghim (đọc từ src/slic3r/GUI/DeviceWeb/CMakeLists.txt), giải nén bằng tar.exe của Windows
+      # vào ../node-cache — CMake thấy node.exe đã có nên bỏ qua bước tải của nó.
+      - name: Chuẩn bị Node.js cho DeviceWeb
+        shell: bash
+        run: |
+          f=bambu/src/slic3r/GUI/DeviceWeb/CMakeLists.txt
+          v=$(sed -n 's/.*set(NODE_VERSION "\([^"]*\)").*/\1/p' "$f" | head -n1)
+          h=$(grep -F -A3 'NODE_ARCHIVE_NAME "node-v${NODE_VERSION}-win-x64.zip"' "$f" | sed -n 's/.*NODE_HASH "\([0-9a-f]*\)".*/\1/p' | head -n1)
+          test -n "$v" && test -n "$h"
+          echo "Node.js v$v, sha256 $h"
+          mkdir -p node-cache
+          curl -fsSL -o "node-cache/node-v$v-win-x64.zip" "https://nodejs.org/dist/v$v/node-v$v-win-x64.zip"
+          echo "$h  node-cache/node-v$v-win-x64.zip" | sha256sum -c -
+          (cd node-cache && /c/Windows/System32/tar.exe -xf "node-v$v-win-x64.zip" && rm "node-v$v-win-x64.zip")
+          test -f "node-cache/node-v$v-win-x64/node.exe"
+          "node-cache/node-v$v-win-x64/node.exe" --version
 
       - name: Build BambuStudio
         shell: pwsh
@@ -137,16 +184,91 @@ jobs:
           cp -R bambu/install-dir/. stage/bambu-slicer/
           cp bambu/LICENSE stage/bambu-slicer/LICENSE-BambuStudio.txt
           cp doto/server/printing/profiles/vendor/orca-pr13259/LICENSE.txt stage/bambu-slicer/LICENSE-OrcaSlicer-profiles.txt
-          {
-            echo "BambuStudio ${BAMBU_TAG} (${BAMBU_REPO}@${BAMBU_COMMIT}) — AGPL-3.0"
-            echo "DoToApp build: ${GITHUB_REPOSITORY}@${GITHUB_SHA} (engines/slicing/ = patch + script cài profile)"
-            echo "Mã nguồn tương ứng: https://github.com/${BAMBU_REPO}/tree/${BAMBU_COMMIT} + https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}/engines/slicing"
-          } > stage/bambu-slicer/SOURCE.txt
+          bash doto/engines/slicing/scripts/write-source-notice.sh > stage/bambu-slicer/SOURCE.txt
+
+      - name: Kiểm chứng slicing thật (Creator 5 / 5 Pro / Snapmaker U1)
+        shell: bash
+        working-directory: doto
+        run: |
+          exe=../stage/bambu-slicer/bambu-studio-console.exe
+          [ -f "$exe" ] || exe=../stage/bambu-slicer/bambu-studio.exe
+          npx tsx engines/slicing/scripts/slicer-smoke.ts --exe "$exe" --out ../smoke --label "Windows x64"
+
+      # Chẩn đoán (chỉ khi chạy tay workflow này, không ảnh hưởng kết quả): ca 4 đầu trên Windows lỗi 0xC0000374 (heap
+      # corruption). Bật full page heap để lệnh ghi tràn gây lỗi ngay, chạy dưới cdb với PDB của bản build để in stack.
+      - name: Chẩn đoán heap ca 4 đầu (page heap + cdb)
+        if: ${{ always() && github.event_name == 'workflow_dispatch' }}
+        continue-on-error: true
+        shell: bash
+        working-directory: doto
+        run: |
+          # Git Bash đổi tham số dạng "/p" thành đường dẫn — tắt chuyển đổi cho các lệnh Windows bên dưới
+          export MSYS2_ARG_CONV_EXCL='*'
+          dbg="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64"
+          if [ ! -f "$dbg/cdb.exe" ]; then echo "Không có cdb.exe"; ls "/c/Program Files (x86)/Windows Kits/10/" || true; exit 0; fi
+          exe=../stage/bambu-slicer/bambu-studio-console.exe
+          [ -f "$exe" ] || exe=../stage/bambu-slicer/bambu-studio.exe
+          "$dbg/gflags.exe" /p /enable "$(basename "$exe")" /full
+          pdbs=$(find ../bambu/build -iname '*.pdb' -path '*Release*' -printf '%h\n' 2>/dev/null | sort -u | head -n 5 | while read -r d; do cygpath -w "$d"; done | paste -sd ';' -)
+          echo "Symbol path: $pdbs"
+          export DOTO_SMOKE_DIAG_CMD=$(node -e 'console.log(JSON.stringify([process.argv[1], "-g", "-G", "-lines", "-y", process.argv[2], "-c", ".symopt+0x40; .ecxr; kb 60; q"]))' "$(cygpath -w "$dbg/cdb.exe")" "$pdbs")
+          DOTO_SMOKE_DIAG_ONLY=flashforge_creator_5 npx tsx engines/slicing/scripts/slicer-smoke.ts --exe "$exe" --out ../smoke-diag --label diag --diag-only
+          "$dbg/gflags.exe" /p /disable "$(basename "$exe")" || true
+
+      - name: Lưu kết quả kiểm chứng slicing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doto-slicer-smoke-windows-x64
+          path: smoke/
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: bambu-slicer-windows-x64
           path: stage/
+          if-no-files-found: error
+
+      - name: Bộ cài DoTo Slicer (setup.exe + portable.zip)
+        shell: pwsh
+        run: |
+          $nsis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $nsis) {
+            $candidate = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+            if (-not (Test-Path $candidate)) { choco install nsis -y --no-progress | Out-Null }
+            $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          } else { $makensis = $nsis.Source }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $tag = $env:DOTO_SLICER_TAG
+          & $makensis /V2 "/DVERSION=$tag" "/DSRCDIR=$env:GITHUB_WORKSPACE\stage\bambu-slicer" `
+            "/DOUTFILE=$env:GITHUB_WORKSPACE\release\DoTo-Slicer-$tag-windows-x64-setup.exe" `
+            "/DICON=$env:GITHUB_WORKSPACE\doto\engines\slicing\branding\doto-slicer.ico" doto\engines\slicing\installer\doto-slicer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis lỗi $LASTEXITCODE" }
+          New-Item -ItemType Directory -Force -Path portable | Out-Null
+          Copy-Item -Recurse stage\bambu-slicer "portable\DoTo Slicer"
+          Compress-Archive -Path "portable\DoTo Slicer" -DestinationPath "release\DoTo-Slicer-$tag-windows-x64-portable.zip"
+          Copy-Item smoke\slicer-smoke-report.md "release\DoTo-Slicer-$tag-slicing-check-windows-x64.md"
+          Get-ChildItem release | Format-Table Name, Length
+
+      - name: Cài im lặng, chạy CLI, gỡ cài đặt (bộ cài DoTo Slicer)
+        shell: pwsh
+        run: |
+          $tag = $env:DOTO_SLICER_TAG
+          $p = Start-Process -FilePath "release\DoTo-Slicer-$tag-windows-x64-setup.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Cài đặt lỗi $($p.ExitCode)" }
+          $dir = "$env:ProgramFiles\DoTo Slicer"
+          if (-not (Test-Path "$dir\bambu-studio.exe")) { throw "Thiếu $dir\bambu-studio.exe" }
+          if (-not (Test-Path "$dir\resources\profiles\Snapmaker.json")) { throw "Thiếu profile Snapmaker trong bản cài" }
+          if (-not (Test-Path "$dir\resources\profiles\Flashforge.json")) { throw "Thiếu profile Flashforge trong bản cài" }
+          $u = Start-Process -FilePath "$dir\uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          Start-Sleep -Seconds 5
+          if (Test-Path "$dir\bambu-studio.exe") { throw "Gỡ cài đặt chưa xóa file" }
+          Write-Output "Cài/gỡ DoTo Slicer: OK"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-doto-slicer-windows-x64
+          path: release/
           if-no-files-found: error
 
   macos:
@@ -189,9 +311,24 @@ jobs:
       - name: Áp patch
         run: bash doto/engines/slicing/scripts/apply-patches.sh doto/engines/slicing/patches bambu "$BAMBU_COMMIT"
 
-      - name: Cài profile Flashforge Creator 5 / 5 Pro
+      - name: Đổi icon/logo thành DoTo Slicer
+        shell: bash
+        run: bash doto/engines/slicing/scripts/apply-branding.sh bambu
+
+      - name: Cài profile Flashforge Creator 5 / 5 Pro + Snapmaker U1
         working-directory: doto
-        run: npx tsx engines/slicing/scripts/install-flashforge-profiles.ts --bambu-dir ../bambu
+        run: npx tsx engines/slicing/scripts/install-vendor-profiles.ts --bambu-dir ../bambu
+
+      # Khoá cache = hash nguồn deps/ (đã áp patch) tính MỘT lần trước khi build. Không dùng hashFiles('bambu/deps/**')
+      # ở bước lưu: sau khi build, deps/build chứa hàng chục nghìn file → hashFiles quá 120 giây và job lỗi.
+      - name: Khoá cache dependencies
+        id: deps-key
+        shell: bash
+        run: |
+          if command -v sha256sum >/dev/null; then S="sha256sum"; else S="shasum -a 256"; fi
+          h=$(cd bambu/deps && find . -path ./build -prune -o -type f -print | LC_ALL=C sort | tr '\n' '\0' | xargs -0 $S | $S | cut -c1-16)
+          echo "hash=$h" >> "$GITHUB_OUTPUT"
+          echo "deps hash: $h"
 
       - name: Cache dependencies
         id: cache-deps
@@ -199,7 +336,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: bambu/deps/build/${{ matrix.arch }}
-          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - name: Công cụ build (theo CI upstream, CMake 3.31)
         run: |
@@ -229,7 +366,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: bambu/deps/build/${{ matrix.arch }}
-          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ hashFiles('bambu/deps/**') }}
+          key: macos-${{ matrix.arch }}-bambustudio-deps-${{ env.BAMBU_COMMIT }}-${{ steps.deps-key.outputs.hash }}
 
       - name: Build BambuStudio
         working-directory: bambu
@@ -287,6 +424,21 @@ jobs:
           bash doto/engines/slicing/scripts/make-universal-app.sh in/arm64/BambuStudio.app in/x86_64/BambuStudio.app stage/bambu-slicer/BambuStudio.app
           lipo -info stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio
 
+      # Info.plist của bundle do CMake sinh (MacOSXBundleInfo) — đặt định danh DoTo Slicer trực tiếp rồi ký lại ad-hoc,
+      # để không dùng chung bundle id / tên với Bambu Studio gốc (cài song song được, cấu hình macOS riêng).
+      - name: Định danh DoTo Slicer trong Info.plist
+        run: |
+          APP=stage/bambu-slicer/BambuStudio.app
+          P="$APP/Contents/Info.plist"
+          echo "Trước: $(plutil -extract CFBundleIdentifier raw -o - "$P" 2>/dev/null || echo '<không có>')"
+          plutil -replace CFBundleIdentifier -string com.dotoapp.doto-slicer "$P"
+          plutil -replace CFBundleName -string "DoTo Slicer" "$P"
+          plutil -replace CFBundleDisplayName -string "DoTo Slicer" "$P"
+          plutil -lint "$P"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep "$APP"
+          echo "Sau: $(plutil -extract CFBundleIdentifier raw -o - "$P")"
+
       - name: Smoke test CLI (--help)
         continue-on-error: true
         run: |
@@ -297,15 +449,101 @@ jobs:
         run: |
           curl -fsSL "https://raw.githubusercontent.com/${BAMBU_REPO}/${BAMBU_COMMIT}/LICENSE" -o stage/bambu-slicer/LICENSE-BambuStudio.txt
           cp doto/server/printing/profiles/vendor/orca-pr13259/LICENSE.txt stage/bambu-slicer/LICENSE-OrcaSlicer-profiles.txt
-          {
-            echo "BambuStudio ${BAMBU_TAG} (${BAMBU_REPO}@${BAMBU_COMMIT}) — AGPL-3.0"
-            echo "DoToApp build: ${GITHUB_REPOSITORY}@${GITHUB_SHA} (engines/slicing/ = patch + script cài profile)"
-            echo "Mã nguồn tương ứng: https://github.com/${BAMBU_REPO}/tree/${BAMBU_COMMIT} + https://github.com/${GITHUB_REPOSITORY}/tree/${GITHUB_SHA}/engines/slicing"
-          } > stage/bambu-slicer/SOURCE.txt
+          bash doto/engines/slicing/scripts/write-source-notice.sh > stage/bambu-slicer/SOURCE.txt
           tar -C stage -czf bambu-slicer-macos-universal.tar.gz bambu-slicer
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Cài công cụ Node của DoToApp
+        working-directory: doto
+        run: npm ci --no-audit --no-fund
+
+      - name: Kiểm chứng slicing thật (Creator 5 / 5 Pro / Snapmaker U1)
+        working-directory: doto
+        run: npx tsx engines/slicing/scripts/slicer-smoke.ts --exe ../stage/bambu-slicer/BambuStudio.app/Contents/MacOS/BambuStudio --out ../smoke --label "macOS Universal (chạy trên $(uname -m))"
+
+      - name: Lưu kết quả kiểm chứng slicing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doto-slicer-smoke-macos-universal
+          path: smoke/
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
           name: bambu-slicer-macos-universal
           path: bambu-slicer-macos-universal.tar.gz
+          if-no-files-found: error
+
+      - name: Bộ cài DoTo Slicer (.dmg + .app.zip)
+        run: |
+          mkdir -p dmgroot release
+          ditto stage/bambu-slicer/BambuStudio.app "dmgroot/DoTo Slicer.app"
+          cp stage/bambu-slicer/LICENSE-*.txt stage/bambu-slicer/SOURCE.txt dmgroot/
+          ln -s /Applications dmgroot/Applications
+          codesign --verify --deep "dmgroot/DoTo Slicer.app"
+          lipo -info "dmgroot/DoTo Slicer.app/Contents/MacOS/BambuStudio"
+          id=$(plutil -extract CFBundleIdentifier raw -o - "dmgroot/DoTo Slicer.app/Contents/Info.plist"); echo "CFBundleIdentifier: $id"
+          test "$id" = com.dotoapp.doto-slicer
+          test -f "dmgroot/DoTo Slicer.app/Contents/Resources/profiles/Snapmaker.json"
+          test -f "dmgroot/DoTo Slicer.app/Contents/Resources/profiles/Flashforge.json"
+          hdiutil create -volname "DoTo Slicer" -srcfolder dmgroot -ov -format UDZO "release/DoTo-Slicer-${DOTO_SLICER_TAG}-macos-universal.dmg"
+          ditto -c -k --keepParent "dmgroot/DoTo Slicer.app" "release/DoTo-Slicer-${DOTO_SLICER_TAG}-macos-universal.app.zip"
+          cp smoke/slicer-smoke-report.md "release/DoTo-Slicer-${DOTO_SLICER_TAG}-slicing-check-macos-universal.md"
+          hdiutil verify "release/DoTo-Slicer-${DOTO_SLICER_TAG}-macos-universal.dmg"
+          ls -la release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-doto-slicer-macos-universal
+          path: release/
+          if-no-files-found: error
+
+  source:
+    name: Nguồn tương ứng AGPL (DoTo Slicer)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout DoToApp
+        uses: actions/checkout@v4
+        with:
+          path: doto
+
+      - name: Checkout BambuStudio (commit ghim)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.BAMBU_REPO }}
+          ref: ${{ env.BAMBU_COMMIT }}
+          path: bambu
+          lfs: true
+
+      - name: Đóng gói nguồn (BambuStudio ghim + patch/profile/script DoToApp)
+        run: |
+          test "$(git -C bambu rev-parse HEAD)" = "$BAMBU_COMMIT"
+          name="DoTo-Slicer-${DOTO_SLICER_TAG}-source"
+          mkdir -p "src/$name" release
+          tar -C bambu --exclude=.git -cf - . | tar -C "src/$name" -xf - --one-top-level=BambuStudio-${BAMBU_COMMIT}
+          mkdir -p "src/$name/doto"
+          cp -R doto/engines "src/$name/doto/"
+          mkdir -p "src/$name/doto/server/printing/profiles" "src/$name/doto/.github/workflows"
+          cp -R doto/server/printing/profiles/vendor "src/$name/doto/server/printing/profiles/"
+          cp doto/.github/workflows/build-slicer.yml "src/$name/doto/.github/workflows/"
+          cp doto/THIRD_PARTY_NOTICES.md "src/$name/doto/"
+          (cd doto && bash engines/slicing/scripts/write-source-notice.sh) > "src/$name/SOURCE.txt"
+          cat >> "src/$name/SOURCE.txt" <<'EOF'
+
+          Cách dựng lại: áp doto/engines/slicing/patches theo thứ tự trong series (scripts/apply-patches.sh),
+          chạy scripts/apply-branding.sh và scripts/install-vendor-profiles.ts (cần toàn bộ repo DoToApp tại commit trên),
+          rồi build như .github/workflows/build-slicer.yml.
+          EOF
+          tar -C src -czf "release/$name.tar.gz" "$name"
+          ls -la release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-doto-slicer-source
+          path: release/
           if-no-files-found: error

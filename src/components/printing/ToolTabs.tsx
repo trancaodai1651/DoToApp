@@ -122,7 +122,7 @@ export function FilamentTab({ target, toolMap, toolProfiles, busy, onToolProfile
                 <tr>
                   <th>Đầu in</th>
                   <th>Filament nguồn</th>
-                  <th>Profile Flashforge</th>
+                  <th>Profile máy đích</th>
                   <th>Nhiệt in</th>
                   <th>Nhiệt chờ</th>
                 </tr>
@@ -235,7 +235,9 @@ export function PrinterTab({ target }: PrinterTabProps) {
       <header className="surface-header">
         <div>
           <h2 className="surface-title">{target.displayName}</h2>
-          <p className="surface-subtitle">Thông số lấy nguyên từ profile chính thức Flashforge (OrcaSlicer PR #13259). Không có nguồn → để trống.</p>
+          <p className="surface-subtitle">
+            Thông số lấy nguyên từ profile chính thức của hãng ({target.printableArea.source ? `${target.printableArea.source.project} @ ${target.printableArea.source.commit.slice(0, 7)}` : 'không có nguồn'}). Không có nguồn → để trống.
+          </p>
         </div>
       </header>
       <div className="clean-table-wrap">

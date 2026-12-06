@@ -1,0 +1,222 @@
+diff --git a/src/libslic3r/Extruder.cpp b/src/libslic3r/Extruder.cpp
+index 887d7e1..9edd3e7 100644
+--- a/src/libslic3r/Extruder.cpp
++++ b/src/libslic3r/Extruder.cpp
+@@ -54,6 +54,13 @@ double& Extruder::share_retracted(unsigned int slot)
+     return m_share_retracted[slot];
+ }
+ 
++double& Extruder::share_E(unsigned int slot)
++{
++    if (slot >= m_share_E.size())
++        m_share_E.resize(slot + 1, 0.);
++    return m_share_E[slot];
++}
++
+ double Extruder::get_share_retracted_length() const
+ {
+     return share_retracted(retracted_slot_id());
+@@ -73,8 +80,8 @@ double Extruder::extrude(double dE)
+     // BBS
+     if (m_share_extruder) {
+         if (m_config->use_relative_e_distances)
+-            m_share_E[extruder_id()] = 0.;
+-        m_share_E[extruder_id()] += dE;
++            share_E(extruder_id()) = 0.;
++        share_E(extruder_id()) += dE;
+         m_absolute_E += dE;
+         if (dE < 0.)
+             share_retracted(retracted_slot_id()) -= dE;
+@@ -102,14 +109,14 @@ double Extruder::retract(double length, double restart_extra)
+     // BBS
+     if (m_share_extruder) {
+         if (m_config->use_relative_e_distances)
+-            m_share_E[extruder_id()] = 0.;
++            share_E(extruder_id()) = 0.;
+         const double retracted = share_retracted(retracted_slot_id());
+         double to_retract = std::max(0., length - retracted);
+         // A shorter no-op retract must not replace the restart extra of the retract that parked the filament.
+         if (to_retract > 0. || length + EPSILON >= retracted)
+             m_restart_extra = restart_extra;
+         if (to_retract > 0.) {
+-            m_share_E[extruder_id()]             -= to_retract;
++            share_E(extruder_id())             -= to_retract;
+             m_absolute_E          -= to_retract;
+             share_retracted(retracted_slot_id()) += to_retract;
+         }
+diff --git a/src/libslic3r/Extruder.hpp b/src/libslic3r/Extruder.hpp
+index b044ef3..17dc3af 100644
+--- a/src/libslic3r/Extruder.hpp
++++ b/src/libslic3r/Extruder.hpp
+@@ -19,7 +19,7 @@ public:
+     void   reset() {
+         // BBS
+         if (m_share_extruder) {
+-            m_share_E = { 0.,0.};
++            m_share_E.assign(m_share_E.size(), 0.);
+             m_share_retracted.assign(m_share_retracted.size(), 0.);
+         } else {
+             m_E             = 0;
+@@ -36,8 +36,8 @@ public:
+     double extrude(double dE);
+     double retract(double length, double restart_extra);
+     double unretract();
+-    double E() const { return m_share_extruder ? m_share_E[extruder_id()] : m_E; }
+-    void   reset_E() { m_E = 0.; m_share_E[extruder_id()] = 0.; }
++    double E() const { return m_share_extruder ? share_E(extruder_id()) : m_E; }
++    void   reset_E() { m_E = 0.; share_E(extruder_id()) = 0.; }
+     double e_per_mm(double mm3_per_mm) const { return mm3_per_mm * m_e_per_mm3; }
+     double e_per_mm3() const { return m_e_per_mm3; }
+     // Used filament volume in mm^3.
+@@ -72,6 +72,9 @@ private:
+     // Slot of m_share_retracted holding the park state of the filament path this filament belongs to.
+     unsigned int retracted_slot_id() const;
+     static double& share_retracted(unsigned int slot);
++    // DoTo Slicer: m_share_E is indexed by extruder_id() (reset_E() writes it even without a shared extruder);
++    // grow on demand like share_retracted() instead of assuming 2 extruders.
++    static double& share_E(unsigned int slot);
+ 
+     // Reference to GCodeWriter instance owned by GCodeWriter.
+     GCodeConfig *m_config;
+diff --git a/src/libslic3r/GCode/GCodeProcessor.cpp b/src/libslic3r/GCode/GCodeProcessor.cpp
+index e07b90d..196f49f 100644
+--- a/src/libslic3r/GCode/GCodeProcessor.cpp
++++ b/src/libslic3r/GCode/GCodeProcessor.cpp
+@@ -4317,6 +4317,7 @@ void GCodeProcessor::process_G1(const GCodeReader::GCodeLine& line)
+     }
+     else if (type == EMoveType::Unretract && m_flushing) {
+         int extruder_id = get_extruder_id();
++        ensure_extruder_slots(static_cast<size_t>(extruder_id));
+         float volume_flushed_filament = area_filament_cross_section * delta_pos[E];
+         if (m_remaining_volume[extruder_id] > volume_flushed_filament)
+         {
+@@ -4720,6 +4721,7 @@ void GCodeProcessor::process_VG1(const GCodeReader::GCodeLine& line)
+     }
+     else if (EMoveType::Unretract == type && m_virtual_flushing) {
+         int extruder_id = get_extruder_id();
++        ensure_extruder_slots(static_cast<size_t>(extruder_id));
+         float volume_flushed_filament = area_filament_cross_section * delta_pos[E];
+         if (m_remaining_volume[extruder_id] > volume_flushed_filament)
+         {
+@@ -6133,8 +6135,10 @@ void GCodeProcessor::process_filament_change(int id, int nozzle_id)
+     if (prev_filament_id == id && nozzle_id == -1)
+         return;
+ 
+-    if (prev_extruder_id != -1)
++    if (prev_extruder_id != -1) {
++        ensure_extruder_slots(static_cast<size_t>(prev_extruder_id));
+         m_last_filament_id[prev_extruder_id] = prev_filament_id;
++    }
+ 
+         std::optional<MultiNozzleUtils::NozzleInfo> target_nozzle_info;
+         // If nozzle_id is specified, try to get the nozzle info by nozzle_id
+@@ -6195,6 +6199,7 @@ void GCodeProcessor::process_filament_change(int id, int nozzle_id)
+         m_result.unlock();
+ 
+         if (new_extruder_id != -1) {
++            ensure_extruder_slots(static_cast<size_t>(new_extruder_id));
+             m_filament_id[new_extruder_id] = new_filament_id;
+         }
+         m_extruder_id = new_extruder_id;
+@@ -6518,6 +6523,7 @@ void GCodeProcessor::process_filaments(CustomGCode::Type code)
+         m_used_filaments.process_total_volume_cache(this);
+         //BBS: reset remaining filament
+         size_t last_extruder_id = get_extruder_id();
++        ensure_extruder_slots(last_extruder_id);
+         m_remaining_volume[last_extruder_id] = m_nozzle_volume[last_extruder_id];
+     }
+ }
+@@ -6672,13 +6678,28 @@ void GCodeProcessor::update_slice_warnings()
+     m_result.warnings.shrink_to_fit();
+ }
+ 
++// DoTo Slicer: these per-toolhead tables start with 2 slots (BambuStudio's largest printer); printers with
++// more independent toolheads (Flashforge Creator 5 / 5 Pro, Snapmaker U1: 4) need one slot per toolhead.
++void GCodeProcessor::ensure_extruder_slots(size_t extruder_id)
++{
++    const size_t slots = extruder_id + 1;
++    if (m_filament_id.size() < slots)
++        m_filament_id.resize(slots, static_cast<unsigned char>(-1));
++    if (m_last_filament_id.size() < slots)
++        m_last_filament_id.resize(slots, static_cast<unsigned char>(-1));
++    if (m_remaining_volume.size() < slots)
++        m_remaining_volume.resize(slots, 0.f);
++    if (m_nozzle_volume.size() < slots)
++        m_nozzle_volume.resize(slots, 0.f);
++}
++
+ int GCodeProcessor::get_filament_id(bool force_initialize)const
+ {
+     int extruder_id = get_extruder_id(force_initialize);
+     if (extruder_id == -1)
+         return force_initialize ? 0 : -1;
+ 
+-    if (m_filament_id[extruder_id] == (unsigned char)(-1))
++    if (static_cast<size_t>(extruder_id) >= m_filament_id.size() || m_filament_id[extruder_id] == (unsigned char)(-1))
+         return force_initialize ? 0 : -1;
+ 
+     return static_cast<int>(m_filament_id[extruder_id]);
+@@ -6690,7 +6711,7 @@ int GCodeProcessor::get_last_filament_id(bool force_initialize)const
+     if (extruder_id == -1)
+         return force_initialize ? 0 : -1;
+ 
+-    if (m_last_filament_id[extruder_id] == (unsigned char)(-1))
++    if (static_cast<size_t>(extruder_id) >= m_last_filament_id.size() || m_last_filament_id[extruder_id] == (unsigned char)(-1))
+         return force_initialize ? 0 : -1;
+ 
+     return static_cast<int>(m_last_filament_id[extruder_id]);
+diff --git a/src/libslic3r/GCode/GCodeProcessor.hpp b/src/libslic3r/GCode/GCodeProcessor.hpp
+index 968e2e9..7531c41 100644
+--- a/src/libslic3r/GCode/GCodeProcessor.hpp
++++ b/src/libslic3r/GCode/GCodeProcessor.hpp
+@@ -1572,6 +1572,7 @@ namespace Slic3r {
+         int get_last_filament_id(bool force_initialize = true) const;
+         //get current used extruder
+         int get_extruder_id(bool force_initialize = true)const;
++        void ensure_extruder_slots(size_t extruder_id);
+ 
+         int get_machine_config_idx(int filament_idx) const;
+    };
+diff --git a/src/libslic3r/GCodeWriter.cpp b/src/libslic3r/GCodeWriter.cpp
+index 9287238..294713d 100644
+--- a/src/libslic3r/GCodeWriter.cpp
++++ b/src/libslic3r/GCodeWriter.cpp
+@@ -71,11 +71,17 @@ void GCodeWriter::set_extruders(std::vector<unsigned int> extruder_ids)
+     std::sort(extruder_ids.begin(), extruder_ids.end());
+     m_curr_extruder_id = -1;
+     m_current_process_config_idx = 0;
+-    std::fill(m_curr_filament_extruder.begin(), m_curr_filament_extruder.end(), nullptr);
+     m_filament_extruders.clear();
+     m_filament_extruders.reserve(extruder_ids.size());
+     for (unsigned int extruder_id : extruder_ids)
+         m_filament_extruders.emplace_back(Extruder(extruder_id, &this->config, config.single_extruder_multi_material.value));
++    // DoTo Slicer: one slot per physical extruder actually used. Upstream keeps exactly 2 slots (enough for
++    // 2-extruder Bambu printers); toolchange() writes m_curr_filament_extruder[extruder_id()] and overflows the
++    // heap on printers with more independent extruders (Flashforge Creator 5 / 5 Pro, Snapmaker U1: 4).
++    size_t extruder_slots = 2;
++    for (const Extruder &e : m_filament_extruders)
++        extruder_slots = std::max<size_t>(extruder_slots, size_t(e.extruder_id()) + 1);
++    m_curr_filament_extruder.assign(extruder_slots, nullptr);
+ 
+     /*  we enable support for multiple extruder if any extruder greater than 0 is used
+         (even if prints only uses that one) since we need to output Tx commands
+@@ -422,6 +428,9 @@ std::string GCodeWriter::toolchange(unsigned int filament_id, unsigned int nozzl
+     auto filament_extruder_iter = Slic3r::lower_bound_by_predicate(m_filament_extruders.begin(), m_filament_extruders.end(), [filament_id](const Extruder &e) { return e.id() < filament_id; });
+     assert(filament_extruder_iter != m_filament_extruders.end() && filament_extruder_iter->id() == filament_id);
+     m_curr_extruder_id = filament_extruder_iter->extruder_id();
++    // DoTo Slicer: never write past the slot table (see set_extruders()).
++    if (size_t(m_curr_extruder_id) >= m_curr_filament_extruder.size())
++        m_curr_filament_extruder.resize(size_t(m_curr_extruder_id) + 1, nullptr);
+     m_curr_filament_extruder[m_curr_extruder_id] = &*filament_extruder_iter;
+     m_current_process_config_idx = get_process_config_idx(this->config, filament_id);
+ 
+@@ -1083,7 +1092,8 @@ void GCodeWriter::init_extruder(unsigned int filament_id,unsigned int nozzle_id)
+     if (m_curr_extruder_id == -1 && filament_id != -1) {
+         auto filament_extruder_iter = Slic3r::lower_bound_by_predicate(m_filament_extruders.begin(), m_filament_extruders.end(), [filament_id](const Extruder &e) { return e.id() < filament_id; });
+         assert(filament_extruder_iter != m_filament_extruders.end() && filament_extruder_iter->id() == filament_id);
+-        m_curr_extruder_id = nozzle_id>0;
++        // DoTo Slicer: with more than 2 extruders use the filament's physical extruder, like toolchange() does.
++        m_curr_extruder_id = m_curr_filament_extruder.size() > 2 ? int(filament_extruder_iter->extruder_id()) : int(nozzle_id > 0);
+         m_curr_filament_extruder[m_curr_extruder_id] = &*filament_extruder_iter;
+         m_current_process_config_idx = get_process_config_idx(this->config, filament_id);
+     }

@@ -1,4 +1,4 @@
-# 3D Printing Studio — Tương thích Bambu Studio → Flashforge Creator 5 / 5 Pro
+# 3D Printing Studio — Tương thích Bambu Studio → Flashforge Creator 5 / 5 Pro, Snapmaker U1
 
 Tài liệu mô tả chính xác những gì phân hệ in 3D làm được, nguồn dữ liệu, và những gì **chưa** làm / **chưa xác minh**.
 
@@ -9,6 +9,8 @@ Tài liệu mô tả chính xác những gì phân hệ in 3D làm được, ngu
 | Thông số Creator 5 / 5 Pro (vùng in, số đầu in, giới hạn tốc độ/gia tốc, layer height, G-code start/end…) | OrcaSlicer PR #13259 (Flashforge đóng góp) — `resources/profiles/Flashforge/machine/Flashforge Creator 5 {,Pro }0.4 nozzle.json` (+ cha theo `inherits`) | `ab0540662ccfa497413e9e65eb13ea770b318cc4` |
 | Process mặc định, nhiệt chờ (`ooze_prevention = 1`, `standby_temperature_delta = -80`) | `resources/profiles/Flashforge/process/0.20mm Standard @FF C5.json` | cùng commit |
 | Filament (nhiệt in, dải nhiệt, lưu lượng tối đa, nhiệt bàn) | `resources/profiles/Flashforge/filament/* @FF C5(P).json` → cha `OrcaFilamentLibrary/filament/…` | cùng commit |
+| Thông số Snapmaker U1 (vùng in, 4 đầu in thay đầu, đầu phun 0.2/0.4/0.6/0.8, G-code start/end/đổi đầu Klipper) | OrcaSlicer `main` — `resources/profiles/Snapmaker/machine/Snapmaker U1 (<d> nozzle).json` → `fdm_U1` → `fdm_toolchanger` → `fdm_klipper` | `e20db290c41acd72df61a58591706f24c2b05640` |
+| Process/filament Snapmaker U1 | `Snapmaker/process/0.xx Standard @Snapmaker U1 (<d> nozzle).json`; `Snapmaker/filament/Generic * @U1 <d> nozzle.json`, `Snapmaker {ABS,ASA} @U1.json` → cha `OrcaFilamentLibrary/…` cùng commit | cùng commit |
 | Tên khoá cấu hình, bố cục 3MF, cờ CLI, mã thoát | BambuStudio `src/libslic3r/PrintConfig.cpp`, `Format/bbs_3mf.cpp`, `Config.cpp`, `Utils.hpp` | tag `v02.09.02.62` = `23a33758933e712c6041e1f8f135f7d6b50004aa` |
 
 Repo `FlashForge/Orca-Flashforge` không cần dùng vì PR #13259 đã có đủ dữ liệu Creator 5 / 5 Pro.
@@ -23,6 +25,14 @@ Một số giá trị đã xác nhận từ profile: vùng in 256 × 256 mm, cao
 `machine_max_speed_x/y` 600 mm/s, `machine_max_speed_z` 20 mm/s; gia tốc đùn 30000, di chuyển 20000 mm/s²;
 layer height 0.08–0.28 mm (đầu 0.4); `gcode_flavor = klipper`; Creator 5: `support_chamber_temp_control = 0`,
 Creator 5 Pro: `support_chamber_temp_control = 1`, `support_air_filtration = 1`.
+
+Snapmaker U1 (đã xác nhận từ profile): vùng in 0.5–270.5 × 1–271 mm (270 × 270), cao 270.05 mm; 4 đầu in;
+layer height 0.08–0.32 mm (đầu 0.4); `gcode_flavor = klipper`; `ooze_prevention = 1`, `standby_temperature_delta = -150`
+(process 0.20 Standard); `support_chamber_temp_control` **không có** trong chuỗi profile → để trống kèm cảnh báo.
+Filament theo đầu phun: Generic PLA / PLA High Speed / PETG / PETG HF có cả 0.2–0.8; PLA-CF, PETG-CF, TPU chỉ 0.4–0.8;
+Snapmaker ABS/ASA @U1 khai báo `compatible_printers` chỉ có đầu phun 0.4 → DoToApp không đề xuất ở đầu phun khác.
+Macro riêng trong G-code mẫu của U1 (`PRINT_START`, `SM_PRINT_*`, `DEFECT_DETECTION_*`…) được bộ kiểm tra G-code coi là
+đã biết **chỉ cho máy U1**.
 
 ## 2. Đọc 3MF (`server/printing/threemf/reader.ts`)
 
@@ -104,8 +114,9 @@ báo. Vị trí trên plate ≥ 2 do slicer sắp xếp lại (chưa xác minh).
 | Ánh xạ T0–T3, báo cáo, ghi 3MF mới | DONE — file xuất **chưa slice** |
 | Kiểm tra G-code tĩnh, tính giá, preset | DONE |
 | Nhập STL/OBJ, xem trước three.js | DONE |
-| Slicer sidecar adapter | DONE (logic, argv, timeout, huỷ) — **chưa chạy với BambuStudio thật** |
-| Workflow build sidecar | PARTIAL — YAML hợp lệ, **chưa chạy** |
-| BambuStudio nạp profile Flashforge / slice đúng 4 đầu in | NOT VERIFIED |
+| Máy đích Snapmaker U1 (thông số có nguồn, đầu phun theo máy, filament tôn trọng `compatible_printers`, chuyển đổi 3MF) | DONE (test + E2E) |
+| Slicer adapter (DoTo Slicer CLI) | DONE (logic, argv, timeout, huỷ) — slicing thật kiểm bằng `slicer-smoke.ts` trong CI |
+| Build DoTo Slicer | macOS arm64 + x86_64 + Universal: DONE (CI run 47472097484). Windows x64: đang kiểm lại sau khi sửa Boost.Locale |
+| DoTo Slicer nạp profile Flashforge / Snapmaker, slice 1 đầu và 4 đầu | Xác định bằng báo cáo `DoTo-Slicer-<tag>-slicing-check-*.md` của release; chưa có kết quả → NOT VERIFIED |
 | Hiệu chuẩn, gửi lệnh in tới máy, giám sát máy | PLANNED |
 | Test phần cứng | NOT RUN (đánh dấu `skip` trong test) |

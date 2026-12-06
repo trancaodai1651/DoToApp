@@ -95,11 +95,11 @@ export function buildToolMap(filaments: FilamentInfo[], options: ToolMapOptions)
       mergedColors.push({ tool, colors });
       toolWarnings.push(`T${tool} gộp ${colors.length} màu (${colors.join(', ')}) theo lựa chọn của người dùng.`);
     }
-    const profileName = options.toolProfiles?.[tool] ?? (src[0] ? targetFilamentFor(options.targetId, src[0].type) : null);
+    const profileName = options.toolProfiles?.[tool] ?? (src[0] ? targetFilamentFor(options.targetId, src[0].type, options.nozzle ?? 0.4) : null);
     let nozzleTemperature: SourcedValue<number> = { value: null, source: null, warning: 'Đầu in không dùng' };
     let standbyTemperature: SourcedValue<number> = { value: null, source: null, warning: 'Đầu in không dùng' };
     if (src.length > 0 && !profileName) {
-      toolWarnings.push(`Không có profile Flashforge cho vật liệu "${src[0].type ?? '?'}" — cần chọn thủ công.`);
+      toolWarnings.push(`Không có profile filament của máy đích cho vật liệu "${src[0].type ?? '?'}" — cần chọn thủ công.`);
       nozzleTemperature = { value: null, source: null, warning: 'Chưa có profile filament đích' };
       standbyTemperature = { value: null, source: null, warning: 'Chưa có profile filament đích' };
     } else if (profileName) {

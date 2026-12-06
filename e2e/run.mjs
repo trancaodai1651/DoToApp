@@ -97,6 +97,23 @@ try {
   }
   check('Mọi màn hình hiển thị tiêu đề', true, `${tabs.length} màn hình`);
 
+  // 2b. 3D Printing Studio: chọn Snapmaker U1 → danh sách đầu phun theo máy (có 0.2 mm), thông số từ profile U1
+  await page.goto(`${base}/#/printing_studio`);
+  const targetSelect = page.locator('label.field-group', { hasText: 'Máy đích' }).locator('select');
+  await targetSelect.waitFor({ timeout: 15_000 });
+  await page.waitForFunction(() => {
+    const sel = [...document.querySelectorAll('label.field-group')].find((l) => l.textContent?.includes('Máy đích'))?.querySelector('select');
+    return !!sel && !sel.disabled && sel.options.length >= 3;
+  }, null, { timeout: 15_000 });
+  await targetSelect.selectOption('snapmaker_u1');
+  const nozzleOptions = await page
+    .locator('label.field-group', { hasText: 'Đầu phun' })
+    .locator('select option')
+    .evaluateAll((opts) => opts.map((o) => o.getAttribute('value')));
+  await page.getByRole('heading', { name: 'Snapmaker U1' }).first().waitFor({ timeout: 15_000 }).catch(() => {});
+  await page.screenshot({ path: path.join(SHOTS, '29-printing-snapmaker-u1.png') });
+  check('3D Printing: chọn Snapmaker U1, đầu phun 0.2/0.4/0.6/0.8', JSON.stringify(nozzleOptions) === JSON.stringify(['0.2', '0.4', '0.6', '0.8']), JSON.stringify(nozzleOptions));
+
   // 3. AI Manager: xem kế hoạch
   await page.goto(`${base}/#/ai_manager`);
   await page.locator('textarea').first().fill('Tính giá bán tối ưu cho cà phê rồi báo cáo hệ thống CPU RAM');

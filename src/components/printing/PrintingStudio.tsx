@@ -248,8 +248,8 @@ export default function PrintingStudio() {
         <div>
           <h1 className="page-h1">3D Printing Studio</h1>
           <p className="page-lead">
-            Mở dự án Bambu Studio (.3mf) và chuyển cho Flashforge Creator 5 / 5 Pro (4 đầu in độc lập T0–T3). Thông số máy lấy từ profile chính thức
-            Flashforge; mọi phần chưa triển khai/chưa xác minh được ghi rõ.
+            Mở dự án Bambu Studio (.3mf) và chuyển cho Flashforge Creator 5 / 5 Pro hoặc Snapmaker U1 (4 đầu in T0–T3). Thông số máy lấy từ
+            profile chính thức của hãng; mọi phần chưa triển khai/chưa xác minh được ghi rõ.
           </p>
         </div>
         <span className={live ? 'badge badge-profit' : 'badge badge-neutral'}>{live ? 'Worker đã kết nối' : 'Đang kiểm tra…'}</span>
@@ -271,11 +271,14 @@ export default function PrintingStudio() {
               disabled={!live || busy}
               onChange={(e) => {
                 const id = e.target.value as PrinterTargetId;
+                const supported = targets.find((t) => t.id === id)?.nozzles ?? [0.4];
+                const nz = supported.includes(nozzle) ? nozzle : supported.includes(0.4) ? 0.4 : supported[0];
                 setTargetId(id);
+                setNozzle(nz);
                 setToolProfiles({});
                 setComparison(null);
                 setToolMap(null);
-                loadTarget(id, nozzle);
+                loadTarget(id, nz);
               }}
             >
               {targets.map((t) => (
@@ -298,7 +301,7 @@ export default function PrintingStudio() {
                 loadTarget(targetId, nz);
               }}
             >
-              {[0.4, 0.6, 0.8].map((n) => (
+              {(targets.find((t) => t.id === targetId)?.nozzles ?? [0.4]).map((n) => (
                 <option key={n} value={n}>
                   {n} mm
                 </option>

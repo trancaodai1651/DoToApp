@@ -54,7 +54,7 @@ function buildTargetMap(ctx: ConversionContext): { map: Map<string, TargetValue>
   const warnings: string[] = [];
   const nozzle = ctx.nozzle ?? 0.4;
   const machine = resolvedMachine(ctx.targetId, nozzle);
-  const process = resolvedProcess(nozzle);
+  const process = resolvedProcess(ctx.targetId, nozzle);
   const map = new Map<string, TargetValue>();
   const put = (profile: ResolvedProfile) => {
     for (const [key, value] of Object.entries(profile.values)) {
@@ -86,7 +86,7 @@ function buildTargetMap(ctx: ConversionContext): { map: Map<string, TargetValue>
     .filter((v): v is number => v !== null);
   if (missing.length > 0) {
     warnings.push(
-      `Filament ${missing.join(', ')} không có profile Flashforge khớp — các khoá filament giữ giá trị nguồn (đã kẹp) cho tới khi người dùng chọn profile.`
+      `Filament ${missing.join(', ')} không có profile filament của máy đích khớp — các khoá filament giữ giá trị nguồn (đã kẹp) cho tới khi người dùng chọn profile.`
     );
   }
   for (const key of filamentKeys) {
@@ -362,7 +362,7 @@ export function buildUniversalPreset(
 ): UniversalPreset {
   const nozzle = ctx.nozzle ?? 0.4;
   const machine = resolvedMachine(ctx.targetId, nozzle);
-  const process = resolvedProcess(nozzle);
+  const process = resolvedProcess(ctx.targetId, nozzle);
   const byKey = new Map(comparison.rows.map((r) => [r.key, r]));
   const pick = (keys: Iterable<string>) => {
     const values: Record<string, SettingValue> = {};

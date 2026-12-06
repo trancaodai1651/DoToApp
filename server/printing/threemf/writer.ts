@@ -8,8 +8,8 @@ import type {
   ToolAssignmentInput,
   ToolMapResult,
 } from '../../../shared/printing/types';
-import { getPrinterTarget, resolvedMachine, resolvedProcess, type NozzleVariant } from '../profiles/targets';
-import { BAMBU_STUDIO_PIN, ORCA_PR13259 } from '../profiles/sources';
+import { getPrinterTarget, resolvedMachine, resolvedProcess, targetProfileSource, type NozzleVariant } from '../profiles/targets';
+import { BAMBU_STUDIO_PIN } from '../profiles/sources';
 import { buildTargetProjectSettings, compareSettings } from '../settings/converter';
 import { buildToolMap, filamentProfilesFromToolMap } from '../toolmap';
 import { writeZip } from '../zip';
@@ -184,7 +184,7 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
   }
 
   const machine = resolvedMachine(options.targetId, nozzle);
-  const process = resolvedProcess(nozzle);
+  const process = resolvedProcess(options.targetId, nozzle);
   const profileSources = [...machine.chain, ...process.chain];
 
   const baseReport = (): CompatibilityReport => ({
@@ -254,6 +254,15 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
     filament_map: toolMap.assignments.map((a) => String(a.tool + 1)),
     filament_map_mode: 'Manual',
   });
+  // Ma trận xả nhựa của dự án nguồn có kích thước theo số đầu in của máy NGUỒN; BambuStudio cắt ma trận theo số đầu
+  // của máy đích nên ma trận cũ làm CLI crash với máy 4 đầu (FilamentGroup::calc_one_change_budget, CI run 47556696820).
+  // Bỏ để BambuStudio tự tính lại theo filament_colour + số đầu in của máy đích (BambuStudio.cpp: khi thiếu ma trận).
+  for (const key of ['flush_volumes_matrix', 'flush_multiplier', 'flush_multiplier_fast']) {
+    if (key in projectSettings) {
+      delete projectSettings[key];
+      warnings.push(`Bỏ ${key} của dự án nguồn — DoTo Slicer tự tính lại cho ${target.displayName}.`);
+    }
+  }
 
   const removed: string[] = [];
   const removedSet = new Set<string>();
@@ -305,7 +314,7 @@ export function convert3mf(source: Uint8Array | ThreeMfReadResult, sourceBytes: 
     target: options.targetId,
     machineProfile: target.machineProfileName,
     processProfile: target.processProfileName,
-    profileOrigin: { ...ORCA_PR13259 },
+    profileOrigin: { ...targetProfileSource(options.targetId) },
     slicerPin: { ...BAMBU_STUDIO_PIN },
     toolMap: toolMap.assignments,
     calibrated: false,

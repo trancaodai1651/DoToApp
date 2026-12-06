@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { NOZZLE_VARIANTS, isPrinterTargetId, type NozzleVariant } from './profiles/targets';
+import { isNozzleSupported, isPrinterTargetId, printerTargetIdList, targetNozzles, type NozzleVariant } from './profiles/targets';
 import type { PrinterTargetId } from '../../shared/printing/types';
 import { NonRetryableError, type ExecutionContext, type TaskHandler } from '../core/scheduler';
 import { runProcess } from '../core/supervisor';
@@ -28,9 +28,11 @@ function params(ctx: ExecutionContext): { id: string; targetId: PrinterTargetId;
   const id = String(ctx.task.input.printingProjectId ?? '');
   if (!id) throw new NonRetryableError('Cần printingProjectId (tải file lên 3D Printing Studio trước)');
   const targetId = ctx.task.input.targetId ?? 'flashforge_creator_5_pro';
-  if (!isPrinterTargetId(targetId)) throw new NonRetryableError('targetId phải là máy Flashforge Creator 5 hoặc 5 Pro');
-  const nozzle = Number(ctx.task.input.nozzle ?? 0.4) as NozzleVariant;
-  if (!NOZZLE_VARIANTS.includes(nozzle)) throw new NonRetryableError(`nozzle phải là ${NOZZLE_VARIANTS.join(', ')}`);
+  if (!isPrinterTargetId(targetId)) throw new NonRetryableError(`targetId phải là một trong: ${printerTargetIdList()}`);
+  const nozzle = Number(ctx.task.input.nozzle ?? 0.4);
+  if (!isNozzleSupported(targetId, nozzle)) {
+    throw new NonRetryableError(`nozzle phải là ${targetNozzles(targetId).join(', ')} cho máy ${targetId}`);
+  }
   return { id, targetId, nozzle };
 }
 
