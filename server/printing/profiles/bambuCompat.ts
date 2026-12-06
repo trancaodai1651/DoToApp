@@ -28,6 +28,81 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex').slice(0,
 const asArray = (v: unknown): string[] | null => (Array.isArray(v) ? v.map(String) : null);
 const repeat = <T>(n: number, v: T): T[] => Array.from({ length: n }, () => v);
 
+/**
+ * Danh sách khoá "theo variant đầu in" của BambuStudio v02.09.02.62 (src/libslic3r/PrintConfig.cpp:
+ * print_options_with_variant, printer_options_with_variant_1/2). BambuStudio đọc nhiều khoá này bằng .values[i]
+ * không kiểm biên — thiếu phần tử cho đầu 2–4 là đọc ngoài vùng nhớ (page heap + cdb, CI run 47602290668).
+ */
+// Giá trị = mặc định của BambuStudio (set_default_value trong PrintConfig.cpp). Khoá profile không khai báo thì
+// BambuStudio vẫn dùng đúng giá trị này, nhưng chỉ 1 phần tử → điền đủ 1 giá trị/variant để không đọc ngoài vùng nhớ.
+const PRINT_VARIANT_DEFAULTS: Record<string, string> = {
+  initial_layer_speed: '30', initial_layer_infill_speed: '60', outer_wall_speed: '60', inner_wall_speed: '60',
+  small_perimeter_speed: '50%', small_perimeter_threshold: '0', sparse_infill_speed: '100', internal_solid_infill_speed: '100',
+  vertical_shell_speed: '80%', top_surface_speed: '100', enable_overhang_speed: '1', overhang_1_4_speed: '0',
+  overhang_2_4_speed: '0', overhang_3_4_speed: '0', overhang_4_4_speed: '0', overhang_totally_speed: '10',
+  enable_height_slowdown: '0', slowdown_start_height: '0', slowdown_start_speed: '1000', slowdown_start_acc: '100000',
+  slowdown_end_height: '400', slowdown_end_speed: '1000', slowdown_end_acc: '100000', bridge_speed: '25',
+  gap_infill_speed: '30', support_speed: '80', support_interface_speed: '80', travel_speed: '120', travel_speed_z: '0',
+  default_acceleration: '500', travel_acceleration: '500', travel_short_distance_acceleration: '250',
+  initial_layer_travel_acceleration: '500', initial_layer_acceleration: '300', outer_wall_acceleration: '500',
+  inner_wall_acceleration: '0', sparse_infill_acceleration: '100%', top_surface_acceleration: '500',
+  top_solid_infill_flow_ratio: '1',
+};
+const PRINTER_VARIANT_DEFAULTS: Record<string, string> = {
+  nozzle_volume: '0', retraction_length: '0.8', z_hop: '0.4', retract_lift_above: '0', retract_lift_below: '0',
+  z_hop_types: 'Spiral Lift', retraction_speed: '30', deretraction_speed: '0', retraction_minimum_travel: '2',
+  retract_when_changing_layer: '0', wipe: '0', wipe_distance: '2', retract_before_wipe: '100%',
+  retract_length_toolchange: '10', retract_restart_extra: '0', retract_restart_extra_toolchange: '0',
+  long_retractions_when_cut: '0', retraction_distances_when_cut: '18', hotend_cooling_rate: '2',
+  hotend_cooling_rate_on_rack: '2', hotend_heating_rate: '2', nozzle_flush_dataset: '0',
+};
+/** Mỗi variant 2 giá trị (thường / stealth). */
+const PRINTER_VARIANT_PAIR_KEYS = [
+  'machine_max_acceleration_x', 'machine_max_acceleration_y', 'machine_max_acceleration_z', 'machine_max_acceleration_e',
+  'machine_max_acceleration_extruding', 'machine_max_acceleration_retracting', 'machine_max_acceleration_travel',
+  'machine_max_speed_x', 'machine_max_speed_y', 'machine_max_speed_z', 'machine_max_speed_e', 'machine_max_jerk_x',
+  'machine_max_jerk_y', 'machine_max_jerk_z', 'machine_max_jerk_e',
+];
+
+/**
+ * Khoá theo filament BambuStudio đọc bằng .values[filament_id] không kiểm biên (Print.cpp _make_wipe_tower,
+ * GCode.cpp, PrintObject.cpp …) mà profile OrcaSlicer không có. Giá trị = mặc định của BambuStudio (PrintConfig.cpp);
+ * override tốc độ overhang theo filament tắt = dùng tốc độ của process, đúng như profile gốc.
+ */
+const FILAMENT_DEFAULTS: Record<string, string[]> = {
+  filament_prime_volume: ['45'],
+  filament_prime_volume_nc: ['60'],
+  filament_tower_interface_pre_extrusion_length: ['0'],
+  filament_printable: ['3'],
+  filament_is_mixed: ['0'],
+  filament_mixed_components: [''],
+  override_process_overhang_speed: ['0'],
+  filament_enable_overhang_speed: ['0'],
+};
+
+/** Kéo dài mảng (hoặc giá trị đơn) tới `len` phần tử bằng cách lặp phần tử cuối. */
+function padTo(value: unknown, len: number): string[] | null {
+  const arr = Array.isArray(value) ? value.map(String) : value === undefined || value === null ? null : [String(value)];
+  if (!arr || arr.length === 0 || arr.length >= len) return null;
+  return [...arr, ...repeat(len - arr.length, arr[arr.length - 1])];
+}
+
+/** Mỗi khoá theo variant có đủ `len` giá trị: kéo dài giá trị của profile, hoặc điền mặc định BambuStudio nếu thiếu. */
+function fillVariantKeys(json: Record<string, unknown>, defaults: Record<string, string>, len: number, reason: string, out: BambuAdaptation[]): void {
+  for (const [key, def] of Object.entries(defaults)) {
+    if (json[key] === undefined) {
+      json[key] = repeat(len, def);
+      out.push({ key, change: `thêm ${len} × ${def} (mặc định BambuStudio, 1/variant)`, reason });
+      continue;
+    }
+    const padded = padTo(json[key], len);
+    if (padded) {
+      json[key] = padded;
+      out.push({ key, change: `kéo dài tới ${len} giá trị (1/variant)`, reason });
+    }
+  }
+}
+
 /** Thêm khoá đầu in theo mô hình variant của BambuStudio cho máy nhiều đầu (chỉ khi profile chưa có). */
 function adaptMultiExtruderMachine(json: Record<string, unknown>, out: BambuAdaptation[]): void {
   const nozzles = asArray(json.nozzle_diameter);
@@ -76,6 +151,16 @@ function adaptMultiExtruderMachine(json: Record<string, unknown>, out: BambuAdap
     set('printer_extruder_id', Array.from({ length: n }, (_, i) => String(i + 1)), `1…${n}, mỗi đầu một variant`);
     set('printer_extruder_variant', repeat(n, 'Direct Drive Standard'), `${n} × Direct Drive Standard`);
     set('extruder_variant_list', repeat(n, 'Direct Drive Standard'), `${n} × Direct Drive Standard`);
+  }
+  // Mỗi khoá theo variant phải đủ phần tử cho mọi variant (printer_extruder_variant)
+  const variants = asArray(json.printer_extruder_variant)?.length ?? n;
+  fillVariantKeys(json, PRINTER_VARIANT_DEFAULTS, variants, reason, out);
+  for (const key of PRINTER_VARIANT_PAIR_KEYS) {
+    const cur = asArray(json[key]);
+    if (!cur || cur.length >= variants * 2) continue;
+    const pair = cur.length >= 2 ? cur.slice(0, 2) : [cur[0], cur[0]];
+    json[key] = Array.from({ length: variants }, () => pair).flat();
+    out.push({ key, change: `lặp cặp (thường, stealth) cho ${variants} variant`, reason });
   }
 }
 
@@ -173,7 +258,17 @@ function adaptSnapmakerTemplates(json: Record<string, unknown>, out: BambuAdapta
 }
 
 /** Chỉnh process: BambuStudio không cho ooze prevention cùng prime tower; tắt tính năng chỉ BambuStudio có bị lỗi. */
-function adaptProcess(json: Record<string, unknown>, vendor: string, out: BambuAdaptation[]): void {
+function adaptProcess(json: Record<string, unknown>, vendor: string, extruders: number, out: BambuAdaptation[]): void {
+  if (extruders > 1) {
+    const reason = 'BambuStudio đọc tốc độ/gia tốc process theo variant đầu in; thiếu phần tử cho đầu 2–N là đọc ngoài vùng nhớ';
+    if (json.print_extruder_id === undefined) {
+      json.print_extruder_id = Array.from({ length: extruders }, (_, i) => String(i + 1));
+      json.print_extruder_variant = repeat(extruders, 'Direct Drive Standard');
+      out.push({ key: 'print_extruder_id', change: `1…${extruders}, mỗi đầu một variant (Direct Drive Standard)`, reason });
+    }
+    const variants = asArray(json.print_extruder_variant)?.length ?? extruders;
+    fillVariantKeys(json, PRINT_VARIANT_DEFAULTS, variants, reason, out);
+  }
   // detect_floating_vertical_shell chỉ có ở BambuStudio (mặc định bật; OrcaSlicer không có tính năng này nên profile
   // chính thức không khai báo). Đường đi của nó (FillFloatingConcentric::resplit_order_loops → EdgeGrid::Grid::
   // has_intersecting_edges) đọc ngoài vùng nhớ — page heap + cdb trên CI (run 47593621575) dừng đúng tại đó; đây là
@@ -200,14 +295,21 @@ function adaptProcess(json: Record<string, unknown>, vendor: string, out: BambuA
 export function adaptForBambuStudio(
   json: Record<string, unknown>,
   kind: 'machine' | 'process' | 'filament',
-  vendor: string
+  vendor: string,
+  extruders = 1
 ): BambuAdaptation[] {
   const out: BambuAdaptation[] = [];
   if (kind === 'machine') {
     adaptMultiExtruderMachine(json, out);
     if (vendor === 'Snapmaker') adaptSnapmakerTemplates(json, out);
   } else if (kind === 'process') {
-    adaptProcess(json, vendor, out);
+    adaptProcess(json, vendor, extruders, out);
+  } else {
+    for (const [key, value] of Object.entries(FILAMENT_DEFAULTS)) {
+      if (json[key] !== undefined) continue;
+      json[key] = value;
+      out.push({ key, change: `thêm mặc định BambuStudio ${JSON.stringify(value)}`, reason: 'BambuStudio đọc khoá theo filament này không kiểm biên; profile OrcaSlicer không có' });
+    }
   }
   return out;
 }

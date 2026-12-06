@@ -45,13 +45,28 @@ export function flattenProfile(name: string, kind: ProfileKind, options: { from?
   if (typeof resolved.values.setting_id === 'string') json.setting_id = resolved.values.setting_id;
   if (typeof resolved.values.version === 'string') json.version = resolved.values.version;
   const vendor = /resources\/profiles\/([^/]+)\//.exec(resolved.chain[0]?.file ?? '')?.[1] ?? '';
-  const adaptations = adaptForBambuStudio(json, kind, vendor);
+  const adaptations = adaptForBambuStudio(json, kind, vendor, kind === 'process' ? processExtruderCount(json) : 1);
   return {
     json: Object.fromEntries(Object.entries(json).sort(([a], [b]) => a.localeCompare(b))),
     droppedKeys: dropped.sort(),
     sources: resolved.chain.map((s) => s.file),
     adaptations,
   };
+}
+
+/** Số đầu in lớn nhất trong các máy process này tương thích (compatible_printers), mặc định 1. */
+function processExtruderCount(json: Record<string, unknown>): number {
+  const printers = Array.isArray(json.compatible_printers) ? json.compatible_printers.map(String) : [];
+  let max = 1;
+  for (const name of printers) {
+    try {
+      const nozzles = resolveProfile(name).values.nozzle_diameter;
+      if (Array.isArray(nozzles)) max = Math.max(max, nozzles.length);
+    } catch {
+      // máy không có trong dữ liệu đã ghim — bỏ qua
+    }
+  }
+  return max;
 }
 
 const SAFE_FILE = (name: string) => name.replace(/[^a-zA-Z0-9 ._@-]/g, '_');

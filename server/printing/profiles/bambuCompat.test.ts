@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { BAMBU_CONFIG_KEYS } from '../settings/bambuConfigKeys';
 import { flattenProfile } from './export';
-import { machineProfileName, processProfileName, PRINTER_TARGET_IDS, targetNozzles } from './targets';
+import { machineProfileName, processProfileName, PRINTER_TARGET_IDS, targetFilamentFor, targetNozzles } from './targets';
 
 /**
  * Biến runtime mà BambuStudio v02.09.02.62 đặt cho G-code mẫu (đã đối chiếu mã nguồn: GCode.cpp / Print.cpp,
@@ -62,6 +62,9 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
       for (const k of ['grab_length', 'machine_min_extruding_rate', 'machine_min_travel_rate']) {
         assert.equal((m[k] as string[]).length, 4, k);
       }
+      const v = (m.printer_extruder_variant as string[]).length;
+      for (const k of ['retraction_length', 'z_hop', 'retraction_speed', 'wipe_distance']) assert.equal((m[k] as string[]).length, v, `${id} ${k}`);
+      for (const k of ['machine_max_speed_x', 'machine_max_acceleration_extruding', 'machine_max_jerk_e']) assert.equal((m[k] as string[]).length, 2 * v, `${id} ${k}`);
       const ids = new Set(m.printer_extruder_id as string[]);
       assert.deepEqual([...ids].sort(), ['1', '2', '3', '4']);
     });
@@ -71,7 +74,16 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
       assert.ok(!(p.json.ooze_prevention === '1' && p.json.enable_prime_tower === '1'));
       // Đường xử lý của tính năng này trong BambuStudio đọc ngoài vùng nhớ (EdgeGrid) → crash khi slice 4 đầu
       assert.equal(p.json.detect_floating_vertical_shell, '0');
-      assert.deepEqual(p.adaptations.map((a) => a.key).sort(), ['detect_floating_vertical_shell', p.json.enable_prime_tower === '0' ? 'enable_prime_tower' : 'ooze_prevention'].sort());
+      const keys = p.adaptations.map((a) => a.key);
+      assert.ok(keys.includes('detect_floating_vertical_shell'));
+      assert.ok(keys.includes(p.json.enable_prime_tower === '0' ? 'enable_prime_tower' : 'ooze_prevention'));
+      // Mọi khoá theo variant đủ phần tử cho mọi variant đầu in (BambuStudio đọc .values[variant] không kiểm biên)
+      const variants = (p.json.print_extruder_variant as string[]).length;
+      assert.ok(variants >= 4, `${id}: ${variants} variant`);
+      assert.equal((p.json.print_extruder_id as string[]).length, variants);
+      for (const k of ['outer_wall_speed', 'inner_wall_speed', 'bridge_speed', 'travel_speed', 'default_acceleration', 'enable_overhang_speed']) {
+        assert.equal((p.json[k] as string[]).length, variants, `${id} ${k}`);
+      }
     });
   }
 
@@ -82,6 +94,17 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
     assert.match(t, /^T\{next_extruder\}$/m);
     assert.ok(t.indexOf('M109') < t.indexOf('\nT{next_extruder}'), 'gia nhiệt trước khi đổi đầu');
     assert.ok(m.adaptations.some((a) => a.key === 'change_filament_gcode'));
+  });
+
+  it('filament: có các khoá BambuStudio đọc không kiểm biên (mặc định BambuStudio); tắt override overhang theo filament', () => {
+    for (const id of PRINTER_TARGET_IDS) {
+      const f = flattenProfile(targetFilamentFor(id, 'PLA') as string, 'filament').json;
+      assert.deepEqual(f.filament_prime_volume, ['45'], id);
+      assert.deepEqual(f.filament_prime_volume_nc, ['60'], id);
+      assert.deepEqual(f.filament_printable, ['3'], id);
+      assert.deepEqual(f.override_process_overhang_speed, ['0'], id);
+      assert.deepEqual(f.filament_enable_overhang_speed, ['0'], id);
+    }
   });
 
   it('Snapmaker U1: giữ ooze prevention, tắt prime tower; Flashforge: ngược lại', () => {
