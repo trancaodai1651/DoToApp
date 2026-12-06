@@ -37,7 +37,7 @@ Tag `v02.09.02.62` là tag `v02.xx` cao nhất khi ghim (`git ls-remote --tags`)
 engines/slicing/
 ├── README.md                       — tài liệu này
 ├── upstream.json                   — repo/tag/commit đã ghim
-├── patches/series                  — danh sách patch theo thứ tự (0001 Boost.Locale, 0002 đổi thương hiệu DoTo Slicer, 0003 GCodeWriter/Extruder cho máy > 2 đầu)
+├── patches/series                  — danh sách patch theo thứ tự (0001 Boost.Locale, 0002 đổi thương hiệu DoTo Slicer, 0003 GCodeWriter/Extruder/GCodeProcessor cho máy > 2 đầu)
 ├── branding/                       — icon/logo DoTo Slicer (make-icons.py sinh PNG/ICO/ICNS)
 ├── installer/doto-slicer.nsi       — bộ cài Windows (NSIS)
 └── scripts/
@@ -127,7 +127,7 @@ Giới hạn job của GitHub-hosted runner là 6 giờ (`timeout-minutes: 360`)
 - **Máy 4 đầu in độc lập:** BambuStudio hướng tới máy 1 đầu + AMS và máy 2 đầu (H2D); nhiều chỗ đọc khoá theo đầu
   in/filament bằng `.values[i]` không kiểm biên. Đã tìm bằng page heap + cdb trên CI và sửa: khoá theo variant/filament
   điền đủ phần tử (`server/printing/profiles/bambuCompat.ts`), `filament_printable` theo số đầu, và patch 0003
-  (GCodeWriter/Extruder giữ bảng theo đầu in cố định 2 phần tử). Slice 4 đầu được kiểm bằng `slicer-smoke` trên CI;
+  (GCodeWriter/Extruder/GCodeProcessor giữ bảng theo đầu in cố định 2 phần tử). Slice 4 đầu được kiểm bằng `slicer-smoke` trên CI;
   trạng thái từng lần chạy ghi trong `docs/RELEASE_REPORT.md`. Chưa in thử trên máy thật.
 - Profile Flashforge gốc viết cho OrcaSlicer. Script làm phẳng chuỗi `inherits` và bỏ khoá BambuStudio không biết
   (ví dụ `machine_tool_change_time`); BambuStudio có nạp vendor bundle này hay không **CHƯA XÁC MINH**. File
