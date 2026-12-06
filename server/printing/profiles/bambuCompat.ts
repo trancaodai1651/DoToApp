@@ -172,8 +172,20 @@ function adaptSnapmakerTemplates(json: Record<string, unknown>, out: BambuAdapta
   }
 }
 
-/** Chỉnh process: BambuStudio không cho ooze prevention cùng prime tower. */
+/** Chỉnh process: BambuStudio không cho ooze prevention cùng prime tower; tắt tính năng chỉ BambuStudio có bị lỗi. */
 function adaptProcess(json: Record<string, unknown>, vendor: string, out: BambuAdaptation[]): void {
+  // detect_floating_vertical_shell chỉ có ở BambuStudio (mặc định bật; OrcaSlicer không có tính năng này nên profile
+  // chính thức không khai báo). Đường đi của nó (FillFloatingConcentric::resplit_order_loops → EdgeGrid::Grid::
+  // has_intersecting_edges) đọc ngoài vùng nhớ — page heap + cdb trên CI (run 47593621575) dừng đúng tại đó; đây là
+  // nguyên nhân crash/hỏng heap ngẫu nhiên khi slice 4 đầu. Tắt khi profile không khai báo = đúng hành vi profile gốc.
+  if (json.detect_floating_vertical_shell === undefined) {
+    json.detect_floating_vertical_shell = '0';
+    out.push({
+      key: 'detect_floating_vertical_shell',
+      change: 'mặc định 1 → 0',
+      reason: 'Tính năng chỉ BambuStudio có (OrcaSlicer không có); đường xử lý đọc ngoài vùng nhớ gây crash khi slice nhiều vật thể',
+    });
+  }
   if (String(json.ooze_prevention) !== '1' || String(json.enable_prime_tower) !== '1') return;
   const reason = 'BambuStudio không hỗ trợ đồng thời ooze prevention và prime tower';
   if (vendor === 'Snapmaker') {

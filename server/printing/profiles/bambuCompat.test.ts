@@ -66,10 +66,12 @@ describe('profile xuất cho BambuStudio (DoTo Slicer)', () => {
       assert.deepEqual([...ids].sort(), ['1', '2', '3', '4']);
     });
 
-    it(`${id}: process không bật đồng thời ooze prevention và prime tower`, () => {
+    it(`${id}: process không bật đồng thời ooze prevention và prime tower; tắt detect_floating_vertical_shell`, () => {
       const p = flattenProfile(processProfileName(id), 'process', { from: 'system' });
       assert.ok(!(p.json.ooze_prevention === '1' && p.json.enable_prime_tower === '1'));
-      assert.equal(p.adaptations.length, 1, JSON.stringify(p.adaptations));
+      // Đường xử lý của tính năng này trong BambuStudio đọc ngoài vùng nhớ (EdgeGrid) → crash khi slice 4 đầu
+      assert.equal(p.json.detect_floating_vertical_shell, '0');
+      assert.deepEqual(p.adaptations.map((a) => a.key).sort(), ['detect_floating_vertical_shell', p.json.enable_prime_tower === '0' ? 'enable_prime_tower' : 'ooze_prevention'].sort());
     });
   }
 

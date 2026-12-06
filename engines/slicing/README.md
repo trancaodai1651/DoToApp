@@ -68,6 +68,8 @@ mỗi thay đổi kèm lý do trong `FlatProfile.adaptations`:
 | Crash SIGSEGV `FilamentGroup::calc_one_change_budget` khi slice 4 đầu | Ma trận xả nhựa (`flush_volumes_matrix`) không được tính lại theo số đầu in khi dự án không có `filament_colour` (BambuStudio issue #12866); 3MF nguồn mang ma trận theo máy nguồn | 3MF DoToApp bỏ `flush_volumes_matrix`/`flush_multiplier*` của nguồn (giữ `filament_colour`) để BambuStudio tính lại; kiểm chứng truyền `--filament-colour`. Đặt `extruder_max_nozzle_count`/`extruder_nozzle_count` = 1 mỗi đầu |
 | Đùn bằng T1–T3 khi chưa gia nhiệt (Flashforge) | BambuStudio chỉ tự đặt nhiệt đầu mới với máy 1 đầu nhiều nhựa; profile Flashforge để trống `change_filament_gcode` (OrcaSlicer tự gia nhiệt) | Thêm `change_filament_gcode`: `M109 S<nhiệt filament> T<đầu mới>` rồi `T<đầu mới>` |
 
+| Crash / hỏng heap ngẫu nhiên khi slice nhiều vật thể (Windows 0xC0000374) | `detect_floating_vertical_shell` (chỉ BambuStudio có, mặc định bật) chạy `EdgeGrid::Grid::has_intersecting_edges`, đọc ngoài vùng nhớ — page heap + cdb dừng đúng tại `FillFloatingConcentric.cpp:699` → `EdgeGrid.cpp:1471` | Profile không khai báo (OrcaSlicer không có tính năng này) → xuất `detect_floating_vertical_shell = 0` |
+
 `bambuCompat.test.ts` kiểm mọi biến trong G-code mẫu đã xuất đều là khoá cấu hình hoặc biến runtime mà BambuStudio
 thật sự đặt (đã đối chiếu mã nguồn). In thật trên máy: **NOT VERIFIED**.
 
