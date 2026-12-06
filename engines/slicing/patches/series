@@ -1,10 +1,8 @@
 # Danh sách patch áp vào BambuStudio v02.09.02.62 (23a33758933e712c6041e1f8f135f7d6b50004aa), theo thứ tự.
 # Mỗi dòng là tên một file .patch trong thư mục này (định dạng `git diff`), áp bằng scripts/apply-patches.sh.
 #
-# Hiện chưa có patch mã nguồn nào: profile Flashforge Creator 5 / 5 Pro được thêm bằng
-# scripts/install-flashforge-profiles.ts (sinh từ dữ liệu vendor đã ghim, không chép tay vào patch).
-# Thêm patch ở đây khi cần sửa mã BambuStudio (ví dụ: hỗ trợ đầy đủ máy 4 đầu in độc lập) — mọi patch
-# là một phần "mã nguồn tương ứng" AGPL-3.0 của sidecar.
+# Profile Flashforge Creator 5 / 5 Pro và Snapmaker U1 được thêm bằng scripts/install-vendor-profiles.ts (sinh từ
+# dữ liệu vendor đã ghim, không chép tay vào patch). Mọi patch là một phần "mã nguồn tương ứng" AGPL-3.0 của sidecar.
 
 # Boost 1.84 libs/locale: CMake mới (runner windows-latest) báo lỗi source_group TREE vì
 # include/boost/locale.hpp nằm ngoài cây include/boost/locale. Bỏ các lệnh source_group (chỉ nhóm file
@@ -16,3 +14,9 @@
 # (không đè cấu hình Bambu Studio gốc), bundle id com.dotoapp.doto-slicer, URL scheme riêng, dòng ghi công
 # "bản sửa đổi của Bambu Studio, AGPL-3.0" trong hộp thoại About. Icon/logo thay bằng scripts/apply-branding.sh.
 0002-doto-slicer-branding.patch
+
+# Máy nhiều hơn 2 đầu in độc lập (Flashforge Creator 5 / 5 Pro, Snapmaker U1: 4 đầu): GCodeWriter giữ bảng
+# "filament hiện tại theo đầu in" cố định 2 phần tử (đủ cho máy Bambu 2 đầu) → đổi sang đầu 3–4 ghi ngoài vùng nhớ
+# (page heap + cdb: GCodeWriter::toolchange, GCodeWriter.cpp:425, CI run 47623855811). Bảng có 1 phần tử cho mỗi đầu
+# đang dùng; máy ≤ 2 đầu giữ nguyên hành vi gốc.
+0003-gcodewriter-more-than-two-extruders.patch

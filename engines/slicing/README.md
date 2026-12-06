@@ -37,7 +37,7 @@ Tag `v02.09.02.62` là tag `v02.xx` cao nhất khi ghim (`git ls-remote --tags`)
 engines/slicing/
 ├── README.md                       — tài liệu này
 ├── upstream.json                   — repo/tag/commit đã ghim
-├── patches/series                  — danh sách patch theo thứ tự (0001 Boost.Locale, 0002 đổi thương hiệu DoTo Slicer)
+├── patches/series                  — danh sách patch theo thứ tự (0001 Boost.Locale, 0002 đổi thương hiệu DoTo Slicer, 0003 GCodeWriter cho máy > 2 đầu)
 ├── branding/                       — icon/logo DoTo Slicer (make-icons.py sinh PNG/ICO/ICNS)
 ├── installer/doto-slicer.nsi       — bộ cài Windows (NSIS)
 └── scripts/
@@ -124,10 +124,11 @@ Giới hạn job của GitHub-hosted runner là 6 giờ (`timeout-minutes: 360`)
   thay đổi, đổi generator. Windows SDK được chọn động (bản 10.x mới nhất) thay vì ghim `10.0.22000.0`.
 - Nhãn runner `macos-15-intel` theo CI upstream; GitHub có thể ngừng runner Intel — khi đó dùng `BuildMac.sh -a universal`
   trên `macos-15` (cross-compile x86_64) thay cho job x86_64 riêng.
-- **Máy 4 đầu in độc lập:** BambuStudio hướng tới máy 1 đầu + AMS và máy 2 đầu (H2D). Profile Creator 5 khai báo 4
-  extruder (`nozzle_diameter` 4 phần tử, `ooze_prevention`, `standby_temperature_delta`), nhưng việc BambuStudio
-  slice đúng tool-changer 4 đầu (đổi đầu `T0–T3`, nhiệt chờ, prime tower) **CHƯA ĐƯỢC XÁC MINH**. Có thể cần patch mã
-  nguồn (thêm vào `patches/series`).
+- **Máy 4 đầu in độc lập:** BambuStudio hướng tới máy 1 đầu + AMS và máy 2 đầu (H2D); nhiều chỗ đọc khoá theo đầu
+  in/filament bằng `.values[i]` không kiểm biên. Đã tìm bằng page heap + cdb trên CI và sửa: khoá theo variant/filament
+  điền đủ phần tử (`server/printing/profiles/bambuCompat.ts`), `filament_printable` theo số đầu, và patch 0003
+  (GCodeWriter giữ đúng 2 phần tử cho bảng filament theo đầu in). Slice 4 đầu được kiểm bằng `slicer-smoke` trên CI;
+  trạng thái từng lần chạy ghi trong `docs/RELEASE_REPORT.md`. Chưa in thử trên máy thật.
 - Profile Flashforge gốc viết cho OrcaSlicer. Script làm phẳng chuỗi `inherits` và bỏ khoá BambuStudio không biết
   (ví dụ `machine_tool_change_time`); BambuStudio có nạp vendor bundle này hay không **CHƯA XÁC MINH**. File
   `bed_model`/`bed_texture` (STL/PNG) chưa vendor nên để trống.

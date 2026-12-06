@@ -341,6 +341,7 @@ Bộ điều phối mô phỏng `server/agents/orchestrator.ts` đã bị xóa; 
 - `engines/slicing/upstream.json`: Pin tag/commit BambuStudio và OrcaSlicer.
 - `engines/slicing/patches/series`: Danh sách bản vá áp lên BambuStudio theo thứ tự.
 - `engines/slicing/patches/0002-doto-slicer-branding.patch`: Patch BambuStudio thành DoTo Slicer: tên hiển thị, thư mục dữ liệu riêng DoToSlicer, bundle id com.dotoapp.doto-slicer, URL scheme riêng, dòng ghi công AGPL trong About.
+- `engines/slicing/patches/0003-gcodewriter-more-than-two-extruders.patch`: Sửa GCodeWriter của BambuStudio (bảng filament theo đầu in cố định 2 phần tử) để máy 4 đầu (Creator 5 / 5 Pro, Snapmaker U1) đổi đầu T2–T3 không ghi ngoài vùng nhớ.
 - `engines/slicing/scripts/apply-patches.sh`: Áp bản vá sau khi kiểm commit.
 - `engines/slicing/scripts/install-vendor-profiles.ts`: Cài vendor bundle Flashforge (Creator 5/5 Pro) và Snapmaker (U1, kèm bed STL/texture/cover) đã làm phẳng vào checkout BambuStudio.
 - `engines/slicing/scripts/slicer-smoke.ts`: Kiểm chứng thật bản build DoTo Slicer trong CI: slice khối lập phương 1 đầu và 4 đầu cho Creator 5 / 5 Pro / Snapmaker U1, kiểm G-code, ghi báo cáo.
