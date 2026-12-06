@@ -65,18 +65,65 @@ const PRINTER_VARIANT_PAIR_KEYS = [
 ];
 
 /**
- * Khoá theo filament BambuStudio đọc bằng .values[filament_id] không kiểm biên (Print.cpp _make_wipe_tower,
- * GCode.cpp, PrintObject.cpp …) mà profile OrcaSlicer không có. Giá trị = mặc định của BambuStudio (PrintConfig.cpp);
- * override tốc độ overhang theo filament tắt = dùng tốc độ của process, đúng như profile gốc.
+ * Mọi khoá theo filament (Preset.cpp s_Preset_filament_options, dạng vector) với giá trị mặc định của BambuStudio
+ * v02.09.02.62 (set_default_value trong PrintConfig.cpp; khoá override theo đầu in = "nil" như
+ * resources/profiles/BBL/filament/fdm_filament_common.json). Khi profile không khai báo, BambuStudio vẫn dùng đúng giá trị
+ * này, nhưng chỉ cho 1 filament: các filament 2–N bị đọc .values[filament_id] ngoài vùng nhớ (Print::_make_wipe_tower,
+ * WipeTower::plan_toolchange — page heap + cdb, CI run 47602290668, 47617002292). Điền khoá còn thiếu = giữ nguyên hành vi.
+ * Ngoại lệ (đã cân nhắc): filament_enable_overhang_speed = 0 (override tốc độ overhang theo filament tắt); filament_printable
+ * tính theo số đầu in (xem adaptForBambuStudio).
  */
-const FILAMENT_DEFAULTS: Record<string, string[]> = {
-  filament_prime_volume: ['45'],
-  filament_prime_volume_nc: ['60'],
-  filament_tower_interface_pre_extrusion_length: ['0'],
-  filament_is_mixed: ['0'],
-  filament_mixed_components: [''],
-  override_process_overhang_speed: ['0'],
-  filament_enable_overhang_speed: ['0'],
+const FILAMENT_DEFAULTS: Record<string, string> = {
+  default_filament_colour: '', required_nozzle_HRC: '0', filament_diameter: '1.75', volumetric_speed_coefficients: '',
+  filament_type: 'PLA', filament_soluble: '0', filament_is_support: '0', filament_extruder_compatibility: '0',
+  filament_scarf_seam_type: 'none', filament_scarf_height: '10%', filament_scarf_gap: '0', filament_scarf_length: '10',
+  filament_max_volumetric_speed: '2', impact_strength_z: '0', filament_ramming_volumetric_speed: '-1',
+  filament_ramming_volumetric_speed_nc: '-1', filament_adaptive_volumetric_speed: '0',
+  filament_prime_tower_speed_factor_curve: '', filament_flow_ratio: '1', filament_density: '0',
+  filament_adhesiveness_category: '0', filament_metal_stickiness: 'None', filament_cost: '0',
+  filament_minimal_purge_on_wipe_tower: '15', nozzle_temperature: '200', nozzle_temperature_initial_layer: '200',
+  cool_plate_temp: '35', eng_plate_temp: '45', hot_plate_temp: '45', textured_plate_temp: '45',
+  cool_plate_temp_initial_layer: '35', eng_plate_temp_initial_layer: '45', hot_plate_temp_initial_layer: '45',
+  textured_plate_temp_initial_layer: '45', supertack_plate_temp_initial_layer: '35', supertack_plate_temp: '35',
+  effect_plate_temp_initial_layer: '45', effect_plate_temp: '45', circle_compensation_speed: '200',
+  counter_coef_1: '0', counter_coef_2: '0.025', counter_coef_3: '-0.11', hole_coef_1: '0', hole_coef_2: '-0.025',
+  hole_coef_3: '0.28', counter_limit_min: '-0.04', counter_limit_max: '0.05', hole_limit_min: '0.08',
+  hole_limit_max: '0.25', diameter_limit: '50', temperature_vitrification: '100', reduce_fan_stop_start_freq: '0',
+  slow_down_for_layer_cooling: '1', no_slow_down_for_cooling_on_outwalls: '0',
+  cooling_slowdown_logic: 'uniform_cooling', cooling_perimeter_transition_distance: '10', fan_min_speed: '20',
+  filament_ramming_travel_time: '0', filament_pre_cooling_temperature: '0', filament_ramming_travel_time_nc: '0',
+  filament_pre_cooling_temperature_nc: '0', fan_max_speed: '100', enable_overhang_bridge_fan: '1',
+  overhang_fan_speed: '100', ironing_fan_speed: '-1', pre_start_fan_time: '0', overhang_fan_threshold: '95%',
+  overhang_threshold_participating_cooling: '95%', close_fan_the_first_x_layers: '1',
+  first_x_layer_part_fan_speed: '0', close_additional_fan_first_x_layers: '1', close_optional_fan_first_x_layers: '1',
+  first_x_layer_fan_speed: '0', first_x_layer_optional_fan_speed: '0', full_fan_speed_layer: '0',
+  additional_fan_full_speed_layer: '0', optional_fan_full_speed_layer: '0', fan_cooling_layer_time: '60',
+  slow_down_layer_time: '5', slow_down_min_speed: '10', filament_start_gcode: ' ', filament_end_gcode: ' ',
+  activate_air_filtration: '0', during_print_exhaust_fan_speed: '60', complete_print_exhaust_fan_speed: '80',
+  filament_retraction_length: 'nil', filament_z_hop: 'nil', filament_z_hop_types: 'nil',
+  filament_retraction_speed: 'nil', filament_deretraction_speed: 'nil', filament_retract_length_nc: '10',
+  filament_retract_length_toolchange: 'nil', filament_retract_restart_extra_toolchange: 'nil',
+  filament_retract_restart_extra: 'nil', filament_retraction_minimum_travel: 'nil',
+  filament_retract_when_changing_layer: 'nil', filament_wipe: 'nil', filament_retract_before_wipe: 'nil',
+  filament_wipe_distance: 'nil', additional_cooling_fan_speed: '0', optional_cooling_fan_speed: '0',
+  nozzle_temperature_range_low: '190', nozzle_temperature_range_high: '240',
+  filament_extruder_variant: 'Direct Drive Standard', enable_pressure_advance: '0', pressure_advance: '0.02',
+  chamber_temperatures: '0', fins_extrude_safe_temp: '0', filament_long_retractions_when_cut: 'nil',
+  filament_retraction_distances_when_cut: 'nil', filament_shrink: '100%', filament_velocity_adaptation_factor: '1',
+  filament_change_length: '10', filament_change_length_nc: '10', filament_idle_travel_cooling_enabled: '1',
+  filament_prime_volume: '45', filament_prime_volume_nc: '60', filament_flush_volumetric_speed: '0',
+  filament_flush_temp: '0', filament_flush_temp_fast: '0', long_retractions_when_ec: '0',
+  retraction_distances_when_ec: '10', filament_enable_overhang_speed: '0', filament_bridge_speed: '25',
+  filament_overhang_1_4_speed: '0', filament_overhang_2_4_speed: '0', filament_overhang_3_4_speed: '0',
+  filament_overhang_4_4_speed: '0', filament_overhang_totally_speed: '10', override_process_overhang_speed: '0',
+  filament_pre_heating_enabled: '1', filament_preheat_temperature_delta: '0', filament_cooling_before_tower: '10',
+  filament_tower_interface_pre_extrusion_dist: '10', filament_tower_interface_pre_extrusion_length: '0',
+  filament_tower_ironing_area: '4', filament_tower_interface_purge_volume: '20',
+  filament_tower_interface_print_temp: '-1', min_temperature_when_ec: '-1',
+  filament_dev_ams_drying_ams_limitations: '', filament_dev_ams_drying_temperature: '0',
+  filament_dev_ams_drying_time: '0', filament_dev_ams_drying_heat_distortion_temperature: '0',
+  filament_dev_chamber_drying_bed_temperature: '0', filament_dev_chamber_drying_time: '0',
+  filament_dev_drying_softening_temperature: '0', filament_dev_drying_cooling_temperature: '0',
 };
 
 /** Kéo dài mảng (hoặc giá trị đơn) tới `len` phần tử bằng cách lặp phần tử cuối. */
@@ -315,7 +362,7 @@ export function adaptForBambuStudio(
     }
     for (const [key, value] of Object.entries(FILAMENT_DEFAULTS)) {
       if (json[key] !== undefined) continue;
-      json[key] = value;
+      json[key] = [value];
       out.push({ key, change: `thêm mặc định BambuStudio ${JSON.stringify(value)}`, reason: 'BambuStudio đọc khoá theo filament này không kiểm biên; profile OrcaSlicer không có' });
     }
   }
