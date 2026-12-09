@@ -43,3 +43,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Trên production đã kiểm danh sách ổ vật lý và phân vùng của cả hai máy, quyền thư mục đọc/ghi/chặn, khách mở và tải bằng liên kết, lọc các vùng con có quyền riêng, thu hồi liên kết và link tệp bị vô hiệu khi tệp đã đổi. Trên Edge đã kiểm tạo và thu hồi link từ giao diện.
 - Lịch 5 phút đã tự chạy cả hai chiều. Đối chiếu SHA-256 cho bản sao trên từng máy, xác minh phiên bản cũ được giữ khi sửa và bản sao vẫn còn khi xóa tệp thử ở nguồn.
 - Đã mount và đọc SMB lẫn WebDAV trên dữ liệu tổng hợp loopback. Đã kiểm unit DotoApp gắn rồi tháo nguồn WebDAV. Production đang dùng các vùng dữ liệu cục bộ, theo ưu tiên ổ cứng gắn trực tiếp. Mô tả cấu hình trong [runbook](runbooks/host-operations.md).
+
+### Duyệt dữ liệu trực tiếp theo ổ
+
+- Bản `f0b4b5f898dbd1365a0c639e5208ac09da6bdbec` chạy trên cả hai IGAM3 M1. Archive có SHA-256 `8960ea60ee73c8ee7a6eb6f3ef9aada839c067ecc7ee20bee1e8f47b5561c75c`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48288407168) đã chạy kiểm kiểu, kiểm thử với PostgreSQL và đóng gói thành công.
+- Đã kiểm bằng Edge đường dẫn **Tệp → máy chủ → Ổ nvme0n1 → home → trancaodai** trên cả hai máy. Qua HTTPS production, đã tạo thư mục ngoài DotoData rồi tải lên, tải xuống, đổi tên, đưa vào thùng rác và khôi phục tệp thử trên mỗi ổ. Đã xác minh truy cập trực tiếp vào thư mục hệ thống, khóa SSH và đường dẫn đi vòng qua quyền của DotoData bị từ chối. Xem phạm vi và quyền ghi trong [runbook](runbooks/host-operations.md).
