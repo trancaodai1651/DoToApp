@@ -27,6 +27,7 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Diễn tập PostgreSQL 18.7 tách production trên hai IGAM3 M1. Standby từ chối ghi trước promote. Đã dừng và xác minh primary cũ, promote standby, ghi tiếp và đưa node cũ trở lại làm standby bằng base backup mới. Kết quả 102 đơn tổng hợp, 208 đơn vị và khoảng 6 giây từ fence đến ghi được. Xem [chi tiết diễn tập](runbooks/postgres-ha-drill.md).
 - Tệp và dịch vụ trên hai Ubuntu dùng agent riêng. Đã chạy thử web Edge, bố cục mobile, đọc/tải lên tệp, sao chép qua hai node, khôi phục từ thùng rác và dừng/khởi động lại worker từ giao diện quản trị trên cả hai máy. Xem [quyền và phạm vi](runbooks/host-operations.md).
 - Pilot TikTok Shop dùng bản xuất thật có 499 dòng, 449 đơn và 84 SKU, tổng 541 đơn vị. Bản ghi đối soát trong PostgreSQL production chỉ chứa mã đơn, mã SKU, số lượng và trạng thái. Kiểm tra nhập lại trả cùng mã batch và số tồn không đổi. Còn chờ tệp xuất Shopee thật.
+- Commit `b85a7a81a36770b0d18c35eb537e039265c2c060` chạy trên hai Ubuntu cùng archive SHA-256 `6729c3834a8ce818c865e71ec750dbacb05bcf074bc8854389c0546376dd8e14`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48281964562) thành công. Đã thử nén, giải nén, tìm tên trong thư mục con và đặt quyền Unix trên cả hai máy qua API public. Đối chiếu 449 đơn trong pilot và standby production báo streaming async, lag 0 byte tại thời điểm kiểm tra.
 
 ## Chưa nghiệm thu
 
