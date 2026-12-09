@@ -1,17 +1,21 @@
 import { existsSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import * as contracts from '../../packages/contracts/index.js';
 import { adsProposal, profit } from '../../packages/domain/index.js';
 import { capabilities } from '../../packages/adapters/capabilities.js';
-import { credentials, Identity } from './identity.js';
+import { credentials, Identity, passwordChange } from './identity.js';
 import { Inventory } from './inventory.js';
 import { Orders } from './orders.js';
 import { Jobs } from './jobs.js';
 import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
-import type { Database } from './db.js';
+import { HostOps } from './host-ops.js';
+import { Pilots } from './pilots.js';
+import * as ops from '../../packages/contracts/host-ops.js';
+import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
@@ -51,7 +55,8 @@ export class Api {
   constructor(@Inject('DB') private readonly pool: Database, @Inject(Identity) private readonly identity: Identity,
     @Inject(Inventory) private readonly inventory: Inventory, @Inject(Orders) private readonly orders: Orders,
     @Inject(Jobs) private readonly jobs: Jobs, @Inject(Proposals) private readonly proposals: Proposals,
-    @Inject(Transfers) private readonly transfers: Transfers) {}
+    @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
+    @Inject(Pilots) private readonly pilots: Pilots) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -63,12 +68,112 @@ export class Api {
     return { status:'alive',version:process.env.RELEASE_SHA ?? 'local' };
   }
 
+  @Get('pilots')
+  async listPilots(@Req() req:Request) {
+    await this.actor(req,operators);
+    return this.pilots.list();
+  }
+
+  @Post('pilots/preview')
+  async previewPilot(@Req() req:Request,@Body() body:unknown) {
+    await this.actor(req,operators);
+    const {platform,shop,totals}=this.pilots.parse(body);
+    return {platform,shop,totals};
+  }
+
+  @Post('pilots')
+  async savePilot(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,operators);
+    return this.pilots.save(user.login,body);
+  }
+
+  @Get('hosts')
+  async hosts(@Req() req:Request) {
+    await this.actor(req,admin);
+    return this.hostOps.nodes();
+  }
+
+  @Get('hosts/:node/files')
+  async hostFiles(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
+    await this.actor(req,admin);
+    const value=ops.fileQuery.parse(query);
+    const params=new URLSearchParams({root:value.root,path:value.path,q:value.q??'',offset:String(value.offset??0)});
+    return this.hostOps.json(ops.nodeKey.parse(node),'/files?'+params);
+  }
+
+  @Get('hosts/:node/trash')
+  async hostTrash(@Req() req:Request,@Param('node') node:string,@Query('root') root:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/trash?'+new URLSearchParams({root:ops.nodeKey.parse(root)}));
+  }
+
+  @Get('hosts/:node/file')
+  async hostDownload(@Req() req:Request,@Res() res:Response,@Param('node') node:string,@Query() query:unknown) {
+    const user=await this.actor(req,admin);
+    const value=ops.location.parse(query);
+    const id=ops.nodeKey.parse(node);
+    await audit(this.pool,user.login,'FILES_DOWNLOAD',id,value);
+    const upstream=await this.hostOps.download(id,value);
+    const name=value.path.split('/').at(-1)??'download';
+    const encoded=encodeURIComponent(name).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16));
+    res.setHeader('content-type','application/octet-stream');
+    res.setHeader('content-disposition',"attachment; filename*=UTF-8''"+encoded);
+    if (upstream.headers['content-length']) res.setHeader('content-length',upstream.headers['content-length']);
+    await pipeline(upstream,res);
+  }
+
+  @Post('hosts/:node/file')
+  async hostUpload(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
+    if (req.headers.origin!==appOrigin()||!req.is('application/octet-stream'))
+      throw new RuleError('Nguồn tải lên không hợp lệ.',403);
+    const user=await this.identity.user(token(req),admin);
+    const value=ops.location.parse(query);
+    const id=ops.nodeKey.parse(node);
+    const size=Number(req.headers['content-length']);
+    await audit(this.pool,user.login,'FILES_UPLOAD_REQUEST',id,{...value,size});
+    return this.hostOps.upload(id,value,req,size);
+  }
+
+  @Post('hosts/:node/mutation')
+  async hostMutation(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const value=ops.fileMutation.parse(body);
+    const id=ops.nodeKey.parse(node);
+    await audit(this.pool,user.login,'FILES_MUTATION_REQUEST',id,value);
+    return this.hostOps.json(id,'/mutation',value);
+  }
+
+  @Post('hosts/copy')
+  async hostCopy(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const value=ops.copyRequest.parse(body);
+    await audit(this.pool,user.login,'FILES_COPY_REQUEST',value.to.node,value);
+    return this.hostOps.copy(value.from,value.to);
+  }
+
+  @Get('hosts/:node/services')
+  async hostServices(@Req() req:Request,@Param('node') node:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/services');
+  }
+
+  @Post('hosts/:node/services')
+  async hostService(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const value=ops.serviceAction.parse(body);
+    const id=ops.nodeKey.parse(node);
+    await audit(this.pool,user.login,'SERVICE_ACTION_REQUEST',id,value);
+    const result=await this.hostOps.json(id,'/service',value);
+    await audit(this.pool,user.login,'SERVICE_ACTION_ACCEPTED',id,value);
+    return result;
+  }
+
   @Get('health/ready')
   async ready() {
     if (process.env.DRAIN_FILE && existsSync(process.env.DRAIN_FILE)) throw new RuleError('Node tạm ngừng nhận traffic.',503);
     try {
       const { rows } = await this.pool.query(`SELECT NOT pg_is_in_recovery() AS writable,
-        EXISTS(SELECT 1 FROM schema_migrations WHERE name='002_transfers.sql') AS schema_ready`);
+        EXISTS(SELECT 1 FROM schema_migrations WHERE name='003_shop_pilots.sql') AS schema_ready`);
       if (rows[0]?.writable && rows[0]?.schema_ready) return { ...this.live(),status:'ready' };
     } catch {
       // Return a readiness signal without exposing DB topology.
@@ -87,6 +192,15 @@ export class Api {
 
   @Get('auth/me')
   me(@Req() req:Request) { return this.actor(req); }
+
+  @Post('auth/password')
+  @HttpCode(200)
+  async updatePassword(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() body:unknown) {
+    const user=await this.actor(req);
+    await this.identity.changePassword(user,passwordChange.parse(body));
+    res.clearCookie(cookie,cookieOptions());
+    return {ok:true};
+  }
 
   @Post('auth/logout')
   @HttpCode(200)

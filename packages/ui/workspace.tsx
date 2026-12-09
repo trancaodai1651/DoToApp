@@ -1,11 +1,13 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { api, ApiError } from './api.js';
+import { FileStation, HostServices } from './ops.js';
+import { ShopPilot } from './pilots.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
 type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
 type Row=Record<string,unknown>;
-type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng';
+type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp';
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
@@ -18,7 +20,7 @@ const status:Record<string,string>={
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
     ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
-  {label:'VẬN HÀNH',items:[['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server']]},
+  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -140,7 +142,7 @@ function SignIn({onSignIn,initial}:{onSignIn:(user:Member)=>void;initial:string}
   </main>;
 }
 function Brand() {
-  return <div className="brand"><span className="brand-mark">D<span>.</span></span><strong>DotoApp</strong></div>;
+  return <div className="brand"><img className="brand-mark" src="./doto.svg" width="36" height="36" alt=""/><strong>DotoApp</strong></div>;
 }
 function Drawer({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
   useEffect(()=>{
@@ -298,7 +300,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+      <p>{group.label}</p>{group.items.filter(([name])=>name!=='Tệp'||admin).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
         aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
@@ -319,9 +321,10 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           revision={revision} title="Ánh xạ biến thể" extras={write&&<button onClick={()=>form('Thêm ánh xạ','/mappings',mappingFields)}>+ Ánh xạ</button>}/>
       </>}
       {screen==='Kho & Đơn'&&<>
-        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ'].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
+        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ',...(write?['Pilot dữ liệu sàn']:[])].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
+          stockView==='Pilot dữ liệu sàn'?<ShopPilot/>:
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
           <><List key="orders" endpoint="/orders" title="Đơn đã nhập" columns={orderColumns} revision={revision} search
@@ -339,8 +342,11 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         ])}>Đối soát</button>:null:undefined}/>}
       {screen==='Tài khoản'&&<section className="panel inset"><h2>Phiên hiện tại</h2>
         <p>{member.login} · {{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</p>
+        {!('__TAURI_INTERNALS__' in window)&&<PasswordForm changed={signOut}/>}
         <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
+      {screen==='Tệp'&&admin&&<FileStation revision={revision}/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
+        <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"
           columns={[['id','Mã hồ sơ'],['config','Nhà cung cấp',r=>value((r.config as Row).provider)],['status','Trạng thái',r=>value((r.config as Row).status)],['updated_at','Cập nhật']]}
           extras={<button onClick={()=>form('Cập nhật hồ sơ nhà cung cấp','/providers',providerFields)}>+ Hồ sơ AI</button>}/>
@@ -349,6 +355,29 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       </>}</>}
       </div></main>{drawer&&<Drawer title={drawer.title} close={close}>{drawer.content}</Drawer>}
   </div>;
+}
+
+function PasswordForm({changed}:{changed:()=>void}) {
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false);
+  async function update(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value=new FormData(event.currentTarget);
+    if (value.get('password')!==value.get('confirm')) {setError('Hai lần nhập mật khẩu mới chưa khớp.');return;}
+    setBusy(true);setError('');
+    try {await api('/auth/password',{current:value.get('current'),password:value.get('password')});changed();}
+    catch(failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+  return <form className="ops-password" onSubmit={update}>
+    <h3>Đổi mật khẩu</h3>
+    <fieldset className="form-grid" disabled={busy}>
+      <label>Mật khẩu hiện tại<input type="password" name="current" autoComplete="current-password" required/></label>
+      <label>Mật khẩu mới (ít nhất 14 ký tự)<input type="password" name="password" autoComplete="new-password" minLength={14} required/></label>
+      <label>Nhập lại mật khẩu mới<input type="password" name="confirm" autoComplete="new-password" minLength={14} required/></label>
+    </fieldset>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <button className="primary" disabled={busy}>Đổi mật khẩu và đăng nhập lại</button>
+  </form>;
 }
 const detailLabels:Record<string,string>={netRevenue:'Doanh thu thuần',contribution:'Lợi nhuận đóng góp',
   beforeAds:'Lợi nhuận trước quảng cáo',afterFixed:'Lợi nhuận sau chi phí cố định',breakEvenRoas:'ROAS hòa vốn',

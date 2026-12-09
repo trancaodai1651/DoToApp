@@ -1,0 +1,15 @@
+[Unit]
+Description=DotoApp private host agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/.local/share/dotoapp/current
+ExecStart=/usr/bin/bash %h/.local/share/dotoapp/current/infra/host-agent/start.sh
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

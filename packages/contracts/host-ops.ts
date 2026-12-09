@@ -1,0 +1,29 @@
+import { z } from 'zod';
+
+export const nodeKey=z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/);
+export const fileName=z.string().min(1).max(220).refine(value=>
+  !/[\\/\u0000-\u001f\u007f]/.test(value)&&value!=='.'&&value!=='..'&&!value.startsWith('.dotoapp-'));
+export const filePath=z.string().max(1500).refine(value=>
+  value===''||value.split('/').every(part=>fileName.safeParse(part).success));
+export const location=z.object({root:nodeKey,path:filePath}).strict();
+export const fileQuery=location.extend({
+  q:z.string().trim().max(150).optional(),
+  offset:z.coerce.number().int().min(0).max(25_000).optional(),
+});
+export const fileMutation=z.discriminatedUnion('operation',[
+  location.extend({operation:z.literal('mkdir')}),
+  location.extend({operation:z.literal('trash')}),
+  location.extend({operation:z.literal('restore'),ticket:z.uuid()}),
+  location.extend({operation:z.enum(['move','copy']),destination:location}),
+]);
+export const serviceAction=z.object({id:nodeKey,action:z.enum(['stop','restart'])}).strict();
+export const copyRequest=z.object({from:location.extend({node:nodeKey}),to:location.extend({node:nodeKey})}).strict();
+export const MAX_FILE_BYTES=64*1024*1024;
+export type Location=z.infer<typeof location>;
+export type FileMutation=z.infer<typeof fileMutation>;
+export type StorageEntry={
+  name:string;path:string;type:'file'|'directory';size:number;modifiedAt:string;mode:string;
+};
+export type ManagedService={
+  id:string;name:string;sub:string;active:string;scope:string;manageable:boolean;description?:string;
+};

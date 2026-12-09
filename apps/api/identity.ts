@@ -13,6 +13,11 @@ const lifetimeSeconds = 12 * 3600;
 
 export type User = { login: string; role: Role };
 
+export const passwordChange=z.object({
+  current:z.string().min(1).max(256),
+  password:z.string().min(14).max(256),
+}).strict().refine(value=>value.password!==value.current,'Mật khẩu mới phải khác mật khẩu hiện tại.');
+
 export async function setAccount(pool: Database, login: unknown, password: unknown, access: unknown) {
   const account = loginName.parse(login);
   const secret = z.string().min(14).max(256).parse(password);
@@ -79,6 +84,33 @@ export class Identity {
     await transaction(this.pool, async client => {
       await client.query('DELETE FROM sessions WHERE token_hash=$1', [digest(token)]);
       await audit(client, actor, 'LOGOUT', actor);
+    });
+  }
+
+  async changePassword(user:User,input:z.infer<typeof passwordChange>) {
+    const key='password:'+digest(user.login);
+    const {rows:[limit]}=await this.pool.query<{attempts:number}>(`
+      INSERT INTO login_limits(bucket,attempts,window_at) VALUES($1,1,now())
+      ON CONFLICT(bucket) DO UPDATE SET
+        attempts=CASE WHEN login_limits.window_at<now()-interval '15 minutes' THEN 1 ELSE login_limits.attempts+1 END,
+        window_at=CASE WHEN login_limits.window_at<now()-interval '15 minutes' THEN now() ELSE login_limits.window_at END
+      RETURNING attempts`,[key]);
+    if (!limit||limit.attempts>8) throw new RuleError('Vượt giới hạn xác thực lại. Thử lại sau.',429);
+    const {rows:[account]}=await this.pool.query<{password_hash:string}>(
+      'SELECT password_hash FROM accounts WHERE login=$1 AND active',[user.login]);
+    if (!account) throw new RuleError('Tài khoản không hoạt động.',401);
+    const [salt,expected]=account.password_hash.split(':');
+    const actual=await derive(input.current,salt!,64);
+    if (!timingSafeEqual(actual,Buffer.from(expected!,'hex'))) throw new RuleError('Mật khẩu hiện tại chưa đúng.',403);
+    const freshSalt=randomBytes(16).toString('hex');
+    const hash=(await derive(input.password,freshSalt,64)).toString('hex');
+    await transaction(this.pool,async client=>{
+      const update=await client.query(`UPDATE accounts SET password_hash=$1
+        WHERE login=$2 AND active AND password_hash=$3`,[freshSalt+':'+hash,user.login,account.password_hash]);
+      if (!update.rowCount) throw new RuleError('Phiên đăng nhập đã thay đổi.',409);
+      await client.query('DELETE FROM sessions WHERE login=$1',[user.login]);
+      await client.query('DELETE FROM login_limits WHERE bucket=$1',[key]);
+      await audit(client,user.login,'PASSWORD_CHANGED',user.login);
     });
   }
 }

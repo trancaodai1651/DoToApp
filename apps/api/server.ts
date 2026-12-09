@@ -14,6 +14,8 @@ import { Jobs } from './jobs.js';
 import { Orders } from './orders.js';
 import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
+import { HostOps } from './host-ops.js';
+import { Pilots } from './pilots.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -43,6 +45,8 @@ export async function makeApp(pool: Database) {
       {provide:Jobs,useValue:new Jobs(pool)},
       {provide:Proposals,useValue:new Proposals(pool)},
       {provide:Transfers,useValue:new Transfers(pool)},
+      {provide:HostOps,useValue:new HostOps()},
+      {provide:Pilots,useValue:new Pilots(pool)},
     ],
   })
   class AppModule {}
@@ -53,7 +57,7 @@ export async function makeApp(pool: Database) {
       'Cache-Control':'private, no-store',
       'X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
     });
     next();
   });

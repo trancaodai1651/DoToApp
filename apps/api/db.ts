@@ -28,6 +28,6 @@ export async function transaction<T>(pool: Database, action: (client: PoolClient
   }
 }
 
-export function audit(client: PoolClient, actor: string, action: string, subject: string, details = {}) {
+export function audit(client: Pick<PoolClient,'query'>, actor: string, action: string, subject: string, details = {}) {
   return client.query('INSERT INTO audit(actor,action,subject,details) VALUES ($1,$2,$3,$4)', [actor, action, subject, details]);
 }

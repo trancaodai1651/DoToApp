@@ -24,6 +24,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 ## Chưa nghiệm thu
 
+- Chuyển quyền ghi PostgreSQL đã diễn tập trên PostgreSQL 18.7 tách cụm, có hai máy, fence, promote và rejoin bằng bản sao nền mới. Xem [bằng chứng](runbooks/postgres-ha-drill.md).
+- Tệp và dịch vụ trên hai Ubuntu dùng agent riêng. Xem [quyền và phạm vi](runbooks/host-operations.md).
 - Tệp xuất thật TikTok Shop/Shopee, trạng thái theo sàn, xử lý đổi ánh xạ, đơn lịch sử đã xuất và nhận hoàn từng phần.
 - Xác minh sàn chấp nhận Flash Sale và phân bổ đơn phát sinh từ lượng giữ của chiến dịch, tự động hóa quảng cáo, thử nghiệm SEO thật. Đánh giá quyền cho từng adapter trước khi bổ sung.
 - Lịch native và xác nhận social phát hành, media/pipeline GPU, tích hợp chạy provider AI chính thức và điều phối quota.

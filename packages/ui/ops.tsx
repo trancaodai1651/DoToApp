@@ -1,0 +1,258 @@
+import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
+import type { ManagedService,StorageEntry } from '../contracts/host-ops.js';
+import { api } from './api.js';
+
+type Root={id:string;label:string;writable:boolean;capacity:number;available:number};
+type Node={id:string;label:string;available:boolean;info:{roots:Root[]}|null};
+type Listing={entries:StorageEntry[];nextOffset:number|null};
+type TrashEntry={ticket:string;path:string;at:string};
+type Prompt={title:string;body:ReactNode};
+
+const formatDate=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
+function size(bytes:number) {
+  if (bytes<1024) return bytes+' B';
+  const power=Math.min(4,Math.floor(Math.log(bytes)/Math.log(1024)));
+  return (bytes/1024**power).toLocaleString('vi-VN',{maximumFractionDigits:1})+' '+['B','KiB','MiB','GiB','TiB'][power];
+}
+
+function resource<T>(path:string|null,revision:number) {
+  const [state,setState]=useState<{loading:boolean;data?:T;error?:string}>({loading:Boolean(path)});
+  useEffect(()=>{
+    const abort=new AbortController();
+    if (!path) {setState({loading:false});return;}
+    setState({loading:true});
+    api<T>(path,undefined,abort.signal).then(data=>{
+      if (!abort.signal.aborted) setState({data,loading:false});
+    }).catch((error:Error)=>{
+      if (!abort.signal.aborted) setState({error:error.message,loading:false});
+    });
+    return ()=>abort.abort();
+  },[path,revision]);
+  return state;
+}
+
+function Nodes({nodes,active,pick}:{nodes:Node[];active?:string;pick:(node:string)=>void}) {
+  return <div className="ops-nodes">{nodes.map(node=><button key={node.id} className={'ops-node '+(node.id===active?'ops-selected':'')}
+    aria-pressed={node.id===active} onClick={()=>pick(node.id)}>
+    <span className={'ops-status '+(node.available?'online':'')}/><span><strong>{node.label}</strong>
+      <small>{node.available?'Đã kết nối':'Mất kết nối'}</small></span>
+  </button>)}</div>;
+}
+function Dialog({prompt,close}:{prompt:Prompt;close:()=>void}) {
+  return <div role="presentation" className="scrim" onClick={close}><section className="drawer" role="dialog"
+    aria-modal="true" aria-label={prompt.title} onClick={event=>event.stopPropagation()}>
+    <header><h2>{prompt.title}</h2><button autoFocus onClick={close} aria-label="Đóng">×</button></header>{prompt.body}
+  </section></div>;
+}
+
+function ActionForm({run,label,children,saved}:{run:(data:FormData)=>Promise<unknown>;label:string;children:ReactNode;saved:()=>void}) {
+  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+  return <form onSubmit={event=>{
+    event.preventDefault();
+    const data=new FormData(event.currentTarget);
+    setError('');setBusy(true);
+    void run(data).then(saved).catch((err:Error)=>setError(err.message)).finally(()=>setBusy(false));
+  }}><fieldset className="ops-form" disabled={busy}>{children}</fieldset>{error&&<p className="error" role="alert">{error}</p>}
+    <button className="primary" disabled={busy}>{busy?'Đang xử lý…':label}</button>
+  </form>;
+}
+
+function Destination({nodes,node,root,path,cross}:{nodes:Node[];node:string;root:string;path:string;cross:boolean}) {
+  const [destination,setDestination]=useState(node);
+  const target=nodes.find(item=>item.id===destination);
+  return <>
+    {cross?<label>Máy đích<select name="node" value={destination} onChange={event=>setDestination(event.target.value)}>
+      {nodes.filter(item=>item.available).map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
+    </select></label>:<input type="hidden" name="node" value={node}/>}
+    <label>Vùng lưu trữ đích<select key={destination} name="root" defaultValue={root} required>
+      {target?.info?.roots.filter(item=>item.writable).map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
+    </select></label>
+    <label>Đường dẫn và tên đích<input name="path" defaultValue={path} required autoComplete="off"/></label>
+  </>;
+}
+
+export function FileStation({revision}:{revision:number}) {
+  const [refresh,setRefresh]=useState(0),[selected,setSelected]=useState(''),[root,setRoot]=useState(''),[path,setPath]=useState('');
+  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[offset,setOffset]=useState(0),[trash,setTrash]=useState(false);
+  const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
+  const nodes=resource<Node[]>('/hosts',revision);
+  const server=nodes.data?.find(node=>node.id===selected)??nodes.data?.find(node=>node.available)??nodes.data?.[0];
+  const roots=server?.info?.roots??[];
+  const volume=roots.find(item=>item.id===root)??roots[0];
+  const prefix=server?'/hosts/'+server.id:null;
+  const directory=volume?new URLSearchParams({root:volume.id,path,q:search,offset:String(offset)}):null;
+  const listing=resource<Listing>(prefix&&directory&&!trash?prefix+'/files?'+directory:null,revision+refresh);
+  const discarded=resource<TrashEntry[]>(prefix&&volume&&trash?prefix+'/trash?root='+encodeURIComponent(volume.id):null,revision+refresh);
+  function navigate(folder:string) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
+  const saved=(message='Đã cập nhật.')=>{setRefresh(value=>value+1);setNotice(message);setPrompt(null);};
+  const address=(entry:string)=>new URLSearchParams({root:volume!.id,path:entry});
+  const getFile=(entry:string)=>'/api'+prefix+'/file?'+address(entry);
+  const mutation=(operation:object)=>api(prefix+'/mutation',{root:volume!.id,...operation});
+  const join=(name:string)=>path?path+'/'+name:name;
+
+  function upload() {
+    setPrompt({title:'Tải tệp lên máy chủ',body:<ActionForm label="Tải lên" saved={()=>saved('Đã lưu trên '+server!.label+'.')} run={async data=>{
+      const file=data.get('file');
+      if (!(file instanceof File)||!file.name) throw new Error('Hãy chọn tệp.');
+      if (file.size>64*1024*1024) throw new Error('Mỗi tệp tải lên tối đa 64 MiB.');
+      const result=await fetch(getFile(join(file.name)),{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}});
+      if (!result.ok) throw new Error((await result.json().catch(()=>null))?.message??'Không thể tải tệp.');
+    }}><label>Chọn tệp<input name="file" type="file" required/></label>
+      <p>Tệp tối đa 64 MiB. Đích lưu là thư mục đang mở.</p>
+    </ActionForm>});
+  }
+
+  function move(entry:StorageEntry,action:'move'|'copy') {
+    const cross=action==='copy'&&entry.type==='file';
+    setPrompt({title:(action==='move'?'Đổi tên hoặc di chuyển':'Sao chép')+' · '+entry.name,body:
+      <ActionForm label={action==='move'?'Di chuyển':'Sao chép'} saved={()=>saved()} run={data=>{
+        const node=String(data.get('node'));
+        const destination={root:String(data.get('root')),path:String(data.get('path'))};
+        return node!==server!.id
+          ?api('/hosts/copy',{from:{node:server!.id,root:volume!.id,path:entry.path},to:{node,...destination}})
+          :mutation({operation:action,path:entry.path,destination});
+      }}><Destination nodes={nodes.data??[]} node={server!.id} root={volume!.id}
+        path={action==='move'?entry.path:join('Bản sao '+entry.name)} cross={cross}/></ActionForm>});
+  }
+
+  function preview(entry:StorageEntry) {
+    setPrompt({title:entry.name,body:<FilePreview url={getFile(entry.path)} entry={entry}/>});
+  }
+
+  if ('__TAURI_INTERNALS__' in window) return <p className="notice">Truy cập mục Tệp bằng trình duyệt web.</p>;
+  if (nodes.loading) return <p className="notice">Đang kết nối hai máy chủ…</p>;
+  if (nodes.error) return <p className="error" role="alert">{nodes.error}</p>;
+  if (!server) return <p className="notice">Chưa cấu hình máy chủ lưu trữ.</p>;
+  const parts=path?path.split('/'):[];
+  return <>
+    <Nodes nodes={nodes.data??[]} active={server.id} pick={id=>{setSelected(id);setRoot('');navigate('');setNotice('');}}/>
+    {notice&&<p className="notice" role="status">{notice}</p>}
+    <section className="panel ops-files">
+      <aside className="ops-roots"><h2>Vùng lưu trữ</h2>
+        {roots.map(item=><button key={item.id} aria-pressed={item.id===volume?.id} onClick={()=>{setRoot(item.id);navigate('');}}>
+          <strong>{item.label}</strong><small>{item.capacity?size(item.available)+' khả dụng':(item.writable?'Đọc và ghi':'Chỉ đọc')}</small>
+        </button>)}
+        {!roots.length&&<p>Chưa có vùng chia sẻ.</p>}
+      </aside>
+      <div className="ops-file-content">
+        {volume&&<>
+          <header className="ops-toolbar">
+            <nav className="ops-crumbs" aria-label="Đường dẫn thư mục"><button onClick={()=>navigate('')}>{volume.label}</button>
+              {parts.map((part,index)=><button key={index} onClick={()=>navigate(parts.slice(0,index+1).join('/'))}>› {part}</button>)}
+            </nav>
+            <div className="ops-actions">
+              <button aria-pressed={trash} onClick={()=>{setTrash(!trash);setOffset(0);}}>Thùng rác</button>
+              {!trash&&volume.writable&&<>
+                <button onClick={()=>setPrompt({title:'Tạo thư mục',body:<ActionForm label="Tạo thư mục" saved={()=>saved()}
+                  run={data=>mutation({operation:'mkdir',path:join(String(data.get('name')))})}>
+                  <label>Tên thư mục<input name="name" required/></label></ActionForm>})}>Tạo thư mục</button>
+                <button className="primary" onClick={upload}>Tải tệp lên</button>
+              </>}
+            </div>
+          </header>
+          {!trash&&<form className="ops-search" onSubmit={event=>{event.preventDefault();setOffset(0);setSearch(query);}}>
+            <input aria-label="Tìm tệp trong thư mục" placeholder="Tìm trong thư mục này" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <button>Tìm</button><button type="button" onClick={()=>{setQuery('');setSearch('');setOffset(0);}}>Xóa bộ lọc</button>
+          </form>}
+          {(trash?discarded.error:listing.error)&&<p className="error inset" role="alert">{trash?discarded.error:listing.error}</p>}
+          <div className="table-scroll">{trash?
+            <table><thead><tr><th>Vị trí trước khi xóa</th><th>Đã chuyển lúc</th><th></th></tr></thead><tbody>
+              {discarded.data?.map(item=><tr key={item.ticket}><td>{item.path}</td><td>{formatDate.format(new Date(item.at))}</td>
+                <td><button onClick={()=>setPrompt({title:'Khôi phục vào vị trí cũ',body:<ActionForm label="Khôi phục"
+                  saved={()=>saved()} run={()=>mutation({operation:'restore',path:'',ticket:item.ticket})}><p>{item.path}</p></ActionForm>})}>Khôi phục</button></td></tr>)}
+              {!discarded.data?.length&&<tr><td className="empty" colSpan={3}>{discarded.loading?'Đang tải…':'Thùng rác trống'}</td></tr>}
+            </tbody></table>:
+            <table><thead><tr><th>Tên</th><th>Kích thước</th><th>Thay đổi</th><th>Quyền Unix</th><th>Thao tác</th></tr></thead><tbody>
+              {listing.data?.entries.map(entry=><tr key={entry.path}>
+                <td><button className="ops-entry" onClick={()=>entry.type==='directory'?navigate(entry.path):preview(entry)}>
+                  <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{entry.name}</button></td>
+                <td>{entry.type==='directory'?'—':size(entry.size)}</td><td>{formatDate.format(new Date(entry.modifiedAt))}</td>
+                <td><code>{entry.mode}</code></td><td><div className="row-actions">
+                  {entry.type==='file'&&<a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>}
+                  <button onClick={()=>move(entry,'copy')}>Sao chép</button>
+                  {volume.writable&&<><button onClick={()=>move(entry,'move')}>Di chuyển</button>
+                    <button onClick={()=>setPrompt({title:'Chuyển vào thùng rác',body:<ActionForm label="Chuyển vào thùng rác"
+                      run={()=>mutation({operation:'trash',path:entry.path})} saved={()=>saved()}><p>{entry.name}</p></ActionForm>})}>Bỏ vào rác</button></>}
+                </div></td></tr>)}
+              {!listing.data?.entries.length&&<tr><td className="empty" colSpan={5}>{listing.loading?'Đang tải…':'Chưa có tệp hoặc thư mục'}</td></tr>}
+            </tbody></table>}</div>
+          {!trash&&(offset>0||listing.data?.nextOffset!=null)&&<footer className="pagination">
+            <button disabled={!offset} onClick={()=>setOffset(Math.max(0,offset-200))}>Trước</button>
+            <button disabled={listing.data?.nextOffset==null} onClick={()=>setOffset(listing.data!.nextOffset!)}>Sau</button>
+          </footer>}
+        </>}
+        {!volume&&<p className="inset">Máy này chưa trả về vùng lưu trữ khả dụng.</p>}
+      </div>
+    </section>
+    {prompt&&<Dialog prompt={prompt} close={()=>setPrompt(null)}/>}
+  </>;
+}
+
+function FilePreview({url,entry}:{url:string;entry:StorageEntry}) {
+  const [text,setText]=useState(''),[image,setImage]=useState(''),[error,setError]=useState('');
+  const plain=/\.(?:txt|md|csv|json|log|xml|yaml|yml)$/i.test(entry.name)&&entry.size<=512*1024;
+  const raster=/\.(?:png|jpe?g|webp|gif|avif)$/i.test(entry.name)&&entry.size<=8*1024*1024;
+  useEffect(()=>{
+    if (!plain&&!raster) return;
+    const controller=new AbortController();
+    let object='';
+    void fetch(url,{signal:controller.signal}).then(async result=>{
+      if (!result.ok) throw new Error('Không tải được bản xem trước.');
+      if (plain) setText(await result.text());
+      else {
+        const bytes=await result.arrayBuffer();
+        if (controller.signal.aborted) return;
+        const suffix=entry.name.split('.').at(-1)!.toLowerCase();
+        object=URL.createObjectURL(new Blob([bytes],{type:'image/'+(suffix==='jpg'?'jpeg':suffix)}));
+        setImage(object);
+      }
+    }).catch((e:Error)=>{if(!controller.signal.aborted)setError(e.message);});
+    return ()=>{controller.abort();if(object)URL.revokeObjectURL(object);};
+  },[url,plain,raster,entry.name]);
+  return <><p>{size(entry.size)} · {formatDate.format(new Date(entry.modifiedAt))}</p>
+    {error&&<p role="alert" className="error">{error}</p>}
+    {plain&&<pre className="ops-preview">{text}</pre>}{image&&<img className="ops-preview-image" src={image} alt={entry.name}/>}
+    <a className="button-link" href={url} download={entry.name}>Tải tệp xuống</a></>;
+}
+
+export function HostServices({revision}:{revision:number}) {
+  const [selected,setSelected]=useState(''),[refresh,setRefresh]=useState(0),[query,setQuery]=useState(''),[only,setOnly]=useState(false),[running,setRunning]=useState(true);
+  const [prompt,setPrompt]=useState<Prompt|null>(null),[message,setMessage]=useState('');
+  const nodes=resource<Node[]>('/hosts',revision);
+  const node=nodes.data?.find(value=>value.id===selected)??nodes.data?.[0];
+  const path=node?'/hosts/'+node.id+'/services':null;
+  const services=resource<ManagedService[]>(path,revision+refresh);
+  const results=services.data?.filter(item=>(!running||item.active==='active')&&(!only||item.manageable)&&
+    (item.name+' '+(item.description??'')).toLocaleLowerCase('vi').includes(query.trim().toLocaleLowerCase('vi')))??[];
+  const labels:Record<string,string>={active:'Đang chạy',inactive:'Đã dừng',failed:'Lỗi',activating:'Đang khởi động',deactivating:'Đang dừng'};
+  function action(row:ManagedService,action:'stop'|'restart') {
+    const label=action==='stop'?'Dừng dịch vụ':'Khởi động lại';
+    setPrompt({title:label,body:<ActionForm label={label} run={()=>api(path!,{id:row.id,action})} saved={()=>{
+      setPrompt(null);setRefresh(value=>value+1);setMessage('Máy chủ đã nhận thao tác cho '+row.name+'.');
+    }}><p>{row.name} · {node?.label}</p></ActionForm>});
+  }
+  if ('__TAURI_INTERNALS__' in window) return <p className="notice">Quản trị dịch vụ bằng trình duyệt web.</p>;
+  if (nodes.error) return <p className="error">{nodes.error}</p>;
+  return <>
+    <Nodes nodes={nodes.data??[]} active={node?.id} pick={setSelected}/>
+    <section className="panel">
+      <header className="panel-head"><h2>Dịch vụ {node?.label}</h2><button onClick={()=>setRefresh(value=>value+1)}>Cập nhật</button></header>
+      <div className="filters ops-service-filters">
+        <input aria-label="Tìm dịch vụ" placeholder="Tìm tên dịch vụ" value={query} onChange={event=>setQuery(event.target.value)}/>
+        <label><input type="checkbox" checked={running} onChange={event=>setRunning(event.target.checked)}/> Đang chạy</label>
+        <label><input type="checkbox" checked={only} onChange={event=>{setOnly(event.target.checked);if(event.target.checked)setRunning(false);}}/> Có quyền điều khiển</label>
+      </div>
+      {message&&<p className="notice inset" role="status">{message}</p>}
+      {services.error&&<p className="error inset" role="alert">{services.error}</p>}
+      <div className="table-scroll"><table><thead><tr><th>Dịch vụ</th><th>Phạm vi</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>
+        {results.map(item=><tr key={item.scope+item.id}><td><strong>{item.name}</strong>{item.description&&<small className="ops-row-sub">{item.description}</small>}</td>
+          <td>{{system:'Hệ thống',user:'Người dùng',managed:'Tiến trình'}[item.scope]??item.scope}</td>
+          <td><span className={'pill '+(item.active==='active'?'good':item.active==='failed'?'bad':'')}>{labels[item.active]??item.active}</span></td>
+          <td>{item.manageable?<div className="row-actions"><button disabled={item.active!=='active'} onClick={()=>action(item,'stop')}>Dừng</button>
+            <button onClick={()=>action(item,'restart')}>Khởi động lại</button></div>:'Chỉ xem'}</td></tr>)}
+        {!results.length&&<tr><td className="empty" colSpan={4}>{services.loading?'Đang tải…':'Chưa có dịch vụ phù hợp'}</td></tr>}
+      </tbody></table></div>
+    </section>
+    {prompt&&<Dialog prompt={prompt} close={()=>setPrompt(null)}/>}
+  </>;
+}

@@ -1,0 +1,102 @@
+import { createServer } from 'node:https';
+import type { IncomingMessage,ServerResponse } from 'node:http';
+import { readFile,realpath,lstat } from 'node:fs/promises';
+import { timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream/promises';
+import { z } from 'zod';
+import { fileMutation,fileQuery,location,nodeKey,serviceAction } from '../../packages/contracts/host-ops.js';
+import { HostFault,Storage } from './storage.js';
+import { Services } from './services.js';
+
+const args=z.array(z.string()).min(1).max(16);
+const config=z.object({
+  host:z.string().min(1),port:z.number().int().min(1024).max(65535),id:nodeKey,
+  cert:z.string(),key:z.string(),tokenFile:z.string(),
+  peers:z.array(z.string()).min(1).max(12),
+  roots:z.array(z.object({id:nodeKey,label:z.string(),path:z.string().startsWith('/'),writable:z.boolean()})).max(20),
+  services:z.array(z.object({
+    id:nodeKey,label:z.string(),scope:z.enum(['system','user','managed']),unit:z.string().regex(/^[a-zA-Z0-9_.@:-]+$/),
+    commands:z.object({status:args,stop:args,restart:args}).optional(),
+  })).max(40).default([]),
+}).strict().parse(JSON.parse(await readFile(z.string().min(1).parse(process.argv[2]),'utf8')));
+
+for (const root of config.roots) {
+  if (await realpath(root.path)!==root.path||!(await lstat(root.path)).isDirectory()||root.path==='/')
+    throw new Error('Vùng chia sẻ phải là thư mục tuyệt đối, trực tiếp trên máy chủ.');
+  if (root.writable&&((await lstat(root.path)).mode&0o022)!==0)
+    throw new Error('Vùng ghi phải chặn ghi từ group/other.');
+}
+const storage=new Storage(config.roots);
+const services=new Services(config.services);
+const token=(await readFile(config.tokenFile,'utf8')).trim();
+if (!/^[A-Za-z0-9_-]{40,128}$/.test(token)) throw new Error('Token máy chủ không hợp lệ.');
+const expected=Buffer.from('Bearer '+token);
+
+function json(res:ServerResponse,status:number,value:unknown) {
+  res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});
+  res.end(JSON.stringify(value));
+}
+
+async function requestBody(req:IncomingMessage) {
+  if (!req.headers['content-type']?.startsWith('application/json')) throw new HostFault('Yêu cầu JSON không hợp lệ.',415);
+  const pieces:Buffer[]=[];
+  let size=0;
+  for await (const part of req) {
+    const chunk=Buffer.from(part);
+    size+=chunk.length;
+    if (size>16_384) throw new HostFault('Yêu cầu quá lớn.',413);
+    pieces.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(pieces).toString('utf8')) as unknown;
+}
+
+const server=createServer({
+  cert:await readFile(config.cert),key:await readFile(config.key),minVersion:'TLSv1.2',
+},async (req,res)=>{
+  try {
+    if (!req.socket.remoteAddress||!config.peers.includes(req.socket.remoteAddress))
+      return json(res,403,{message:'Địa chỉ chưa được cấp quyền.'});
+    const actual=Buffer.from(req.headers.authorization??'');
+    if (actual.length!==expected.length||!timingSafeEqual(actual,expected)) return json(res,401,{message:'Yêu cầu chưa xác thực.'});
+    const url=new URL(req.url??'/','https://dotoapp-agent.local');
+    const query=Object.fromEntries(url.searchParams);
+    const route=req.method+' '+url.pathname;
+    switch (route) {
+      case 'GET /info': return json(res,200,{id:config.id,roots:await storage.exports()});
+      case 'GET /files': return json(res,200,await storage.list(fileQuery.parse(query)));
+      case 'GET /trash': return json(res,200,await storage.trashList(nodeKey.parse(query.root)));
+      case 'GET /services': return json(res,200,await services.list());
+      case 'GET /file': {
+        const file=await storage.download(location.parse(query));
+        res.writeHead(200,{'content-type':'application/octet-stream','content-length':file.size,
+          'x-doto-filename':encodeURIComponent(file.name),'cache-control':'no-store','x-content-type-options':'nosniff'});
+        await pipeline(file.stream,res);
+        return;
+      }
+      case 'PUT /file':
+        if (req.headers['content-type']!=='application/octet-stream')
+          throw new HostFault('Chỉ nhận tải tệp dạng nhị phân.',415);
+        return json(res,200,await storage.upload(location.parse(query),req,Number(req.headers['content-length'])));
+      case 'POST /mutation':
+        return json(res,200,await storage.mutate(fileMutation.parse(await requestBody(req))));
+      case 'POST /service': {
+        const choice=serviceAction.parse(await requestBody(req));
+        return json(res,200,await services.change(choice.id,choice.action));
+      }
+      default: return json(res,404,{message:'Không tìm thấy chức năng.'});
+    }
+  } catch(error) {
+    if (res.headersSent||res.destroyed) {res.destroy(); return;}
+    const code=error instanceof Error&&'code' in error?error.code:undefined;
+    if (error instanceof HostFault) return json(res,error.status,{message:error.message});
+    if (error instanceof z.ZodError||error instanceof SyntaxError) return json(res,400,{message:'Yêu cầu không hợp lệ.'});
+    if (code==='ENOENT') return json(res,404,{message:'Mục không tồn tại.'});
+    if (code==='EEXIST') return json(res,409,{message:'Tên này đã tồn tại.'});
+    if (code==='EXDEV') return json(res,409,{message:'Hãy sao chép sang ổ đích trước khi chuyển vào thùng rác.'});
+    if (code==='EACCES'||code==='EPERM') return json(res,403,{message:'Tài khoản dịch vụ thiếu quyền hệ điều hành.'});
+    json(res,500,{message:'Lỗi lưu trữ trên máy chủ.'});
+  }
+});
+server.requestTimeout=120_000;
+server.headersTimeout=10_000;
+server.listen(config.port,config.host);
