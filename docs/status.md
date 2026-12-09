@@ -70,3 +70,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Bản `c07f7da0d524664984d22a20499090860000f541` chạy trên hai IGAM3 M1 với SHA-256 archive `8705f5ed9e87efe3a128d4c9b7be6695e29926187465788599709df5c1233c6a`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48328530443) kiểm kiểu, 16 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
 - Qua Edge production đã xem hai bản văn bản và áp dụng đủ ba lựa chọn lên cả hai máy. Đã kiểm giữ đúng nội dung và tên tệp khi chọn giữ cả hai, nhận lại bản thứ hai đã chép giống hệt khi thử lại, giữ nguyên bản sửa mới nhập sau khi xem trước và tải được các bản lịch sử. Các lịch và dữ liệu mẫu đã được dọn. Xem [runbook](runbooks/host-operations.md).
+
+### Khôi phục bản đã lưu từ lịch sử xung đột
+
+- Bản `f1b9a785613042ad845d265df449993615b4e525` chạy trên hai IGAM3 M1 với SHA-256 archive `b7a78c818b33a092d9afdaebc8a756cff4ca7ba065a6071d6323dbc195c07157`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48344057734) đã kiểm kiểu, chạy 16 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
+- Qua Edge production đã khôi phục bản đã chọn về đúng tên gốc trên hai máy khi lịch định kỳ đang tạm dừng. Hai bản hiện hành khác nhau đều được lưu và có thể khôi phục lại. Đã kiểm dựng lại đường dẫn bị xóa, xử lý yêu cầu trùng và giữ thư mục đang chiếm tên tệp gốc. Các lịch và tệp mẫu đã được dọn.
