@@ -6,7 +6,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fileName,filePath,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry,type SyncEntry } from '../../packages/contracts/host-ops.js';
+import { fileName,filePath,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry,type SyncEntry,type SyncFolderAnchor } from '../../packages/contracts/host-ops.js';
 import { diskMounted,diskNavigationBoundary,diskNestedMount,diskPathAllowed,mounts,type DiskVolume } from './disks.js';
 
 export class HostFault extends Error {
@@ -18,9 +18,15 @@ export type FileRef={type:'file'|'directory';name:string;ref:string;size:number;
 const trashName='.dotoapp-trash';
 const missing=(error:unknown)=>error instanceof Error&&'code' in error&&error.code==='ENOENT';
 const exec=promisify(execFile);
-function objectRef(info:BigIntStats) {
+export function objectRef(info:BigIntStats) {
   return [info.dev,info.ino,info.birthtimeNs,...(info.isDirectory()?[]:[info.size,info.ctimeNs,info.mtimeNs])].join(':');
 }
+
+export type PairDestination={
+  path:string;
+  entry:(relative:string,createDirectory?:boolean)=>Promise<string>;
+  confirm:()=>Promise<void>;
+};
 
 export class Storage {
   private serial:Promise<unknown>=Promise.resolve();
@@ -159,8 +165,8 @@ export class Storage {
     const more=entries.length===201;
     if (more) entries.pop();
     entries.sort((left,right)=>left.type===right.type?left.name.localeCompare(right.name,'vi'):left.type==='directory'?-1:1);
-    const syncable=Boolean(root.volume&&!diskNavigationBoundary(root.volume,folder));
-    return {entries,scanned,truncated,writable,syncable,nextOffset:more?offset+entries.length:null};
+    const syncable=this.syncEligible(root,folder);
+    return {entries,scanned,truncated,writable,syncable,syncDestination:syncable&&writable,nextOffset:more?offset+entries.length:null};
   }
 
   private locked<T>(operation:()=>Promise<T>) {
@@ -193,24 +199,62 @@ export class Storage {
       ref:objectRef(info),size:Number(info.size),rootKind:root.kind??'local'};
   }
 
-  private async syncFolder(value:Location) {
-    const root=this.root(value.root);
-    const path=await this.resolve(value);
-    if (!root.volume||diskNavigationBoundary(root.volume,path))
-      throw new HostFault('Chọn một thư mục dữ liệu bên trong ổ đĩa.',403);
-    const info=await lstat(path,{bigint:true});
-    if (!info.isDirectory()) throw new HostFault('Chỉ đồng bộ thư mục.',400);
-    return {root,path,ref:objectRef(info)};
+  private syncEligible(root:ExportedRoot,path:string) {
+    return root.volume?!diskNavigationBoundary(root.volume,path):root.writable&&(!root.kind||root.kind==='local');
   }
 
-  async syncReference(value:Location) {
-    return {ref:(await this.syncFolder(value)).ref};
+  private syncPathAllowed(root:ExportedRoot,path:string,points:Awaited<ReturnType<typeof mounts>>) {
+    const volume=root.volume??{mount:root.path,system:false,home:''};
+    return diskPathAllowed(volume,path)&&!diskNestedMount(volume,path,points)&&!this.alias(root,path);
+  }
+
+  private async syncFolder(value:Location,writable=false) {
+    const root=this.root(value.root,writable);
+    const path=await this.resolve(value);
+    const points=await mounts();
+    if (!this.syncEligible(root,path)||!this.syncPathAllowed(root,path,points)||await realpath(path)!==path)
+      throw new HostFault('Chọn thư mục dữ liệu trên ổ hoặc trong vùng chia sẻ cục bộ có quyền ghi.',403);
+    const info=await lstat(path,{bigint:true});
+    if (!info.isDirectory()) throw new HostFault('Chỉ đồng bộ thư mục.',400);
+    if (writable) await access(path,constants.R_OK|constants.W_OK|constants.X_OK);
+    return {root,path,ref:objectRef(info),points};
+  }
+
+  async syncReference(value:Location,writable=false) {
+    const {ref,path}=await this.syncFolder(value,writable);
+    return {ref,scope:path};
+  }
+
+  withPairDestination<T>(value:SyncFolderAnchor,operation:(target:PairDestination)=>Promise<T>) {
+    return this.locked(async ()=>{
+      const selected=async()=>{
+        const folder=await this.syncFolder({root:value.root,path:value.path},true);
+        if (folder.ref!==value.ref) throw new HostFault('Thư mục đích đã đổi vị trí hoặc đã được thay thế.',409);
+        return folder;
+      };
+      let folder=await selected();
+      return operation({path:folder.path,confirm:async()=>{folder=await selected();},entry:async(relative,createDirectory=false)=>{
+        if (!relative||!filePath.safeParse([value.path,relative].filter(Boolean).join('/')).success)
+          throw new HostFault('Đường dẫn tệp quá dài hoặc không hợp lệ ở đích.',422);
+        const parts=relative.split('/');
+        let current=folder.path;
+        for (const [index,part] of parts.entries()) {
+          current=join(current,part);
+          if (!this.syncPathAllowed(folder.root,current,folder.points))
+            throw new HostFault('Đích chứa đường dẫn được bảo vệ hoặc điểm gắn khác.',403);
+          if (index===parts.length-1&&!createDirectory) break;
+          if (createDirectory) await mkdir(current,{mode:0o700}).catch(error=>{if(error.code!=='EEXIST')throw error;});
+          if (!(await lstat(current)).isDirectory())
+            throw new HostFault('Đích có mục trùng tên với thư mục nguồn.',409);
+        }
+        return current;
+      }});
+    });
   }
 
   async syncManifest(value:Location,ref:string) {
     const source=await this.syncFolder(value);
     if (source.ref!==ref) throw new HostFault('Thư mục nguồn đã đổi vị trí hoặc đã được thay thế.',409);
-    const points=await mounts();
     const entries:SyncEntry[]=[];
     let visited=0,skipped=0;
     const directories=[{disk:source.path,path:''}];
@@ -222,8 +266,8 @@ export class Storage {
         if (++visited>20_000) throw new HostFault('Thư mục vượt 20.000 mục. Hãy chọn các thư mục con.',422);
         const disk=join(current.disk,entry.name);
         const path=current.path?current.path+'/'+entry.name:entry.name;
-        if (!filePath.safeParse(value.path+'/'+path).success||
-            !this.volumeAccess(source.root,disk,points)||this.alias(source.root,disk)) {
+        if (!filePath.safeParse([value.path,path].filter(Boolean).join('/')).success||
+            !this.syncPathAllowed(source.root,disk,source.points)) {
           skipped++;
           continue;
         }

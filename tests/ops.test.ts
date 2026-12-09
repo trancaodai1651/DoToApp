@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import { chmod,mkdtemp,mkdir,readFile,rm,statfs,symlink } from 'node:fs/promises';
+import { chmod,lstat,mkdtemp,mkdir,readFile,rename,rm,statfs,symlink,writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { Storage } from '../apps/host-agent/storage.js';
 import { FolderReplicas } from '../apps/host-agent/folder-replicas.js';
+import { FolderPairs } from '../apps/host-agent/folder-pairs.js';
 import { filePath,type SyncEntry } from '../packages/contracts/host-ops.js';
 import { readPilot } from '../packages/adapters/shop-pilot.js';
 import { contains,effective,type Permission } from '../apps/api/file-access.js';
+import { syncFoldersOverlap } from '../apps/api/folder-syncs.js';
 import { diskNavigationBoundary,diskNestedMount,diskPathAllowed,type DiskVolume } from '../apps/host-agent/disks.js';
 
 test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bản xuất trùng',()=>{
@@ -102,6 +104,58 @@ test('bản sao thư mục cập nhật tệp đổi, giữ tệp bị bỏ và 
     } finally {
       await rm(root,{recursive:true,force:true});
     }
+  });
+
+test('lịch cặp nhận diện thư mục lồng nhau qua các vùng lưu trữ và tách riêng từng máy',()=>{
+  const origin={node:'master',root:'disk-system',path:'home/operator/data',scope:'/home/operator/data',ref:'a'};
+  const child={node:'master',root:'data',path:'child',scope:'/home/operator/data/child',ref:'b'};
+  assert.equal(syncFoldersOverlap(origin,child),true);
+  assert.equal(syncFoldersOverlap(origin,{...child,node:'backup'}),false);
+  assert.equal(syncFoldersOverlap(origin,{...child,scope:'/home/operator/dataset'}),false);
+  assert.equal(syncFoldersOverlap(origin,{...origin,path:origin.path+'/child',scope:null,ref:'c'}),true);
+  assert.equal(syncFoldersOverlap(origin,{...child,scope:'/alias/data',ref:'a'}),true);
+});
+
+test('cặp thư mục giữ dữ liệu đích riêng, nhận tệp giống nhau và bảo vệ thay đổi ở đích',
+  {skip:process.platform!=='linux'},async context=>{
+    const root=await mkdtemp(join(tmpdir(),'doto-paired-test-'));
+    const id='60ad1d9b-121a-4fe6-8062-71f880395727';
+    try {
+      const {bsize,bavail}=await statfs(root,{bigint:true});
+      if (bsize*bavail<5n*1024n**3n+32n) {context.skip('Cần dung lượng thử lớn hơn 5 GiB.');return;}
+      const copies=join(root,'replicas'),data=join(root,'data'),dest=join(data,'dest');
+      await mkdir(copies,{mode:0o700});
+      await mkdir(dest,{recursive:true,mode:0o700});
+      const storage=new Storage([{id:'data',label:'Test',path:data,writable:true}]);
+      const pairs=new FolderPairs(storage,new FolderReplicas(copies));
+      const selected={root:'data',path:'dest'};
+      const binding={...selected,ref:(await storage.syncReference(selected,true)).ref};
+      await writeFile(join(dest,'keep.txt'),'data only on destination');
+      await writeFile(join(dest,'match.txt'),'same');
+      await writeFile(join(dest,'clash.txt'),'left');
+      const matchInode=(await lstat(join(dest,'match.txt'))).ino;
+      const entry=(path:string,data:string,ref:string) => ({path,type:'file' as const,size:Buffer.byteLength(data),ref});
+      const upload=(path:string,data:string,ref:string)=>pairs.upload(id,path,ref,Readable.from([Buffer.from(data)]),Buffer.byteLength(data));
+      const first=[entry('match.txt','same','first'),entry('managed.txt','new','created')];
+      assert.deepEqual(await pairs.plan(id,binding,first),{missing:[0,1]});
+      await upload('match.txt','same','first');
+      await upload('managed.txt','new','created');
+      assert.equal((await lstat(join(dest,'match.txt'))).ino,matchInode);
+      assert.deepEqual(await pairs.plan(id,binding,first),{missing:[]});
+      assert.deepEqual(await pairs.plan(id,binding,[entry('clash.txt','diff','source')]),{missing:[0]});
+      await assert.rejects(upload('clash.txt','diff','source'),/Tệp đích đã có nội dung khác/);
+      assert.equal(await readFile(join(dest,'clash.txt'),'utf8'),'left');
+      await pairs.plan(id,binding,[entry('managed.txt','updated','next')]);
+      await upload('managed.txt','updated','next');
+      assert.equal(await readFile(join(dest,'managed.txt'),'utf8'),'updated');
+      await writeFile(join(dest,'managed.txt'),'manual edit');
+      await assert.rejects(pairs.plan(id,binding,[entry('managed.txt','updated','next')]),/đã được chỉnh sửa/);
+      assert.equal(await readFile(join(dest,'managed.txt'),'utf8'),'manual edit');
+      assert.equal(await readFile(join(dest,'keep.txt'),'utf8'),'data only on destination');
+      await rename(dest,dest+'-old');
+      await mkdir(dest);
+      await assert.rejects(pairs.plan(id,binding,[]),/Thư mục đích đã đổi/);
+    } finally {await rm(root,{recursive:true,force:true});}
   });
 
 test('nén và khôi phục thư mục lồng nhau trong vùng lưu trữ',{skip:process.platform!=='linux'},async()=>{

@@ -15,9 +15,13 @@ Hai Ubuntu giữ dữ liệu DotoApp. PostgreSQL production ghi ở primary và 
 
 ## Đồng bộ hai IGAM3 M1
 
-Mở một thư mục dữ liệu bên trong ổ và chọn **Đồng bộ thư mục này**. Lịch đồng bộ do quản trị viên tạo và lưu trong PostgreSQL. Máy chứa thư mục là nguồn, máy còn lại nhận bản sao chỉ đọc trong **Bản sao thư mục đã chọn**. Có thể chọn nguồn từ cả hai máy. Xem từng lịch tại **Lịch đồng bộ**, gồm trạng thái, lần thành công gần nhất, số tệp vừa truyền, mục bỏ qua và lỗi. Có thao tác đồng bộ ngay, tạm dừng, tiếp tục và bỏ lịch giữ bản sao.
+Mở thư mục nguồn và chọn **Đồng bộ thư mục này**. Trong hộp **Chọn thư mục đích**, duyệt ổ hoặc vùng chia sẻ cục bộ có quyền ghi của máy còn lại, mở thư mục đích rồi bấm **Bật đồng bộ**. Có thể thêm nhiều cặp từ cùng một nguồn. DotoApp từ chối thư mục đích trùng, lồng nhau hoặc chồng lấn với nguồn của lịch khác trên cùng máy để tránh tranh chấp và vòng lặp.
+
+**Lịch đồng bộ** hiển thị nguồn, đích, trạng thái, lần thành công gần nhất, số tệp vừa truyền, mục bỏ qua và lỗi của từng cặp. Quản trị viên có thể mở thư mục đích, chạy ngay, tạm dừng, tiếp tục hoặc bỏ lịch và giữ dữ liệu. Các lịch cũ tiếp tục dùng vùng bản sao chỉ đọc đã cấu hình.
 
 Worker chạy lượt đầu khi nhận lịch và chờ 5 phút sau mỗi lượt. Khóa advisory PostgreSQL cho phép một worker chạy lịch tại một thời điểm. Nếu một máy mất kết nối, lượt thử ghi lỗi rồi tự chạy lại. Mỗi lịch chép tệp mới hoặc thay đổi và giữ lại tệp đã xóa ở nguồn. Bản sao hiện hành giữ nội dung mới nhất của mỗi tệp. Nếu nguồn đổi từ tệp sang thư mục hoặc ngược lại, lượt thử báo lỗi để tránh ghi đè dữ liệu khác loại. Nếu đổi tên hoặc chuyển thư mục nguồn, tạm dừng lịch cũ và bật lịch ở đường dẫn mới. Lượt đồng bộ bỏ qua đường dẫn bị bảo vệ, symlink, hard link, tệp đặc biệt và điểm gắn lồng. Tệp bị gián đoạn được giữ ở đích theo bản đã ghi trước đó.
+
+Đồng bộ cặp giữ các tệp riêng ở đích. Khi gặp tệp trùng tên, DotoApp nhận tệp có nội dung giống nguồn. Tệp khác nội dung hoặc bị chỉnh sửa ở đích được giữ và lượt đó báo lỗi. Tệp còn nguyên như lần chép trước được thay thế nguyên tử khi nguồn thay đổi. Việc đổi tên, di chuyển hoặc thay thế thư mục đích yêu cầu lập lịch mới.
 
 Trên từng máy, tạo `~/DotoFolderReplica` do user chạy agent sở hữu với chế độ `0700` và khai báo root `folder-replicas` với `kind=replica`, `writable=false`. API lẫn worker dùng cùng cấu hình `HOST_OPS_FILE`. Mỗi lượt đặt giới hạn 20.000 mục và xác minh trống ít nhất 5 GiB trên máy đích. Tệp truyền qua agent HTTPS nội bộ, được ghi tạm rồi đổi tên nguyên tử. DotoData tiếp tục dùng lịch rsync riêng bên dưới.
 

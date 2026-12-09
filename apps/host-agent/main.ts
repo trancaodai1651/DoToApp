@@ -5,11 +5,12 @@ import { timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,FOLDER_REPLICA_ROOT,
-  SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,type Location } from '../../packages/contracts/host-ops.js';
+  SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,pairedSyncPlan,pairedSyncTransfer,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
 import { diskInventory } from './disks.js';
 import { FolderReplicas } from './folder-replicas.js';
+import { FolderPairs } from './folder-pairs.js';
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -34,6 +35,7 @@ for (const root of config.roots) {
 }
 const storage=new Storage(config.roots);
 const replicas=new FolderReplicas(config.roots.find(root=>root.id===FOLDER_REPLICA_ROOT&&root.kind==='replica'&&!root.writable)?.path);
+const pairs=new FolderPairs(storage,replicas);
 const services=new Services(config.services);
 const token=(await readFile(config.tokenFile,'utf8')).trim();
 if (!/^[A-Za-z0-9_-]{40,128}$/.test(token)) throw new Error('Token máy chủ không hợp lệ.');
@@ -112,6 +114,20 @@ const server=createServer({
       }
       case 'GET /folder-sync/source':
         return json(res,200,await storage.syncReference(location.parse(query)));
+      case 'GET /paired-sync/target':
+        return json(res,200,await storage.syncReference(location.parse(query),true));
+      case 'POST /paired-sync/plan': {
+        const {id,destination,entries}=pairedSyncPlan.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
+        if (destination.root.startsWith('disk-')) await disks();
+        return json(res,200,await pairs.plan(id,destination,entries));
+      }
+      case 'PUT /paired-sync/file': {
+        const {id,path,ref}=pairedSyncTransfer.parse(query);
+        await disks().catch(()=>undefined);
+        if (req.headers['content-type']!=='application/octet-stream')
+          throw new HostFault('Chỉ nhận tải tệp dạng nhị phân.',415);
+        return json(res,200,await pairs.upload(id,path,ref,req,Number(req.headers['content-length'])));
+      }
       case 'GET /folder-sync/manifest': {
         const {ref,...source}=location.extend({ref:syncFileRef}).parse(query);
         const manifest=await storage.syncManifest(source,ref);

@@ -16,6 +16,40 @@ const stat=(path:string)=>lstat(path).catch(error=>{
 const fingerprint=(entry:Extract<SyncEntry,{type:'file'}>)=>
   createHash('sha256').update(entry.ref).digest('hex');
 
+export async function replicaSpace(path:string,bytes:bigint) {
+  const {bsize,bavail}=await statfs(path,{bigint:true});
+  if (bsize*bavail<bytes+reserve) throw new HostFault('Máy đích cần giữ trống ít nhất 5 GiB sau khi đồng bộ.',507);
+}
+
+export async function receiveReplica<T>(folder:string,stream:Readable,length:number,commit:(file:string)=>Promise<T>) {
+  if (!Number.isSafeInteger(length)||length<0) throw new HostFault('Kích thước tệp đồng bộ không hợp lệ.',400);
+  await replicaSpace(folder,BigInt(length));
+  const temporary=join(folder,'.dotoapp-sync-'+randomUUID());
+  let bytes=0;
+  const limit=new Transform({transform(chunk:Buffer,_encoding,done){
+    bytes+=chunk.length;
+    if (bytes>length) {done(new HostFault('Kích thước tệp đồng bộ đã đổi.',409));return;}
+    done(null,chunk);
+  }});
+  try {
+    await pipeline(stream,limit,createWriteStream(temporary,{flags:'wx',mode:0o600}));
+    if (bytes!==length) throw new HostFault('Chưa nhận đủ dữ liệu đồng bộ.',409);
+    return await commit(temporary);
+  } finally {
+    await unlink(temporary).catch(()=>undefined);
+  }
+}
+
+export async function writeReplicaState(target:string,state:unknown) {
+  const temporary=join(dirname(target),'.dotoapp-sync-'+randomUUID());
+  try {
+    await writeFile(temporary,JSON.stringify(state),{flag:'wx',mode:0o600});
+    await rename(temporary,target);
+  } finally {
+    await unlink(temporary).catch(()=>undefined);
+  }
+}
+
 export class FolderReplicas {
   constructor(private readonly root?:string) {}
 
@@ -43,6 +77,14 @@ export class FolderReplicas {
     return path;
   }
 
+  async pairState(id:string) {
+    const folder=join(await this.ready(),'.dotoapp-pairs');
+    await this.directory(folder);
+    const path=join(folder,id);
+    await this.directory(path);
+    return path;
+  }
+
   private async target(base:string,path:string) {
     const parts=path.split('/');
     let parent=base;
@@ -51,11 +93,6 @@ export class FolderReplicas {
       await this.directory(parent);
     }
     return join(parent,parts.at(-1)!);
-  }
-
-  private async checkSpace(path:string,bytes:bigint) {
-    const {bsize,bavail}=await statfs(path,{bigint:true});
-    if (bsize*bavail<bytes+reserve) throw new HostFault('Máy đích cần giữ trống ít nhất 5 GiB sau khi đồng bộ.',507);
   }
 
   async plan(id:string,entries:SyncEntry[]) {
@@ -78,43 +115,22 @@ export class FolderReplicas {
       bytes+=BigInt(entry.size);
       missing.push(index);
     }
-    await this.checkSpace(base,bytes);
+    await replicaSpace(base,bytes);
     return {missing};
   }
 
   async upload(id:string,path:string,stream:Readable,length:number) {
-    if (!Number.isSafeInteger(length)||length<0) throw new HostFault('Kích thước tệp đồng bộ không hợp lệ.',400);
     const target=await this.target(await this.job(id),path);
-    await this.checkSpace(dirname(target),BigInt(length));
     const current=await stat(target);
     if (current&&(!current.isFile()||current.nlink!==1)) throw new HostFault('Đích đồng bộ không phải tệp thường.',409);
-    const temporary=join(dirname(target),'.dotoapp-sync-'+randomUUID());
-    let bytes=0;
-    const limit=new Transform({transform(chunk:Buffer,_encoding,done){
-      bytes+=chunk.length;
-      if (bytes>length) {done(new HostFault('Kích thước tệp đồng bộ đã đổi.',409));return;}
-      done(null,chunk);
-    }});
-    try {
-      await pipeline(stream,limit,createWriteStream(temporary,{flags:'wx',mode:0o600}));
-      if (bytes!==length) throw new HostFault('Chưa nhận đủ dữ liệu đồng bộ.',409);
-      await rename(temporary,target);
-    } finally {
-      await unlink(temporary).catch(()=>undefined);
-    }
+    await receiveReplica(dirname(target),stream,length,temporary=>rename(temporary,target));
     return {ok:true};
   }
 
   async finish(id:string,entries:SyncEntry[]) {
     const base=await this.job(id);
-    const temporary=join(base,'.dotoapp-sync-'+randomUUID());
     const state=entries.flatMap(entry=>entry.type==='file'?[[entry.path,fingerprint(entry)]]:[]);
-    try {
-      await writeFile(temporary,JSON.stringify(state),{flag:'wx',mode:0o600});
-      await rename(temporary,join(base,stateName));
-    } finally {
-      await unlink(temporary).catch(()=>undefined);
-    }
+    await writeReplicaState(join(base,stateName),state);
     return {ok:true};
   }
 }

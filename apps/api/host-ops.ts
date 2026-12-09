@@ -130,14 +130,15 @@ export class HostOps {
   }
 
   async syncFile(node:string,target:string,id:string,source:Location,
-    entry:{path:string;ref:string;size:number},ref:string,signal:AbortSignal) {
-    const content=await this.download(node,{root:source.root,path:source.path+'/'+entry.path},entry.ref,
+    entry:{path:string;ref:string;size:number},ref:string,signal:AbortSignal,paired:boolean) {
+    const content=await this.download(node,{root:source.root,path:[source.path,entry.path].filter(Boolean).join('/')},entry.ref,
       {path:source.path,ref},signal);
     try {
       if (Number(content.headers['content-length'])!==entry.size)
         throw new RuleError('Tệp nguồn đã đổi trong khi đồng bộ.',409);
       const destination=new URLSearchParams({id,path:entry.path});
-      await this.decode(await this.connect(target,'/folder-sync/file?'+destination,'PUT',{
+      if (paired) destination.set('ref',entry.ref);
+      await this.decode(await this.connect(target,(paired?'/paired-sync/file?':'/folder-sync/file?')+destination,'PUT',{
         type:'application/octet-stream',length:entry.size,content,
       },signal));
     } finally {

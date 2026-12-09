@@ -75,7 +75,7 @@ function ordinaryName(name:string) {
     !/\.(?:key|pem|pfx|p12|kdbx|dump|sql|bundle|log)$/i.test(name);
 }
 
-export function diskPathAllowed(volume:DiskVolume,path:string) {
+export function diskPathAllowed(volume:Pick<DiskVolume,'mount'|'system'|'home'>,path:string) {
   if (!inside(volume.mount,path)) return false;
   if (path===volume.mount) return true;
   if (volume.system) {
@@ -103,7 +103,7 @@ function dirnameHome(home:string) {
   return join(home,'..');
 }
 
-export function diskNestedMount(volume:DiskVolume,path:string,points:Mount[]) {
+export function diskNestedMount(volume:Pick<DiskVolume,'mount'>,path:string,points:Mount[]) {
   return points.some(point=>point.path!==volume.mount&&inside(volume.mount,point.path)&&inside(point.path,path));
 }
 
