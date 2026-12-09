@@ -43,3 +43,19 @@ test('tải lên độc quyền và khôi phục trong vùng chia sẻ, chặn l
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('nén và khôi phục thư mục lồng nhau trong vùng lưu trữ',{skip:process.platform!=='linux'},async()=>{
+  const folder=await mkdtemp(join(tmpdir(),'doto-archive-test-'));
+  try {
+    const storage=new Storage([{id:'data',label:'Test',path:folder,writable:true}]);
+    await storage.mutate({operation:'mkdir',root:'data',path:'source'});
+    await storage.upload({root:'data',path:'source/readme.txt'},Readable.from([Buffer.from('hello')]),5);
+    await storage.mutate({operation:'chmod',root:'data',path:'source/readme.txt',mode:'640'});
+    assert.equal((await storage.list({root:'data',path:'',q:'readme',recursive:'1'})).entries[0]?.mode,'640');
+    await storage.mutate({operation:'archive',root:'data',path:'source',destination:{root:'data',path:'proof.tar.gz'}});
+    await storage.mutate({operation:'extract',root:'data',path:'proof.tar.gz',destination:{root:'data',path:'output'}});
+    assert.equal(await readFile(join(folder,'output','source','readme.txt'),'utf8'),'hello');
+  } finally {
+    await rm(folder,{recursive:true,force:true});
+  }
+});

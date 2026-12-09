@@ -97,7 +97,7 @@ export class Api {
   async hostFiles(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
     await this.actor(req,admin);
     const value=ops.fileQuery.parse(query);
-    const params=new URLSearchParams({root:value.root,path:value.path,q:value.q??'',offset:String(value.offset??0)});
+    const params=new URLSearchParams({root:value.root,path:value.path,q:value.q??'',offset:String(value.offset??0),recursive:value.recursive??'0'});
     return this.hostOps.json(ops.nodeKey.parse(node),'/files?'+params);
   }
 

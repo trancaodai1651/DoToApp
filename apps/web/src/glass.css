@@ -119,6 +119,8 @@ form label {color:#dce8ff}
 .ops-actions button[aria-pressed="true"] {background:#a6caff30}
 .ops-search {justify-content:flex-start}
 .ops-search input {width:min(100%,265px)}
+.ops-search .ops-search-depth {display:flex;align-items:center;gap:6px;font-weight:400}
+.ops-search .ops-search-depth input {width:auto}
 .ops-entry {display:flex;align-items:center;gap:8px;text-align:left;padding:5px 1px;border:0;background:none;color:#e1efff;overflow-wrap:anywhere}
 .ops-folder-icon,.ops-file-icon {display:inline-block;position:relative;width:15px;height:11px;flex:none;border:1px solid #a4d8ff;border-radius:2px;background:#aad8ff28}
 .ops-folder-icon::before {content:'';position:absolute;left:1px;top:-4px;width:6px;height:3px;border:1px solid #a4d8ff;border-bottom:0;border-radius:2px 2px 0 0}

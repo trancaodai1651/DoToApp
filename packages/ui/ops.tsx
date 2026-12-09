@@ -4,7 +4,7 @@ import { api } from './api.js';
 
 type Root={id:string;label:string;writable:boolean;capacity:number;available:number};
 type Node={id:string;label:string;available:boolean;info:{roots:Root[]}|null};
-type Listing={entries:StorageEntry[];nextOffset:number|null};
+type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean};
 type TrashEntry={ticket:string;path:string;at:string};
 type Prompt={title:string;body:ReactNode};
 
@@ -73,14 +73,15 @@ function Destination({nodes,node,root,path,cross}:{nodes:Node[];node:string;root
 
 export function FileStation({revision}:{revision:number}) {
   const [refresh,setRefresh]=useState(0),[selected,setSelected]=useState(''),[root,setRoot]=useState(''),[path,setPath]=useState('');
-  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[offset,setOffset]=useState(0),[trash,setTrash]=useState(false);
+  const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[recursive,setRecursive]=useState(false);
+  const [offset,setOffset]=useState(0),[trash,setTrash]=useState(false);
   const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
   const nodes=resource<Node[]>('/hosts',revision);
   const server=nodes.data?.find(node=>node.id===selected)??nodes.data?.find(node=>node.available)??nodes.data?.[0];
   const roots=server?.info?.roots??[];
   const volume=roots.find(item=>item.id===root)??roots[0];
   const prefix=server?'/hosts/'+server.id:null;
-  const directory=volume?new URLSearchParams({root:volume.id,path,q:search,offset:String(offset)}):null;
+  const directory=volume?new URLSearchParams({root:volume.id,path,q:search,offset:String(offset),recursive:recursive?'1':'0'}):null;
   const listing=resource<Listing>(prefix&&directory&&!trash?prefix+'/files?'+directory:null,revision+refresh);
   const discarded=resource<TrashEntry[]>(prefix&&volume&&trash?prefix+'/trash?root='+encodeURIComponent(volume.id):null,revision+refresh);
   function navigate(folder:string) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
@@ -118,6 +119,22 @@ export function FileStation({revision}:{revision:number}) {
   function preview(entry:StorageEntry) {
     setPrompt({title:entry.name,body:<FilePreview url={getFile(entry.path)} entry={entry}/>});
   }
+  function archive(entry:StorageEntry,operation:'archive'|'extract') {
+    const label=operation==='archive'?'Tạo gói nén':'Giải nén';
+    const parent=entry.path.split('/').slice(0,-1).join('/');
+    const targetName=operation==='archive'?entry.name+'.tar.gz':entry.name.replace(/\.tar\.gz$/,'')+' · Giải nén';
+    setPrompt({title:label+' · '+entry.name,body:<ActionForm label={label} saved={()=>saved()} run={data=>mutation({
+      operation,path:entry.path,destination:{root:volume!.id,path:String(data.get('destination'))},
+    })}><label>Đường dẫn đích<input name="destination" required defaultValue={(parent?parent+'/':'')+targetName}/></label>
+    <p>Hỗ trợ .tar.gz với tối đa 4.000 mục và 192 MiB dữ liệu trước khi nén.</p></ActionForm>});
+  }
+  function permissions(entry:StorageEntry) {
+    setPrompt({title:'Quyền Unix · '+entry.name,body:<ActionForm label="Lưu quyền" saved={()=>saved()}
+      run={data=>mutation({operation:'chmod',path:entry.path,mode:String(data.get('mode'))})}>
+      <label>Quyền ba chữ số, ví dụ 640 hoặc 750<input name="mode" pattern="[0-7][0145][0145]" defaultValue={entry.mode} required/></label>
+      <p>Nhóm và người khác có thể được cấp quyền đọc hoặc mở. Quyền ghi áp dụng cho chủ sở hữu.</p>
+    </ActionForm>});
+  }
 
   if ('__TAURI_INTERNALS__' in window) return <p className="notice">Truy cập mục Tệp bằng trình duyệt web.</p>;
   if (nodes.loading) return <p className="notice">Đang kết nối hai máy chủ…</p>;
@@ -152,8 +169,10 @@ export function FileStation({revision}:{revision:number}) {
           </header>
           {!trash&&<form className="ops-search" onSubmit={event=>{event.preventDefault();setOffset(0);setSearch(query);}}>
             <input aria-label="Tìm tệp trong thư mục" placeholder="Tìm trong thư mục này" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <label className="ops-search-depth"><input type="checkbox" checked={recursive} onChange={event=>{setRecursive(event.target.checked);setOffset(0);}}/> Bao gồm thư mục con</label>
             <button>Tìm</button><button type="button" onClick={()=>{setQuery('');setSearch('');setOffset(0);}}>Xóa bộ lọc</button>
           </form>}
+          {listing.data?.truncated&&<p className="notice inset">Đã xét 20.000 mục. Chọn thư mục gần hơn để thu hẹp bộ lọc.</p>}
           {(trash?discarded.error:listing.error)&&<p className="error inset" role="alert">{trash?discarded.error:listing.error}</p>}
           <div className="table-scroll">{trash?
             <table><thead><tr><th>Vị trí trước khi xóa</th><th>Đã chuyển lúc</th><th></th></tr></thead><tbody>
@@ -165,12 +184,15 @@ export function FileStation({revision}:{revision:number}) {
             <table><thead><tr><th>Tên</th><th>Kích thước</th><th>Thay đổi</th><th>Quyền Unix</th><th>Thao tác</th></tr></thead><tbody>
               {listing.data?.entries.map(entry=><tr key={entry.path}>
                 <td><button className="ops-entry" onClick={()=>entry.type==='directory'?navigate(entry.path):preview(entry)}>
-                  <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{entry.name}</button></td>
+                  <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{search&&recursive?entry.path:entry.name}</button></td>
                 <td>{entry.type==='directory'?'—':size(entry.size)}</td><td>{formatDate.format(new Date(entry.modifiedAt))}</td>
                 <td><code>{entry.mode}</code></td><td><div className="row-actions">
                   {entry.type==='file'&&<a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>}
                   <button onClick={()=>move(entry,'copy')}>Sao chép</button>
                   {volume.writable&&<><button onClick={()=>move(entry,'move')}>Di chuyển</button>
+                    <button onClick={()=>archive(entry,entry.type==='file'&&entry.name.endsWith('.tar.gz')?'extract':'archive')}>
+                      {entry.type==='file'&&entry.name.endsWith('.tar.gz')?'Giải nén':'Nén'}</button>
+                    <button onClick={()=>permissions(entry)}>Quyền</button>
                     <button onClick={()=>setPrompt({title:'Chuyển vào thùng rác',body:<ActionForm label="Chuyển vào thùng rác"
                       run={()=>mutation({operation:'trash',path:entry.path})} saved={()=>saved()}><p>{entry.name}</p></ActionForm>})}>Bỏ vào rác</button></>}
                 </div></td></tr>)}

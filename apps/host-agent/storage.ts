@@ -1,5 +1,7 @@
 import { constants, createWriteStream } from 'node:fs';
-import { chmod, cp, link, lstat, mkdir, open, opendir, readFile, realpath, rename, statfs, unlink, writeFile } from 'node:fs/promises';
+import { chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { basename, dirname, join, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
@@ -13,6 +15,7 @@ export class HostFault extends Error {
 export type ExportedRoot={id:string;label:string;path:string;writable:boolean};
 const trashName='.dotoapp-trash';
 const missing=(error:unknown)=>error instanceof Error&&'code' in error&&error.code==='ENOENT';
+const exec=promisify(execFile);
 
 export class Storage {
   private serial:Promise<unknown>=Promise.resolve();
@@ -57,32 +60,43 @@ export class Storage {
     return destination;
   }
 
-  async list(value:Location & {q?:string;offset?:number}) {
+  async list(value:Location & {q?:string;offset?:number;recursive?:'0'|'1'}) {
     const folder=await this.resolve(value);
-    const directory=await opendir(folder);
     const entries:StorageEntry[]=[];
     let scanned=0;
+    let truncated=false;
     const offset=value.offset??0;
     let matching=0;
     const needle=value.q?.normalize('NFC').toLocaleLowerCase('vi');
-    for await (const entry of directory) {
-      scanned++;
-      if (!fileName.safeParse(entry.name).success||(!entry.isDirectory()&&!entry.isFile())) continue;
-      if (needle&&!entry.name.normalize('NFC').toLocaleLowerCase('vi').includes(needle)) continue;
-      const stat=await lstat(join(folder,entry.name)).catch(()=>undefined);
-      if (!stat||(!stat.isDirectory()&&(!stat.isFile()||stat.nlink!==1))) continue;
-      if (matching++<offset) continue;
-      entries.push({
-        name:entry.name,path:value.path?value.path+'/'+entry.name:entry.name,
-        type:stat.isDirectory()?'directory':'file',size:stat.size,modifiedAt:stat.mtime.toISOString(),
-        mode:(stat.mode&0o777).toString(8).padStart(3,'0'),
-      });
-      if (entries.length===201) break;
+    const queue=[{disk:folder,path:value.path}];
+    for (let index=0;index<queue.length&&entries.length<201;index++) {
+      const current=queue[index]!;
+      const directory=await opendir(current.disk).catch(error=>{if (index===0) throw error;return null;});
+      if (!directory) continue;
+      for await (const entry of directory) {
+        if (++scanned>20_000) {truncated=true;break;}
+        if (!fileName.safeParse(entry.name).success||(!entry.isDirectory()&&!entry.isFile())) continue;
+        const disk=join(current.disk,entry.name);
+        const virtual=current.path?current.path+'/'+entry.name:entry.name;
+        const stat=await lstat(disk).catch(()=>undefined);
+        if (!stat||(!stat.isDirectory()&&(!stat.isFile()||stat.nlink!==1))) continue;
+        if (needle&&stat.isDirectory()&&value.recursive==='1'&&virtual.length<1500&&!stat.isSymbolicLink()) {
+          queue.push({disk,path:virtual});
+        }
+        if (needle&&!entry.name.normalize('NFC').toLocaleLowerCase('vi').includes(needle)) continue;
+        if (matching++<offset) continue;
+        entries.push({
+          name:entry.name,path:virtual,type:stat.isDirectory()?'directory':'file',
+          size:stat.size,modifiedAt:stat.mtime.toISOString(),mode:(stat.mode&0o777).toString(8).padStart(3,'0'),
+        });
+        if (entries.length===201) break;
+      }
+      if (truncated) break;
     }
     const more=entries.length===201;
     if (more) entries.pop();
     entries.sort((left,right)=>left.type===right.type?left.name.localeCompare(right.name,'vi'):left.type==='directory'?-1:1);
-    return {entries,scanned,nextOffset:more?offset+entries.length:null};
+    return {entries,scanned,truncated,nextOffset:more?offset+entries.length:null};
   }
 
   private locked<T>(operation:()=>Promise<T>) {
@@ -176,10 +190,33 @@ export class Storage {
         await rename(join(target,'item'),destination);
         return {ok:true};
       }
+      if (command.operation==='chmod') {
+        const source=await this.resolve(command,{writable:true});
+        const info=await lstat(source);
+        if (info.isDirectory()&&!/^[1357]/.test(command.mode))
+          throw new HostFault('Quyền chủ sở hữu phải cho phép mở thư mục.');
+        await chmod(source,Number.parseInt(command.mode,8));
+        return {ok:true};
+      }
       const source=await this.resolve(command,{writable:command.operation==='move'});
       const target=await this.resolve(command.destination,{newEntry:true,writable:true});
       if (target.startsWith(source+sep)) throw new HostFault('Đích nằm trong thư mục nguồn.');
-      if (command.operation==='move') await rename(source,target);
+      if (command.operation==='archive'||command.operation==='extract') {
+        if (command.operation==='archive'&&!target.endsWith('.tar.gz')) throw new HostFault('Đặt tên tệp đích với đuôi .tar.gz.');
+        if (command.operation==='extract'&&(!source.endsWith('.tar.gz')||!(await lstat(source)).isFile()))
+          throw new HostFault('Chọn một tệp .tar.gz để giải nén.');
+        const scratch=await mkdtemp(join(dirname(target),'.dotoapp-archive-'));
+        const staging=join(scratch,'output');
+        try {
+          if (command.operation==='extract') await mkdir(staging,{mode:0o700});
+          await exec('/usr/bin/python3',['apps/host-agent/archive.py',command.operation,source,staging],{timeout:18_000,maxBuffer:16_384});
+          await rename(staging,target);
+        } catch {
+          throw new HostFault('Gói nén không hợp lệ, quá giới hạn hoặc vượt thời gian xử lý.',422);
+        } finally {
+          await rm(scratch,{recursive:true,force:true});
+        }
+      } else if (command.operation==='move') await rename(source,target);
       else {
         await cp(source,target,{recursive:true,force:false,errorOnExist:true,filter:async from=>{
           const stat=await lstat(from);

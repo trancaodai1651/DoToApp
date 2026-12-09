@@ -22,11 +22,15 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Thay origin phía sau Tunnel đã dành riêng cho hostname này. Hai connector mới có đường tới Caddy trên từng Ubuntu. Dừng và gỡ các container ứng dụng, Workspace, proxy và connector cũ theo yêu cầu. Lưu hai logical dump đã kiểm danh mục khôi phục và checksum trên node chính. Cụm PostgreSQL được sử dụng tiếp cho DotoApp.
 - Kiểm tra DNS/HTTPS, đăng nhập Edge, cookie Secure/HttpOnly, đăng xuất, dashboard, API xem trước CSV và trang tải. Khi đặt drain lần lượt ở từng Ubuntu, origin đó trả 503 và public tiếp tục trả đúng phiên bản qua origin còn lại. Phép thử dừng hẳn connector/API trên production bị lớp duyệt lệnh từ chối. Xem [runbook production](runbooks/production.md).
 
+## Tiếp tục ngày 09/12/2026
+
+- Diễn tập PostgreSQL 18.7 tách production trên hai IGAM3 M1. Standby từ chối ghi trước promote. Đã dừng và xác minh primary cũ, promote standby, ghi tiếp và đưa node cũ trở lại làm standby bằng base backup mới. Kết quả 102 đơn tổng hợp, 208 đơn vị và khoảng 6 giây từ fence đến ghi được. Xem [chi tiết diễn tập](runbooks/postgres-ha-drill.md).
+- Tệp và dịch vụ trên hai Ubuntu dùng agent riêng. Đã chạy thử web Edge, bố cục mobile, đọc/tải lên tệp, sao chép qua hai node, khôi phục từ thùng rác và dừng/khởi động lại worker từ giao diện quản trị trên cả hai máy. Xem [quyền và phạm vi](runbooks/host-operations.md).
+- Pilot TikTok Shop dùng bản xuất thật có 499 dòng, 449 đơn và 84 SKU, tổng 541 đơn vị. Bản ghi đối soát trong PostgreSQL production chỉ chứa mã đơn, mã SKU, số lượng và trạng thái. Kiểm tra nhập lại trả cùng mã batch và số tồn không đổi. Còn chờ tệp xuất Shopee thật.
+
 ## Chưa nghiệm thu
 
-- Chuyển quyền ghi PostgreSQL đã diễn tập trên PostgreSQL 18.7 tách cụm, có hai máy, fence, promote và rejoin bằng bản sao nền mới. Xem [bằng chứng](runbooks/postgres-ha-drill.md).
-- Tệp và dịch vụ trên hai Ubuntu dùng agent riêng. Xem [quyền và phạm vi](runbooks/host-operations.md).
-- Tệp xuất thật TikTok Shop/Shopee, trạng thái theo sàn, xử lý đổi ánh xạ, đơn lịch sử đã xuất và nhận hoàn từng phần.
+- Đưa đơn thật vào sổ tồn sau khi khớp ánh xạ shop/SKU và tồn ban đầu. Phần đối soát Shopee, xử lý đổi ánh xạ, đơn lịch sử đã xuất và nhận hoàn từng phần cũng cần nghiệm thu.
 - Xác minh sàn chấp nhận Flash Sale và phân bổ đơn phát sinh từ lượng giữ của chiến dịch, tự động hóa quảng cáo, thử nghiệm SEO thật. Đánh giá quyền cho từng adapter trước khi bổ sung.
 - Lịch native và xác nhận social phát hành, media/pipeline GPU, tích hợp chạy provider AI chính thức và điều phối quota.
 - Chuyển quyền ghi và fencing PostgreSQL khi mất primary, RPO/RTO khi mất toàn bộ host, WAN partition và phép đo tải với hệ thống chỉ còn một máy.

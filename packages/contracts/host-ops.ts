@@ -8,6 +8,7 @@ export const filePath=z.string().max(1500).refine(value=>
 export const location=z.object({root:nodeKey,path:filePath}).strict();
 export const fileQuery=location.extend({
   q:z.string().trim().max(150).optional(),
+  recursive:z.enum(['0','1']).optional(),
   offset:z.coerce.number().int().min(0).max(25_000).optional(),
 });
 export const fileMutation=z.discriminatedUnion('operation',[
@@ -15,6 +16,8 @@ export const fileMutation=z.discriminatedUnion('operation',[
   location.extend({operation:z.literal('trash')}),
   location.extend({operation:z.literal('restore'),ticket:z.uuid()}),
   location.extend({operation:z.enum(['move','copy']),destination:location}),
+  location.extend({operation:z.enum(['archive','extract']),destination:location}),
+  location.extend({operation:z.literal('chmod'),mode:z.string().regex(/^[0-7][0145][0145]$/)}),
 ]);
 export const serviceAction=z.object({id:nodeKey,action:z.enum(['stop','restart'])}).strict();
 export const copyRequest=z.object({from:location.extend({node:nodeKey}),to:location.extend({node:nodeKey})}).strict();
