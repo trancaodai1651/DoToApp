@@ -1,16 +1,31 @@
 import { useEffect,useState,type FormEvent } from 'react';
 import { api } from './api.js';
+import type { capabilities } from '../adapters/capabilities.js';
 
 type Totals={lines:number;orders:number;units:number;skuCount:number;mixedStates:number;byState:Record<string,number>};
 type Batch={id:string;platform:string;shop:string;totals:Totals;observed_at:string;duplicate?:boolean};
 type Payload={platform:string;shop:string;csv:string};
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
+const commerceLabels={
+  browserLogin:'Đăng nhập trình duyệt',identity:'Danh tính và quyền của shop',products:'Sản phẩm và tồn hiển thị',
+  orders:'Đơn hàng',campaigns:'Flash Sale và voucher',advertising:'Quảng cáo',
+  financeAndOperations:'Tài chính, affiliate, chăm sóc khách hàng và logistics',
+} as const;
 
 export function ShopPilot() {
   const [history,setHistory]=useState<Batch[]>([]),[payload,setPayload]=useState<Payload>(),[totals,setTotals]=useState<Totals>(),[busy,setBusy]=useState(false);
   const [error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [support,setSupport]=useState<typeof capabilities.commerceRead>();
+  const [supportError,setSupportError]=useState('');
   const reload=()=>void api<Batch[]>('/pilots').then(setHistory).catch((failure:Error)=>setError(failure.message));
   useEffect(reload,[]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void api<Pick<typeof capabilities,'commerceRead'>>('/capabilities',undefined,controller.signal)
+      .then(result=>setSupport(result.commerceRead))
+      .catch((failure:Error)=>{if(!controller.signal.aborted)setSupportError(failure.message);});
+    return ()=>controller.abort();
+  },[]);
   async function preview(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();setBusy(true);setError('');setNotice('');setPayload(undefined);setTotals(undefined);
     const form=new FormData(event.currentTarget);
@@ -35,6 +50,19 @@ export function ShopPilot() {
   }
   return <section className="panel inset">
     <h2>Đối soát tệp xuất từ sàn</h2><p>Lưu mã đơn, SKU, số lượng và trạng thái. Sổ tồn chỉ thay đổi khi nhập đơn đã đối soát.</p>
+    <details>
+      <summary>Khả năng đọc dữ liệu theo sàn</summary>
+      {supportError&&<p className="error" role="alert">{supportError}</p>}
+      {support&&<div className="table-scroll"><table>
+        <thead><tr><th>Nhóm dữ liệu</th><th>TikTok Shop</th><th>Shopee</th></tr></thead>
+        <tbody>{(Object.keys(commerceLabels) as (keyof typeof commerceLabels)[]).map(key=><tr key={key}>
+          <th scope="row">{commerceLabels[key]}</th>
+          {(['TIKTOK_SHOP','SHOPEE'] as const).map(platform=><td key={platform}>
+            {support[platform][key]==='manual-export'?'Nhập CSV để đối soát':'Chưa triển khai'}
+          </td>)}
+        </tr>)}</tbody>
+      </table></div>}
+    </details>
     <form onSubmit={preview}><fieldset disabled={busy} className="form-grid">
       <label>Nền tảng<select name="platform"><option value="TIKTOK_SHOP">TikTok Shop</option><option value="SHOPEE">Shopee</option></select></label>
       <label>Tên shop<input name="shop" required maxLength={80}/></label>

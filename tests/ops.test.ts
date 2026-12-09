@@ -26,6 +26,16 @@ test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bả
   assert.throws(()=>readPilot('SHOPEE',[header,first].join('\n')));
 });
 
+test('bản xuất Shopee đi qua cùng bước đối soát và loại dữ liệu người nhận',()=>{
+  const header='Mã đơn hàng,Mã SKU phân loại hàng,Trạng thái đơn hàng,Số lượng,Người nhận';
+  const lines=['S-1,SKU-1,Hoàn thành,2,Tài khoản mẫu','S-2,SKU-2,Đang giao,1,Tài khoản mẫu'];
+  const report=readPilot('SHOPEE',[header,...lines].join('\n'));
+  assert.equal(report.totals.orders,2);
+  assert.equal(report.totals.units,3);
+  assert.equal(report.fingerprint,readPilot('SHOPEE',[header,...lines.slice().reverse()].join('\n')).fingerprint);
+  assert.doesNotMatch(JSON.stringify(report.records),/Tài khoản mẫu/);
+});
+
 test('quyền thư mục lấy quy tắc gần nhất và chỉ khớp theo thành phần đường dẫn',()=>{
   const grants:{path:string;permission:Permission}[]=[
     {path:'Hồ sơ',permission:'WRITE'},

@@ -32,6 +32,8 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/providers"
                 | "/audit"
                 | "/stock/transfers"
+                | "/capabilities"
+                | "/pilots"
         );
     }
     if matches!(
@@ -52,6 +54,8 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/proposals/content"
             | "/providers"
             | "/stock/transfers"
+            | "/pilots"
+            | "/pilots/preview"
     ) {
         return true;
     }
@@ -62,6 +66,22 @@ fn allowed(path: &str, write: bool) -> bool {
             | ["", "jobs", _, "resolve"]
             | ["", "stock", "transfers", _]
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed;
+
+    #[test]
+    fn permits_only_the_existing_csv_pilot_routes() {
+        assert!(allowed("/capabilities", false));
+        assert!(allowed("/pilots", false));
+        assert!(allowed("/pilots", true));
+        assert!(allowed("/pilots/preview", true));
+        assert!(!allowed("/capabilities", true));
+        assert!(!allowed("/pilots/preview", false));
+        assert!(!allowed("/pilots/sessions", true));
+    }
 }
 
 fn valid_token(token: &str) -> bool {

@@ -85,3 +85,9 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Bản `759aa403f1c8300d36143e3b8ef94867cb3e7b74` chạy trên hai IGAM3 M1 với SHA-256 archive `c1034885780dd5efa00f65fe64f1fff6f2824b8e9836e65f0a9b2dfb83165826`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48423224908) đã chạy kiểm kiểu, kiểm thử và đóng gói thành công.
 - Qua Edge production đã tìm bản lưu khi tệp và thư mục con đều mất trên hai máy trong lúc lịch tạm dừng. Đã xem trước bản cũ và khôi phục đúng tên, đường dẫn và nội dung trên cả hai máy. Tệp rời danh sách sau khôi phục và lịch sử còn nguyên. Đã kiểm tệp chỉ mất một bên, tìm không phân biệt hoa thường và đường dẫn đang có thư mục. Đã dọn lịch và dữ liệu mẫu.
+
+### Khôi phục khi mất cả thư mục gốc của cặp ngày 10/12/2026
+
+- Bản `71c754e00bdfa0f42ab22e04c067addab4369ec1` chạy trên hai IGAM3 M1 với SHA-256 archive `c26b34a0c14d47cb4b8d030ac4fa67b701e5d43bb516048ba979197477b36633`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48426522775) đã kiểm kiểu, kiểm thử và đóng gói.
+- Edge tìm được lịch sử khi hai thư mục đã đăng ký đều mất. Đã chọn bản cũ, dựng lại cả hai gốc và thư mục con, đối chiếu nội dung tại tên gốc và chạy tiếp cùng lịch hai chiều. Thử thay gốc bằng thư mục chứa dữ liệu khác trả 409, giữ nguyên dữ liệu đó. Đã dọn lịch và dữ liệu tổng hợp.
+- Phạm vi shop và File Station được theo dõi riêng trong [đồng bộ shop](shop-browser-sync.md) và [ma trận Tệp](file-station-parity.md). Capability sàn tiếp tục là CSV đối soát.
