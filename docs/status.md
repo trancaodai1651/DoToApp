@@ -59,3 +59,9 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Bản `016227e89059f433f85d123b404e5b4b276a5c8e` chạy trên hai IGAM3 M1 với SHA-256 archive `0681b8817b356945cc68a14290b5a7c6a0dffb2f84b6ba3ac8ee423ccc40af4b`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48318694970) kiểm kiểu, 13 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
 - Trong Edge production, đã chọn ba thư mục đích qua cây thư mục, gồm hai cặp có chung nguồn và một cặp chạy theo chiều ngược lại với nguồn khác. Đã kiểm riêng trạng thái thành công, xung đột và tạm dừng, cùng nút mở đúng thư mục đích. Lượt đầu tự chạy, giữ tệp riêng ở đích, cập nhật đúng tệp đã đồng bộ và giữ bản của tệp đã xóa ở nguồn. Đã kiểm việc từ chối cặp lồng nhau hoặc tạo vòng lặp, khả năng phục hồi sau khi dời tệp xung đột và lịch cũ dùng vùng bản sao riêng. Các lịch và dữ liệu mẫu đã được dọn.
+
+### Đồng bộ hai chiều và lịch sử xung đột
+
+- Bản `bdcf853a07f19d977b21e5b5e58d7e797702abeb` chạy trên hai IGAM3 M1 với SHA-256 archive `967863fe719f78465385e13925df069f92d8907b4d1ecb75529ae049e907fccc`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48325998940) kiểm kiểu, 15 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
+- Qua Edge production đã bật hai chiều cho cặp mới và đổi chế độ trên cặp hiện có. Lượt tự động chép tệp giữa hai máy theo cả hai hướng. Hai bản sửa độc lập cùng kích thước được giữ nguyên và tải đúng nội dung từ mục Tệp. Các tệp khác tiếp tục đồng bộ. Chạy lại cùng xung đột không tạo bản trùng. Lịch sử vẫn tải được sau khi xử lý. Đã dọn lịch và dữ liệu mẫu.
+- Đã thay mật khẩu tài khoản quản trị qua thao tác có audit và thu hồi phiên cũ. HTTPS production chấp nhận mật khẩu mới với quyền quản trị và từ chối mật khẩu trước đó.
