@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
-import { SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,type FolderSync,type FolderSyncAction,type Location } from '../../packages/contracts/host-ops.js';
+import { FOLDER_REPLICA_ROOT,SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,type FolderSync,type FolderSyncAction,type Location } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { HostOps } from './host-ops.js';
@@ -14,7 +14,7 @@ export class FolderSyncs {
   constructor(private readonly pool:Database,private readonly host:HostOps) {}
 
   async list() {
-    const {rows}=await this.pool.query<FolderSync>(`SELECT id,node,root,path,target,
+    const {rows}=await this.pool.query<FolderSync>(`SELECT id,node,root,path,target,$1::text AS "targetRoot",
       CASE WHEN NOT active THEN 'paused'
            WHEN started_at>COALESCE(finished_at,'-infinity') THEN 'running'
            WHEN last_error IS NOT NULL THEN 'error'
@@ -22,7 +22,7 @@ export class FolderSyncs {
       next_run_at AS "nextRunAt",started_at AS "startedAt",finished_at AS "finishedAt",
       last_success_at AS "lastSuccessAt",last_error AS "lastError",
       file_count AS "fileCount",byte_count AS "byteCount",skipped_count AS "skippedCount"
-      FROM file_folder_syncs ORDER BY node,path`);
+      FROM file_folder_syncs ORDER BY node,path`,[FOLDER_REPLICA_ROOT]);
     return rows;
   }
 

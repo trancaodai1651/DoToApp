@@ -39,7 +39,7 @@ export const syncTransfer=z.object({id:z.uuid(),path:syncPath}).strict();
 export type SyncEntry=z.infer<typeof syncEntry>;
 export type FolderSyncAction=z.infer<typeof folderSyncAction>['action'];
 export type FolderSync={
-  id:string;node:string;target:string;root:string;path:string;
+  id:string;node:string;target:string;targetRoot:string;root:string;path:string;
   state:'pending'|'running'|'ok'|'error'|'paused';
   nextRunAt:string;startedAt:string|null;finishedAt:string|null;lastSuccessAt:string|null;
   lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;

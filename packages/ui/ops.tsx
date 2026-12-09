@@ -1,5 +1,5 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import { FOLDER_REPLICA_ROOT,type FolderSync,type FolderSyncAction,type ManagedService,type StorageEntry } from '../contracts/host-ops.js';
+import type { FolderSync,FolderSyncAction,ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
 
@@ -144,7 +144,7 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   }
 
   function openReplica(job:FolderSync) {
-    setSelected(job.target);setRoot(FOLDER_REPLICA_ROOT);navigate(job.id);setNotice('');setSyncOpen(false);
+    setSelected(job.target);setRoot(job.targetRoot);navigate(job.id);setNotice('');setSyncOpen(false);
   }
 
   function upload() {
