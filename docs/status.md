@@ -102,4 +102,7 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 ### Pilot thêm shop trong DotoApp
 
 - Cửa sổ Seller Center trong DotoApp dùng Chromium trên Ubuntu. Hai máy đã mở được biểu mẫu đăng nhập TikTok Shop, Shopee và thấy lựa chọn QR của Shopee. Kiểm thử PostgreSQL xác nhận API thứ hai tiếp tục định tuyến theo owner đã ghi, kể cả khi node sẵn sàng ở API thứ hai khác owner cũ.
+- Hai Ubuntu và domain công khai đều trả readiness cho `61b30fff3b50574f83af61316073b263f50e29ef`. Archive có SHA-256 `645a003110652b6bdd278b7b0d211ead4fb96480887acf9b510dca28ee153a51`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48432230182) qua cả 20 bài kiểm thử gồm PostgreSQL.
+- Edge qua domain mở được khung hình của cả hai trang bán hàng thật. Đã gửi phím tới TikTok Shop, đóng rồi mở lại cùng phiên và thử quyền điều khiển từ thêm một cửa sổ. Phép thử dùng trang trước đăng nhập, đã hủy các phiên thử.
+- Hai bộ cài chưa ký cùng commit đã qua đối chiếu kích thước và SHA-256. [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48432269263) xác minh Windows x64 và macOS Universal. Rust IPC trên Windows qua kiểm thử allowlist. Còn chờ nghiệm thu đăng nhập bằng app native trên hai hệ điều hành.
 - Còn cần đăng nhập shop thật để kiểm danh tính, quyền đọc, chọn shop và nghiệm thu đồng bộ sản phẩm/đơn. Bản nhập CSV tiếp tục phục vụ đối soát. Xem [phạm vi pilot](shop-browser-sync.md).
