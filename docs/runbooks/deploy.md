@@ -2,7 +2,7 @@
 
 ## Khảo sát
 
-Kiểm CPU, RAM, ổ đĩa, trạng thái dịch vụ, quyền SSH/sudo, Tailscale direct/relay và Jitter/loss/throughput trong hai chiều. Kiểm tra zone, route Tunnel và HEAD/DNS của hostname. Hostname đang có dịch vụ DoTo AI Cloud, cần quyết định cách di chuyển dịch vụ đó, cửa sổ chuyển đổi và điểm hoàn nguyên trước khi đổi route.
+Kiểm CPU, RAM, ổ đĩa, trạng thái dịch vụ, quyền SSH/sudo, Tailscale direct/relay và jitter/loss/throughput trong hai chiều. Kiểm tra zone, route Tunnel và HEAD/DNS của hostname. Lần chuyển DoTo AI Cloud sang DotoApp ngày 09/12/2026 được ghi tại [runbook production](production.md).
 
 ## Chuẩn bị
 

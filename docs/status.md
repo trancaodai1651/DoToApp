@@ -2,7 +2,7 @@
 
 ## Đối chiếu
 
-Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển khai. Hostname mục tiêu phục vụ DoTo AI Cloud từ repo riêng. Cả hai Ubuntu xác thực SSH qua Tailscale bằng khóa đã có và host key đã biết. Cả hai là Intel N100, x86_64, 4 CPU logic, Ubuntu 26.04.1 LTS, RAM hệ thống khoảng 15 GiB. Ổ gốc báo 250.059.350.016 byte ở máy nhỏ và 512.110.190.592 byte ở máy lớn. Kết nối từ Windows trả direct tại thời điểm khảo sát. Ping riêng trên Tailscale giữa hai Ubuntu có RTT trung bình 3,866 và 5,115 ms, 0/8 gói mất theo mỗi hướng. Mẫu ngắn này chưa đo được thông lượng hoặc độ ổn định qua thời gian.
+Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển khai. Lúc khảo sát, hostname mục tiêu phục vụ DoTo AI Cloud từ repo riêng. Cả hai Ubuntu xác thực SSH qua Tailscale bằng khóa đã có và host key đã biết. Cả hai là Intel N100, x86_64, 4 CPU logic, Ubuntu 26.04.1 LTS, RAM hệ thống khoảng 15 GiB. Ổ gốc báo 250.059.350.016 byte ở máy nhỏ và 512.110.190.592 byte ở máy lớn. Kết nối từ Windows trả direct tại thời điểm khảo sát. Ping riêng trên Tailscale giữa hai Ubuntu có RTT trung bình 3,866 và 5,115 ms, 0/8 gói mất theo mỗi hướng. Mẫu ngắn này chưa đo được thông lượng hoặc độ ổn định qua thời gian.
 
 ## Đã làm
 
@@ -14,12 +14,18 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Commit `91a2f5e58491ffe17f85facf65eb97aeb5b9ec13` từ CI đã stage cùng archive SHA-256 `b2f310ed1e7b54a559d7587eda24b7d61c11e0ef0cc28627acd499257ba22c24` lên hai Ubuntu. Cả hai API và worker chạy staging qua SSH/Tailscale với một PostgreSQL thử nghiệm. Kiểm login dùng chung, web Edge desktop/mobile, nhập CSV ở một node và đọc tồn ở node kia. Khi dừng API và worker trên máy giữ DB, node còn lại vẫn nhập đơn qua đường riêng. PostgreSQL trên máy đó vẫn chạy. Đã phục hồi logical dump staging sang DB riêng và so khớp một đơn, bốn đơn vị giữ, một tác vụ thành công.
 - [Linux CI của bản kế tiếp](https://github.com/trancaodai1651/DotoApp/actions/runs/48271028449) tạo archive dùng chung SHA-256 `ddf697048ac3ebfba803f6ccf782111a70fb9f8362511de69f2a41ab4ea80470`. Hai Ubuntu lần lượt đạt readiness trên `f581580c050e854cb7570effdd7906bab5e2fb0d` và nhập đơn dùng chung DB. Readiness trả 503 khi DB staging dừng và phục hồi khi DB khởi động. Caddy cục bộ proxy qua hai đường SSH/Tailscale chuyển sang node còn lại sau một lỗi 502 trong phép thử dừng origin. Đây là phép thử ingress riêng. Sau nghiệm thu, dịch vụ staging tạm đã dừng và bản build được lưu trên hai máy.
 - Benchmark PostgreSQL 17 cục bộ chạy một worker, một dòng mỗi đơn và tối đa 1.000 đơn/job. 100, 1.000, 10.000 và 100.000 đơn đều khớp số lượng và không trùng. p95 lần lượt 186, 1.456, 2.335 và 1.629 ms/tệp, với hai mức đầu chỉ có một tệp. Lượt 100.000 hoàn tất trong 145,5 giây. Chạy lại bằng `TEST_DATABASE_URL=... node --import tsx scripts/benchmark.ts`. Số đo tập trung vào nhập nội bộ, chưa đo tốc độ xuất dữ liệu ở sàn, lưu giữ dài hạn, đỉnh và IO/WAL hoặc tải sau khi mất node.
-- Windows build cục bộ tạo bộ cài NSIS, xác minh payload PE x64 và chạy cài/gỡ im lặng trên Windows 11. [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48271076139) tải artifact Windows kèm manifest và build macOS ra DMG. Bước kiểm macOS đã được đổi sang mở chính DMG để kiểm app đã đóng gói và các native helper.
+- Windows build cục bộ tạo bộ cài NSIS, xác minh payload PE x64 và chạy cài/gỡ im lặng trên Windows 11. [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48272441933) thành công trên cả hai runner và kiểm executable đã đóng gói, bao gồm `x86_64 arm64` từ chính DMG. Hai bộ cài thử thuộc cùng commit với production, có manifest và đã đối chiếu SHA-256.
+
+## Production ngày 09/12/2026
+
+- [DotoApp](https://doto.cloud09.id.vn) chạy tại hostname đã chốt. Hai Ubuntu nhận cùng archive SHA-256 `64d07a1b6d88f7082500cdce154f10486941c83c7d06a8bf3e7e1954e23c09c5` của commit `691147f29bcf51e815da6d516af48303ae062cf4`. API và worker trên cả hai node sử dụng database riêng với role riêng và TLS 1.3 trong cụm PostgreSQL hiện hữu. Standby async có trạng thái streaming và không chậm byte WAL tại thời điểm đối chiếu.
+- Thay origin phía sau Tunnel đã dành riêng cho hostname này. Hai connector mới có đường tới Caddy trên từng Ubuntu. Dừng và gỡ các container ứng dụng, Workspace, proxy và connector cũ theo yêu cầu. Lưu hai logical dump đã kiểm danh mục khôi phục và checksum trên node chính. Cụm PostgreSQL được sử dụng tiếp cho DotoApp.
+- Kiểm tra DNS/HTTPS, đăng nhập Edge, cookie Secure/HttpOnly, đăng xuất, dashboard, API xem trước CSV và trang tải. Khi đặt drain lần lượt ở từng Ubuntu, origin đó trả 503 và public tiếp tục trả đúng phiên bản qua origin còn lại. Phép thử dừng hẳn connector/API trên production bị lớp duyệt lệnh từ chối. Xem [runbook production](runbooks/production.md).
 
 ## Chưa nghiệm thu
 
 - Tệp xuất thật TikTok Shop/Shopee, trạng thái theo sàn, xử lý đổi ánh xạ, đơn lịch sử đã xuất và nhận hoàn từng phần.
 - Xác minh sàn chấp nhận Flash Sale và phân bổ đơn phát sinh từ lượng giữ của chiến dịch, tự động hóa quảng cáo, thử nghiệm SEO thật. Đánh giá quyền cho từng adapter trước khi bổ sung.
 - Lịch native và xác nhận social phát hành, media/pipeline GPU, tích hợp chạy provider AI chính thức và điều phối quota.
-- Cutover Cloudflare và xử lý dịch vụ hiện có, replica DB/restore/fencing, RPO/RTO, WAN partition và phép đo với hệ thống chỉ còn một máy.
+- Chuyển quyền ghi và fencing PostgreSQL khi mất primary, RPO/RTO khi mất toàn bộ host, WAN partition và phép đo tải với hệ thống chỉ còn một máy.
 - Ký và notarize bộ cài, kiểm chạy Intel/Apple Silicon, phát hành và updater ký. Cần thông tin chữ ký nhà phát hành và quyết định môi trường kiểm thử desktop.
