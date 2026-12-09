@@ -65,3 +65,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Bản `bdcf853a07f19d977b21e5b5e58d7e797702abeb` chạy trên hai IGAM3 M1 với SHA-256 archive `967863fe719f78465385e13925df069f92d8907b4d1ecb75529ae049e907fccc`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48325998940) kiểm kiểu, 15 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
 - Qua Edge production đã bật hai chiều cho cặp mới và đổi chế độ trên cặp hiện có. Lượt tự động chép tệp giữa hai máy theo cả hai hướng. Hai bản sửa độc lập cùng kích thước được giữ nguyên và tải đúng nội dung từ mục Tệp. Các tệp khác tiếp tục đồng bộ. Chạy lại cùng xung đột không tạo bản trùng. Lịch sử vẫn tải được sau khi xử lý. Đã dọn lịch và dữ liệu mẫu.
 - Đã thay mật khẩu tài khoản quản trị qua thao tác có audit và thu hồi phiên cũ. HTTPS production chấp nhận mật khẩu mới với quyền quản trị và từ chối mật khẩu trước đó.
+
+### Xem và xử lý xung đột trong mục Tệp
+
+- Bản `c07f7da0d524664984d22a20499090860000f541` chạy trên hai IGAM3 M1 với SHA-256 archive `8705f5ed9e87efe3a128d4c9b7be6695e29926187465788599709df5c1233c6a`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48328530443) kiểm kiểu, 16 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
+- Qua Edge production đã xem hai bản văn bản và áp dụng đủ ba lựa chọn lên cả hai máy. Đã kiểm giữ đúng nội dung và tên tệp khi chọn giữ cả hai, nhận lại bản thứ hai đã chép giống hệt khi thử lại, giữ nguyên bản sửa mới nhập sau khi xem trước và tải được các bản lịch sử. Các lịch và dữ liệu mẫu đã được dọn. Xem [runbook](runbooks/host-operations.md).
