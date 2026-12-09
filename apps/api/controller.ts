@@ -14,6 +14,7 @@ import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
 import { HostOps } from './host-ops.js';
 import { FileAccess,grantInput,keyInput,linkInput } from './file-access.js';
+import { FolderSyncs } from './folder-syncs.js';
 import { Pilots } from './pilots.js';
 import * as ops from '../../packages/contracts/host-ops.js';
 import { audit,type Database } from './db.js';
@@ -59,7 +60,8 @@ export class Api {
     @Inject(Inventory) private readonly inventory: Inventory, @Inject(Orders) private readonly orders: Orders,
     @Inject(Jobs) private readonly jobs: Jobs, @Inject(Proposals) private readonly proposals: Proposals,
     @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
-    @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess) {}
+    @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess,
+    @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -201,6 +203,25 @@ export class Api {
   async fileAccounts(@Req() req:Request) {
     await this.actor(req,admin);
     return this.fileAccess.users();
+  }
+
+  @Get('files/syncs')
+  async fileSyncs(@Req() req:Request) {
+    await this.actor(req,admin);
+    return this.folderSyncs.list();
+  }
+
+  @Post('files/syncs')
+  async addFileSync(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.folderSyncs.add(user.login,ops.folderSyncSource.parse(body));
+  }
+
+  @Post('files/syncs/:id')
+  async changeFileSync(@Req() req:Request,@Param('id') id:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const {action}=ops.folderSyncAction.parse(body);
+    return this.folderSyncs.change(user.login,z.uuid().parse(id),action);
   }
 
   @Get('files/grants')

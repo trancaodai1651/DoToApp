@@ -15,6 +15,12 @@ Hai Ubuntu giữ dữ liệu DotoApp. PostgreSQL production ghi ở primary và 
 
 ## Đồng bộ hai IGAM3 M1
 
+Mở một thư mục dữ liệu bên trong ổ và chọn **Đồng bộ thư mục này**. Lịch đồng bộ do quản trị viên tạo và lưu trong PostgreSQL. Máy chứa thư mục là nguồn, máy còn lại nhận bản sao chỉ đọc trong **Bản sao thư mục đã chọn**. Có thể chọn nguồn từ cả hai máy. Xem từng lịch tại **Lịch đồng bộ**, gồm trạng thái, lần thành công gần nhất, số tệp vừa truyền, mục bỏ qua và lỗi. Có thao tác đồng bộ ngay, tạm dừng, tiếp tục và bỏ lịch giữ bản sao.
+
+Worker chạy lượt đầu khi nhận lịch và chờ 5 phút sau mỗi lượt. Khóa advisory PostgreSQL cho phép một worker chạy lịch tại một thời điểm. Nếu một máy mất kết nối, lượt thử ghi lỗi rồi tự chạy lại. Mỗi lịch chép tệp mới hoặc thay đổi và giữ lại tệp đã xóa ở nguồn. Bản sao hiện hành giữ nội dung mới nhất của mỗi tệp. Nếu nguồn đổi từ tệp sang thư mục hoặc ngược lại, lượt thử báo lỗi để tránh ghi đè dữ liệu khác loại. Lượt đồng bộ bỏ qua đường dẫn bị bảo vệ, symlink, hard link, tệp đặc biệt và điểm gắn lồng. Tệp bị gián đoạn được giữ ở đích theo bản đã ghi trước đó.
+
+Trên từng máy, tạo `~/DotoFolderReplica` do user chạy agent sở hữu với chế độ `0700` và khai báo root `folder-replicas` với `kind=replica`, `writable=false`. API lẫn worker dùng cùng cấu hình `HOST_OPS_FILE`. Mỗi lượt đặt giới hạn 20.000 mục và xác minh trống ít nhất 5 GiB trên máy đích. Tệp truyền qua agent HTTPS nội bộ, được ghi tạm rồi đổi tên nguyên tử. DotoData tiếp tục dùng lịch rsync riêng bên dưới.
+
 Mỗi node kéo DotoData của peer vào DotoReplica mỗi 5 phút. Tài khoản SSH chuyên dụng trên mỗi nút dùng khóa riêng giới hạn địa chỉ Tailscale của máy còn lại, ghim host key và nhận đúng lệnh `rrsync -ro` cho DotoData. Tiến trình bỏ qua symlink, tệp đặc biệt và metadata/thùng rác của ứng dụng. Tệp đổi được đưa vào bản sao bằng checksum. Nội dung bị xóa ở nguồn vẫn tồn tại trong bản sao. Các phiên bản bị thay thế được lưu trong `~/.local/state/dotoapp-file-sync/versions`. Dừng lượt đồng bộ nếu phần trống sau truyền dự kiến dưới 5 GiB.
 
 Job `# DOTOAPP REPLICA` trong cron chạy script `infra/host-agent/replicate-files.sh` đã cài vào cấu hình node. Trạng thái sau lượt chạy nằm trong `~/.local/state/dotoapp-file-sync/status.json` và được hiển thị trong mục Tệp. Khôi phục bằng cách xác minh nội dung từ bản sao trước khi sao chép về vùng ghi. Đồng bộ có thể chậm hơn khi máy kia tắt hoặc đường Tailscale gián đoạn.

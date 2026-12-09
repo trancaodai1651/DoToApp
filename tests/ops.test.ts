@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { chmod,mkdtemp,mkdir,readFile,rm,symlink } from 'node:fs/promises';
+import { chmod,mkdtemp,mkdir,readFile,rm,statfs,symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { Storage } from '../apps/host-agent/storage.js';
-import { filePath } from '../packages/contracts/host-ops.js';
+import { FolderReplicas } from '../apps/host-agent/folder-replicas.js';
+import { filePath,type SyncEntry } from '../packages/contracts/host-ops.js';
 import { readPilot } from '../packages/adapters/shop-pilot.js';
 import { contains,effective,type Permission } from '../apps/api/file-access.js';
 import { diskNavigationBoundary,diskNestedMount,diskPathAllowed,type DiskVolume } from '../apps/host-agent/disks.js';
@@ -73,6 +74,35 @@ test('tải lên độc quyền và khôi phục trong vùng chia sẻ, chặn l
     await rm(root,{recursive:true,force:true});
   }
 });
+
+test('bản sao thư mục cập nhật tệp đổi, giữ tệp bị bỏ và dọn lượt truyền lỗi',
+  {skip:process.platform!=='linux'},async context=>{
+    const root=await mkdtemp(join(tmpdir(),'doto-sync-test-'));
+    const id='60ad1d9b-121a-4fe6-8062-71f880395727';
+    try {
+      const {bsize,bavail}=await statfs(root,{bigint:true});
+      if (bsize*bavail<5n*1024n**3n+32n) {context.skip('Cần dung lượng thử lớn hơn 5 GiB.');return;}
+      const destination=new FolderReplicas(root);
+      const path='Thư mục/dữ liệu.txt';
+      const entries:SyncEntry[]=[{path:'Thư mục',type:'directory'},{path,type:'file',size:3,ref:'one'}];
+      assert.deepEqual(await destination.plan(id,entries),{missing:[1]});
+      await destination.upload(id,path,Readable.from([Buffer.from('one')]),3);
+      await destination.finish(id,entries);
+      assert.deepEqual(await destination.plan(id,entries),{missing:[]});
+      const changed:SyncEntry[]=[entries[0]!,{path,type:'file',size:3,ref:'two'}];
+      assert.deepEqual(await destination.plan(id,changed),{missing:[1]});
+      await assert.rejects(destination.upload(id,path,Readable.from([Buffer.from('x')]),3));
+      assert.equal(await readFile(join(root,id,path),'utf8'),'one');
+      await destination.upload(id,path,Readable.from([Buffer.from('two')]),3);
+      await destination.finish(id,changed);
+      await destination.plan(id,[]);
+      await destination.finish(id,[]);
+      assert.equal(await readFile(join(root,id,path),'utf8'),'two');
+      await assert.rejects(destination.plan(id,[{path,type:'directory'}]));
+    } finally {
+      await rm(root,{recursive:true,force:true});
+    }
+  });
 
 test('nén và khôi phục thư mục lồng nhau trong vùng lưu trữ',{skip:process.platform!=='linux'},async()=>{
   const folder=await mkdtemp(join(tmpdir(),'doto-archive-test-'));

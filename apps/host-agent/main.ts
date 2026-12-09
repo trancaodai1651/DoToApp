@@ -4,10 +4,12 @@ import { readFile,realpath,lstat } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
-import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,type Location } from '../../packages/contracts/host-ops.js';
+import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,FOLDER_REPLICA_ROOT,
+  SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
 import { diskInventory } from './disks.js';
+import { FolderReplicas } from './folder-replicas.js';
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -31,6 +33,7 @@ for (const root of config.roots) {
     throw new Error('Vùng ghi phải chặn ghi từ group/other.');
 }
 const storage=new Storage(config.roots);
+const replicas=new FolderReplicas(config.roots.find(root=>root.id===FOLDER_REPLICA_ROOT&&root.kind==='replica'&&!root.writable)?.path);
 const services=new Services(config.services);
 const token=(await readFile(config.tokenFile,'utf8')).trim();
 if (!/^[A-Za-z0-9_-]{40,128}$/.test(token)) throw new Error('Token máy chủ không hợp lệ.');
@@ -73,14 +76,14 @@ function json(res:ServerResponse,status:number,value:unknown) {
   res.end(JSON.stringify(value));
 }
 
-async function requestBody(req:IncomingMessage) {
+async function requestBody(req:IncomingMessage,limit=16_384) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HostFault('Yêu cầu JSON không hợp lệ.',415);
   const pieces:Buffer[]=[];
   let size=0;
   for await (const part of req) {
     const chunk=Buffer.from(part);
     size+=chunk.length;
-    if (size>16_384) throw new HostFault('Yêu cầu quá lớn.',413);
+    if (size>limit) throw new HostFault('Yêu cầu quá lớn.',413);
     pieces.push(chunk);
   }
   return JSON.parse(Buffer.concat(pieces).toString('utf8')) as unknown;
@@ -106,6 +109,30 @@ const server=createServer({
       case 'GET /disks': {
         const {blockdevices}=await disks();
         return json(res,200,{blockdevices});
+      }
+      case 'GET /folder-sync/source':
+        return json(res,200,await storage.syncReference(location.parse(query)));
+      case 'GET /folder-sync/manifest': {
+        const {ref,...source}=location.extend({ref:syncFileRef}).parse(query);
+        const manifest=await storage.syncManifest(source,ref);
+        const body=JSON.stringify(manifest);
+        if (Buffer.byteLength(body)>SYNC_MANIFEST_LIMIT)
+          throw new HostFault('Danh sách tệp quá lớn. Hãy chọn các thư mục con.',422);
+        res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
+        res.end(body);
+        return;
+      }
+      case 'POST /folder-sync/plan':
+      case 'POST /folder-sync/finish': {
+        const {id,entries}=syncPlan.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
+        const result=route.endsWith('/plan')?await replicas.plan(id,entries):await replicas.finish(id,entries);
+        return json(res,200,result);
+      }
+      case 'PUT /folder-sync/file': {
+        const {id,path}=syncTransfer.parse(query);
+        if (req.headers['content-type']!=='application/octet-stream')
+          throw new HostFault('Chỉ nhận tải tệp dạng nhị phân.',415);
+        return json(res,200,await replicas.upload(id,path,req,Number(req.headers['content-length'])));
       }
       case 'GET /files': {
         const value=fileQuery.extend(anchors).parse(query);
@@ -160,6 +187,7 @@ const server=createServer({
     json(res,500,{message:'Lỗi lưu trữ trên máy chủ.'});
   }
 });
-server.requestTimeout=120_000;
+server.requestTimeout=0;
 server.headersTimeout=10_000;
+server.setTimeout(30_000,socket=>socket.destroy());
 server.listen(config.port,config.host);

@@ -1,5 +1,5 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import type { ManagedService,StorageEntry } from '../contracts/host-ops.js';
+import { FOLDER_REPLICA_ROOT,type FolderSync,type FolderSyncAction,type ManagedService,type StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
 
@@ -7,13 +7,16 @@ type Root={id:string;label:string;writable:boolean;capacity:number;available:num
 type Bookmark={root:string;path:string;permission:'READ'|'WRITE'};
 type ReplicaState={state:'ok'|'error';lastSuccess:string|null;finishedAt:string};
 type Node={id:string;label:string;available:boolean;info:{roots:Root[];sync?:ReplicaState|null}|null;bookmarks?:Bookmark[]};
-type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean;writable:boolean};
+type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean;writable:boolean;syncable?:boolean};
 type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(string|null)[];fsavail?:number|null;
   volumes?:{id:string;mount:string;system:boolean}[];children?:Disk[]};
 type TrashEntry={ticket:string;path:string;at:string};
 type Prompt={title:string;body:ReactNode};
 
 const formatDate=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
+const syncLabels:Record<FolderSync['state'],string>={
+  pending:'Chờ đồng bộ',running:'Đang đồng bộ',ok:'Đã đồng bộ',error:'Lỗi đồng bộ',paused:'Đã tạm dừng',
+};
 function size(bytes:number) {
   if (bytes<1024) return bytes+' B';
   const power=Math.min(4,Math.floor(Math.log(bytes)/Math.log(1024)));
@@ -81,6 +84,25 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[recursive,setRecursive]=useState(false);
   const [offset,setOffset]=useState(0),[trash,setTrash]=useState(false);
   const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
+  const [syncs,setSyncs]=useState<FolderSync[]>([]),[syncError,setSyncError]=useState('');
+  const [syncOpen,setSyncOpen]=useState(false),[syncRev,setSyncRev]=useState(0);
+  useEffect(()=>{
+    if (!admin||'__TAURI_INTERNALS__' in window) return;
+    const abort=new AbortController();
+    let timer=0;
+    async function poll() {
+      try {
+        const result=await api<FolderSync[]>('/files/syncs',undefined,abort.signal);
+        if (!abort.signal.aborted) {setSyncs(result);setSyncError('');}
+      } catch(error) {
+        if (!abort.signal.aborted) setSyncError((error as Error).message);
+      } finally {
+        if (!abort.signal.aborted) timer=window.setTimeout(()=>void poll(),5000);
+      }
+    }
+    void poll();
+    return ()=>{abort.abort();window.clearTimeout(timer);};
+  },[admin,syncRev]);
   const nodes=resource<Node[]>('/hosts',revision);
   const server=nodes.data?.find(node=>node.id===selected)??nodes.data?.find(node=>node.available)??nodes.data?.[0];
   const roots=server?.info?.roots??[];
@@ -97,6 +119,10 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const diskView=volume?.kind==='disk';
   const writable=Boolean(volume?.writable&&((admin&&!diskView)||listing.data?.writable));
   const manage=admin&&volume?.kind!=='replica'&&!diskView;
+  const volumeSyncs=new Map(syncs.filter(item=>item.node===server?.id&&item.root===volume?.id)
+    .map(item=>[item.path,item]));
+  const currentSync=volumeSyncs.get(path);
+  const peer=nodes.data?.find(item=>item.id!==server?.id);
   function navigate(folder:string|null) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
   function chooseVolume(id:string) {setRoot(id);navigate('');setNotice('');}
   const saved=(message='Đã cập nhật.')=>{setRefresh(value=>value+1);setNotice(message);setPrompt(null);};
@@ -104,6 +130,22 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const getFile=(entry:string)=>'/api'+prefix+'/file?'+address(entry);
   const mutation=(operation:object)=>api(prefix+'/mutation',{root:volume!.id,...operation});
   const join=(name:string)=>path?path+'/'+name:name;
+
+  function startSync() {
+    const source={node:server!.id,root:volume!.id,path};
+    setPrompt({title:'Đồng bộ thư mục',body:<ActionForm label="Bật đồng bộ"
+      run={()=>api('/files/syncs',source)} saved={()=>{
+        setPrompt(null);setSyncRev(value=>value+1);setSyncOpen(true);
+      }}>
+      <p><strong>{server!.label}</strong> → <strong>{peer!.label}</strong></p>
+      <p className="ops-row-sub">{path}</p>
+      <p>Cứ 5 phút, tệp mới và tệp thay đổi được chép sang vùng bản sao chỉ đọc. Xóa ở nguồn vẫn giữ tệp ở đích.</p>
+    </ActionForm>});
+  }
+
+  function openReplica(job:FolderSync) {
+    setSelected(job.target);setRoot(FOLDER_REPLICA_ROOT);navigate(job.id);setNotice('');setSyncOpen(false);
+  }
 
   function upload() {
     setPrompt({title:'Tải tệp lên máy chủ',body:<ActionForm label="Tải lên" saved={()=>saved('Đã lưu trên '+server!.label+'.')} run={async data=>{
@@ -209,6 +251,11 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
                 <button onClick={()=>setPrompt({title:'Chia sẻ thư mục',body:<CreateFileLink target={{node:server.id,root:volume.id,path}}/>})}>Chia sẻ thư mục</button>
               </>}
               {admin&&<button onClick={()=>setPrompt({title:'Liên kết đã tạo',body:<ManageFileLinks/>})}>Liên kết</button>}
+              {admin&&<button onClick={()=>setSyncOpen(true)}>Lịch đồng bộ</button>}
+              {admin&&!trash&&listing.data?.syncable&&peer&&
+                <button onClick={()=>currentSync?setSyncOpen(true):startSync()}>
+                  {currentSync?syncLabels[currentSync.state]:'Đồng bộ thư mục này'}
+                </button>}
               {admin&&volume.mountable&&<button onClick={()=>setPrompt({
                 title:volume.online?'Ngắt nguồn từ xa':'Kết nối nguồn từ xa',
                 body:<ActionForm label={volume.online?'Ngắt kết nối':'Kết nối'} saved={()=>saved('Đã gửi thao tác. Tải lại để xem trạng thái gắn.')}
@@ -239,7 +286,9 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
             <table><thead><tr><th>Tên</th><th>Kích thước</th><th>Thay đổi</th><th>Quyền Unix</th><th>Thao tác</th></tr></thead><tbody>
               {listing.data?.entries.map(entry=><tr key={entry.path}>
                 <td><button className="ops-entry" onClick={()=>entry.linkedRoot?chooseVolume(entry.linkedRoot):entry.type==='directory'?navigate(entry.path):preview(entry)}>
-                  <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{search&&recursive?entry.path:entry.name}</button></td>
+                  <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{search&&recursive?entry.path:entry.name}</button>
+                  {volumeSyncs.has(entry.path)&&
+                    <small className="ops-row-sub">{syncLabels[volumeSyncs.get(entry.path)!.state]}</small>}</td>
                 <td>{entry.type==='directory'?'—':size(entry.size)}</td><td>{formatDate.format(new Date(entry.modifiedAt))}</td>
                 <td><code>{entry.mode}</code></td><td><div className="row-actions">
                   {entry.linkedRoot?<button onClick={()=>chooseVolume(entry.linkedRoot!)}>Mở vùng chia sẻ</button>:<>
@@ -266,6 +315,48 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
       </div>
     </section>
     {prompt&&<Dialog prompt={prompt} close={()=>setPrompt(null)}/>}
+    {syncOpen&&<Dialog prompt={{title:'Lịch đồng bộ thư mục',body:<SyncSchedule jobs={syncs} error={syncError}
+      nodes={nodes.data??[]} openReplica={openReplica} refresh={()=>setSyncRev(value=>value+1)}/>}}
+      close={()=>setSyncOpen(false)}/>}
+  </>;
+}
+
+function SyncSchedule({jobs,error,nodes,openReplica,refresh}:{jobs:FolderSync[];error:string;nodes:Node[];
+  openReplica:(job:FolderSync)=>void;refresh:()=>void}) {
+  const [busy,setBusy]=useState(''),[failure,setFailure]=useState('');
+  const label=(id:string)=>nodes.find(node=>node.id===id)?.label??id;
+  async function change(job:FolderSync,action:FolderSyncAction) {
+    setBusy(job.id);setFailure('');
+    try {await api('/files/syncs/'+job.id,{action});refresh();}
+    catch(problem) {setFailure((problem as Error).message);}
+    finally {setBusy('');}
+  }
+  return <>
+    {(failure||error)&&<p className="error" role="alert">{failure||error}</p>}
+    {jobs.length===0&&!error&&<p>Chưa có lịch. Mở thư mục trên ổ và chọn Đồng bộ thư mục này.</p>}
+    {jobs.map(job=><section key={job.id} className="ops-sync-job">
+      <strong>{job.path}</strong>
+      <small className="ops-row-sub">{label(job.node)} → {label(job.target)}</small>
+      <p><span className={'pill '+(job.state==='ok'?'good':job.state==='error'?'bad':'')}>{syncLabels[job.state]}</span>
+        {job.state!=='paused'&&job.state!=='running'&&' · Lượt tiếp theo '+formatDate.format(new Date(job.nextRunAt))}
+      </p>
+      {job.lastSuccessAt&&<small className="ops-row-sub">Lần thành công gần nhất {formatDate.format(new Date(job.lastSuccessAt))}
+        {job.fileCount!=null&&' · '+job.fileCount+' tệp đã chép'}
+        {job.byteCount!=null&&' · '+size(Number(job.byteCount))}
+        {Boolean(job.skippedCount)&&' · '+job.skippedCount+' mục không đủ điều kiện'}</small>}
+      {job.lastError&&<p className="error">{job.lastError}</p>}
+      <div className="row-actions">
+        {job.state==='paused'?<>
+          <button disabled={Boolean(busy)} onClick={()=>void change(job,'resume')}>Tiếp tục</button>
+          <button disabled={Boolean(busy)} onClick={()=>void change(job,'remove')}>Bỏ lịch, giữ bản sao</button>
+        </>:<>
+          <button disabled={Boolean(busy)||job.state==='running'} onClick={()=>void change(job,'run')}>Đồng bộ ngay</button>
+          <button disabled={Boolean(busy)} onClick={()=>void change(job,'pause')}>Tạm dừng</button>
+        </>}
+        {job.lastSuccessAt&&<button disabled={!nodes.find(node=>node.id===job.target)?.available}
+          onClick={()=>openReplica(job)}>Mở bản sao</button>}
+      </div>
+    </section>)}
   </>;
 }
 

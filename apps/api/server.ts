@@ -17,6 +17,7 @@ import { Transfers } from './transfers.js';
 import { HostOps } from './host-ops.js';
 import { Pilots } from './pilots.js';
 import { FileAccess } from './file-access.js';
+import { FolderSyncs } from './folder-syncs.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -49,6 +50,7 @@ export async function makeApp(pool: Database) {
       {provide:Transfers,useValue:new Transfers(pool)},
       {provide:HostOps,useValue:hostOps},
       {provide:FileAccess,useValue:new FileAccess(pool,hostOps)},
+      {provide:FolderSyncs,useValue:new FolderSyncs(pool,hostOps)},
       {provide:Pilots,useValue:new Pilots(pool)},
     ],
   })

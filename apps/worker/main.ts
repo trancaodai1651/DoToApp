@@ -1,14 +1,29 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { database,transaction } from '../api/db.js';
 import { Jobs } from '../api/jobs.js';
+import { HostOps } from '../api/host-ops.js';
+import { FolderSyncs } from '../api/folder-syncs.js';
 
 const pool = database();
 const jobs = new Jobs(pool);
 const owner = `${process.env.NODE_ID ?? 'local'}:${process.pid}`;
 let draining = false;
 let nextMaintenance=0;
-process.on('SIGINT',()=>{ draining=true; });
-process.on('SIGTERM',()=>{ draining=true; });
+const syncShutdown=new AbortController();
+function stop() {
+  draining=true;
+  syncShutdown.abort();
+}
+process.on('SIGINT',stop);
+process.on('SIGTERM',stop);
+const folderSyncs=new FolderSyncs(pool,new HostOps());
+const replication=(async ()=>{
+  while (!syncShutdown.signal.aborted) {
+    try {await folderSyncs.work(syncShutdown.signal);}
+    catch {console.error('Worker chưa truy cập được lịch đồng bộ thư mục.');}
+    await delay(3000,undefined,{signal:syncShutdown.signal}).catch(()=>undefined);
+  }
+})();
 try {
   while (!draining) {
     try {
@@ -31,5 +46,7 @@ try {
     }
   }
 } finally {
+  stop();
+  await replication;
   await pool.end();
 }

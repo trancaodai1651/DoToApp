@@ -22,6 +22,28 @@ export const fileMutation=z.discriminatedUnion('operation',[
 export const serviceAction=z.object({id:nodeKey,action:z.enum(['stop','restart'])}).strict();
 export const mountAction=z.object({root:nodeKey,action:z.enum(['connect','disconnect'])}).strict();
 export const copyRequest=z.object({from:location.extend({node:nodeKey}),to:location.extend({node:nodeKey})}).strict();
+export const folderSyncSource=location.extend({node:nodeKey}).strict();
+export const folderSyncAction=z.object({action:z.enum(['run','pause','resume','remove'])}).strict();
+export const FOLDER_REPLICA_ROOT='folder-replicas';
+export const SYNC_MANIFEST_LIMIT=32*1024*1024;
+const syncPath=filePath.refine(path=>Boolean(path));
+export const syncFileRef=z.string().min(1).max(256);
+export const syncEntry=z.discriminatedUnion('type',[
+  z.object({path:syncPath,type:z.literal('directory')}).strict(),
+  z.object({path:syncPath,type:z.literal('file'),size:z.number().int().nonnegative(),ref:syncFileRef}).strict(),
+]);
+export const syncEntries=z.array(syncEntry).max(20_000);
+export const syncManifest=z.object({entries:syncEntries,skipped:z.number().int().nonnegative()});
+export const syncPlan=z.object({id:z.uuid(),entries:syncEntries}).strict();
+export const syncTransfer=z.object({id:z.uuid(),path:syncPath}).strict();
+export type SyncEntry=z.infer<typeof syncEntry>;
+export type FolderSyncAction=z.infer<typeof folderSyncAction>['action'];
+export type FolderSync={
+  id:string;node:string;target:string;root:string;path:string;
+  state:'pending'|'running'|'ok'|'error'|'paused';
+  nextRunAt:string;startedAt:string|null;finishedAt:string|null;lastSuccessAt:string|null;
+  lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;
+};
 export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;
 export type FileMutation=z.infer<typeof fileMutation>;

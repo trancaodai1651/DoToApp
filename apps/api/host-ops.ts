@@ -28,7 +28,14 @@ export class HostOps {
     return host;
   }
 
-  private connect(id:string,route:string,method='GET',body?:{length:number;content:Readable;type:string}) {
+  peer(id:string) {
+    this.host(id);
+    const peers=this.targets.filter(item=>item.id!==id);
+    if (peers.length!==1) throw new RuleError('Cần cấu hình đúng hai máy lưu trữ để đồng bộ.',503);
+    return peers[0]!.id;
+  }
+
+  private connect(id:string,route:string,method='GET',body?:{length:number;content:Readable;type:string},signal?:AbortSignal) {
     const host=this.host(id);
     const url=new URL(route,host.origin);
     const headers:Record<string,string|number>={
@@ -39,7 +46,8 @@ export class HostOps {
       headers['content-length']=body.length;
     }
     return new Promise<IncomingMessage>((resolve,reject)=>{
-      const upstream=request(url,{method,headers,ca:readFileSync(host.certificate),rejectUnauthorized:true,timeout:20_000},resolve);
+      const upstream=request(url,{method,headers,ca:readFileSync(host.certificate),rejectUnauthorized:true,
+        timeout:20_000,...(signal?{signal}:{})},resolve);
       upstream.on('timeout',()=>upstream.destroy());
       upstream.on('error',()=>reject(new RuleError('Máy chủ lưu trữ không phản hồi.',503)));
       if (!body) upstream.end();
@@ -51,13 +59,13 @@ export class HostOps {
     });
   }
 
-  private async decode(res:IncomingMessage) {
+  private async decode(res:IncomingMessage,limit=boundedResponse) {
     const chunks:Buffer[]=[];
     let size=0;
     for await (const piece of res) {
       const bytes=Buffer.from(piece);
       size+=bytes.length;
-      if (size>boundedResponse) {res.destroy(); throw new RuleError('Phản hồi máy chủ quá lớn.',502);}
+      if (size>limit) {res.destroy(); throw new RuleError('Phản hồi máy chủ quá lớn.',502);}
       chunks.push(bytes);
     }
     const value=z.json().safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -81,21 +89,21 @@ export class HostOps {
     }));
   }
 
-  async json(id:string,route:string,payload?:object) {
+  async json(id:string,route:string,payload?:object,options:{limit?:number;signal?:AbortSignal}={}) {
     const data=payload===undefined?undefined:Buffer.from(JSON.stringify(payload));
     return this.decode(await this.connect(id,route,data===undefined?'GET':'POST',data&&{
       type:'application/json',length:data.length,content:Readable.from([data]),
-    }));
+    },options.signal),options.limit);
   }
 
-  async download(id:string,from:Location,ref?:string,anchor?:{path:string;ref:string}) {
+  async download(id:string,from:Location,ref?:string,anchor?:{path:string;ref:string},signal?:AbortSignal) {
     const search=new URLSearchParams(from);
     if (ref) search.set('ref',ref);
     if (anchor) {
       search.set('anchor',anchor.path);
       search.set('anchorRef',anchor.ref);
     }
-    const res=await this.connect(id,'/file?'+search);
+    const res=await this.connect(id,'/file?'+search,'GET',undefined,signal);
     if (res.statusCode!==200) {
       await this.decode(res);
       throw new RuleError('Không thể mở tệp.',502);
@@ -116,6 +124,22 @@ export class HostOps {
     const content=await this.download(source,origin);
     try {
       return await this.upload(destination,target,content,Number(content.headers['content-length']));
+    } finally {
+      content.destroy();
+    }
+  }
+
+  async syncFile(node:string,target:string,id:string,source:Location,
+    entry:{path:string;ref:string;size:number},ref:string,signal:AbortSignal) {
+    const content=await this.download(node,{root:source.root,path:source.path+'/'+entry.path},entry.ref,
+      {path:source.path,ref},signal);
+    try {
+      if (Number(content.headers['content-length'])!==entry.size)
+        throw new RuleError('Tệp nguồn đã đổi trong khi đồng bộ.',409);
+      const destination=new URLSearchParams({id,path:entry.path});
+      await this.decode(await this.connect(target,'/folder-sync/file?'+destination,'PUT',{
+        type:'application/octet-stream',length:entry.size,content,
+      },signal));
     } finally {
       content.destroy();
     }

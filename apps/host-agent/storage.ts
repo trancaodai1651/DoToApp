@@ -6,7 +6,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { fileName,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry } from '../../packages/contracts/host-ops.js';
+import { fileName,filePath,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry,type SyncEntry } from '../../packages/contracts/host-ops.js';
 import { diskMounted,diskNavigationBoundary,diskNestedMount,diskPathAllowed,mounts,type DiskVolume } from './disks.js';
 
 export class HostFault extends Error {
@@ -159,7 +159,8 @@ export class Storage {
     const more=entries.length===201;
     if (more) entries.pop();
     entries.sort((left,right)=>left.type===right.type?left.name.localeCompare(right.name,'vi'):left.type==='directory'?-1:1);
-    return {entries,scanned,truncated,writable,nextOffset:more?offset+entries.length:null};
+    const syncable=Boolean(root.volume&&!diskNavigationBoundary(root.volume,folder));
+    return {entries,scanned,truncated,writable,syncable,nextOffset:more?offset+entries.length:null};
   }
 
   private locked<T>(operation:()=>Promise<T>) {
@@ -190,6 +191,56 @@ export class Storage {
     const root=this.root(value.root);
     return {type:directory?'directory':'file',name:value.path?basename(path):root.label,
       ref:objectRef(info),size:Number(info.size),rootKind:root.kind??'local'};
+  }
+
+  private async syncFolder(value:Location) {
+    const root=this.root(value.root);
+    const path=await this.resolve(value);
+    if (!root.volume||diskNavigationBoundary(root.volume,path))
+      throw new HostFault('Chọn một thư mục dữ liệu bên trong ổ đĩa.',403);
+    const info=await lstat(path,{bigint:true});
+    if (!info.isDirectory()) throw new HostFault('Chỉ đồng bộ thư mục.',400);
+    return {root,path,ref:objectRef(info)};
+  }
+
+  async syncReference(value:Location) {
+    return {ref:(await this.syncFolder(value)).ref};
+  }
+
+  async syncManifest(value:Location,ref:string) {
+    const source=await this.syncFolder(value);
+    if (source.ref!==ref) throw new HostFault('Thư mục nguồn đã đổi vị trí hoặc đã được thay thế.',409);
+    const points=await mounts();
+    const entries:SyncEntry[]=[];
+    let visited=0,skipped=0;
+    const directories=[{disk:source.path,path:''}];
+    while (directories.length) {
+      const current=directories.pop()!;
+      if (await realpath(current.disk)!==current.disk)
+        throw new HostFault('Đường dẫn nguồn đã đổi trong lúc đọc.',409);
+      for await (const entry of await opendir(current.disk)) {
+        if (++visited>20_000) throw new HostFault('Thư mục vượt 20.000 mục. Hãy chọn các thư mục con.',422);
+        const disk=join(current.disk,entry.name);
+        const path=current.path?current.path+'/'+entry.name:entry.name;
+        if (!filePath.safeParse(value.path+'/'+path).success||
+            !this.volumeAccess(source.root,disk,points)||this.alias(source.root,disk)) {
+          skipped++;
+          continue;
+        }
+        const info=await lstat(disk,{bigint:true});
+        if (info.isDirectory()) {
+          entries.push({path,type:'directory'});
+          directories.push({disk,path});
+        } else if (info.isFile()&&info.nlink===1n) {
+          entries.push({path,type:'file',size:Number(info.size),ref:objectRef(info)});
+        } else {
+          skipped++;
+        }
+      }
+    }
+    if ((await this.syncFolder(value)).ref!==ref)
+      throw new HostFault('Thư mục nguồn đã đổi trong lúc đọc.',409);
+    return {entries,skipped};
   }
 
   upload(value:Location,stream:Readable,length:number) {
