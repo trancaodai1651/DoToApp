@@ -26,15 +26,23 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: pnpm --dir apps/desktop tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} -- --locked
+      - run: cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked
+      - run: pnpm --dir apps/desktop tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+      - run: git diff --exit-code -- apps/desktop/src-tauri/Cargo.lock
       - if: runner.os == 'macOS'
         run: |
           binary=apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/DotoApp.app/Contents/MacOS/dotoapp
-          lipo -verify_arch arm64 x86_64 "$binary"
+          lipo "$binary" -verify_arch arm64 x86_64
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $binary = Resolve-Path 'apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/dotoapp.exe'
+          $bytes = [IO.File]::ReadAllBytes($binary.Path)
+          $header = [BitConverter]::ToInt32($bytes,60)
+          if ([BitConverter]::ToUInt16($bytes,$header+4) -ne 0x8664) { throw 'Payload architecture mismatch' }
+      - run: node scripts/installer-manifest.mjs ${{ matrix.target }} ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v7
         with:
           name: unsigned-${{ matrix.target }}-${{ github.sha }}
-          path: |
-            apps/desktop/src-tauri/target/*/release/bundle/nsis/*.exe
-            apps/desktop/src-tauri/target/*/release/bundle/dmg/*.dmg
+          path: artifacts/desktop-${{ matrix.target }}/
           if-no-files-found: error

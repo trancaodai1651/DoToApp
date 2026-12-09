@@ -15,7 +15,7 @@ trap 'rm -rf -- "$stage"' EXIT
 git archive "$sha" | tar -x -C "$stage"
 cp -R dist "$stage/dist"
 printf '%s\n' "$sha" > "$stage/RELEASE_SHA"
-node --version > "$stage/NODE_VERSION"
+node --version | tr -d '\r' > "$stage/NODE_VERSION"
 out="dotoapp-$sha.tgz"
 tar -czf "artifacts/$out" -C "$stage" .
 (cd artifacts; sha256sum "$out" > "$out.sha256")
