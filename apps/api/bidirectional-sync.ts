@@ -5,7 +5,6 @@ import { SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,type SyncEntry,type SyncFo
 import { RuleError } from './fault.js';
 import { HostOps } from './host-ops.js';
 
-type SyncFile=Extract<SyncEntry,{type:'file'}>;
 type Side={node:string;folder:SyncFolderAnchor};
 type Baseline={leftRef:string;rightRef:string};
 type SavedConflict=Baseline&{id:string;path:string;leftSaved:boolean;rightSaved:boolean};
@@ -24,17 +23,6 @@ export function compareSyncVersions(left:string|undefined,right:string|undefined
 
 export class BidirectionalSync {
   constructor(private readonly host:HostOps) {}
-
-  private async readVersion(side:Side,file:SyncFile,signal:AbortSignal) {
-    const response=await this.host.downloadVersion(side.node,side.folder,file,signal);
-    try {
-      const sha=createHash('sha256');
-      let length=0;
-      for await (const chunk of response) {sha.update(chunk);length+=chunk.length;}
-      if (length!==file.size) throw new RuleError('Tệp nguồn đã đổi trong khi so sánh.',409);
-      return sha.digest('hex');
-    } finally {response.destroy();}
-  }
 
   private async conflict(client:PoolClient,id:string,path:string,left:SyncEntry,right:SyncEntry,
     known:SavedConflict|undefined,sides:[Side,Side],signal:AbortSignal) {
@@ -65,20 +53,24 @@ export class BidirectionalSync {
     if (!await active()) return null;
     const [leftEntries,rightEntries]=manifests.map(manifest=>new Map(manifest.entries.map(entry=>[entry.path,entry]))) as
       [Map<string,SyncEntry>,Map<string,SyncEntry>];
-    const paths=[...new Set([...leftEntries.keys(),...rightEntries.keys()])];
+    const {rows:protectedPaths}=await client.query<{path:string;copyPath:string|null}>(`SELECT path,
+      resolution_copy_path AS "copyPath" FROM file_sync_conflicts WHERE sync_id=$1
+      AND resolution_state IN ('queued','running','retry')`,[id]);
+    const reserved=new Set(protectedPaths.flatMap(item=>item.copyPath?[item.path,item.copyPath]:[item.path]));
+    const paths=[...new Set([...leftEntries.keys(),...rightEntries.keys(),...reserved])];
     const mismatched=new Set(paths.filter(path=>{
       const a=leftEntries.get(path),b=rightEntries.get(path);
       return a&&b&&a.type!==b.type;
     }));
     function blocked(path:string) {
       for (let slash=path.lastIndexOf('/');slash>=0;slash=path.lastIndexOf('/',slash-1)) {
-        if (mismatched.has(path.slice(0,slash))) return true;
+        if (mismatched.has(path.slice(0,slash))||reserved.has(path.slice(0,slash))) return true;
       }
       return false;
     }
     const dirs:[string[],string[]]=[[],[]];
     for (const path of paths) {
-      if (blocked(path)||mismatched.has(path)) continue;
+      if (reserved.has(path)||blocked(path)||mismatched.has(path)) continue;
       const a=leftEntries.get(path),b=rightEntries.get(path);
       if (a?.type==='directory'&&!b) dirs[1].push(path);
       if (b?.type==='directory'&&!a) dirs[0].push(path);
@@ -101,7 +93,7 @@ export class BidirectionalSync {
 
     for (const path of paths) {
       signal.throwIfAborted();
-      if (blocked(path)) continue;
+      if (reserved.has(path)||blocked(path)) continue;
       const a:Version=leftEntries.get(path),b:Version=rightEntries.get(path);
       const known=conflicts.get(path);
       if (a&&b&&a.type!==b.type) {
@@ -122,7 +114,9 @@ export class BidirectionalSync {
           await this.conflict(client,id,path,a,b,known,sides,signal);
           continue;
         }
-        const hashes=a.size===b.size?await Promise.all([this.readVersion(left,a,signal),this.readVersion(right,b,signal)]):[];
+        const hashes=a.size===b.size?await Promise.all([
+          this.host.hashVersion(left.node,left.folder,a,signal),this.host.hashVersion(right.node,right.folder,b,signal),
+        ]):[];
         if (hashes.length===0||hashes[0]!==hashes[1]) {
           await this.conflict(client,id,path,a,b,known,sides,signal);
           continue;

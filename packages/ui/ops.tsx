@@ -1,5 +1,6 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import type { FolderSync,FolderSyncAction,FolderSyncConflict,SyncDirection,ManagedService,StorageEntry } from '../contracts/host-ops.js';
+import type { ConflictChoice,ConflictVersions,FolderSync,FolderSyncAction,FolderSyncConflict,SyncDirection,
+  ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
 
@@ -11,7 +12,7 @@ type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean;wr
 type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(string|null)[];fsavail?:number|null;
   volumes?:{id:string;mount:string;system:boolean}[];children?:Disk[]};
 type TrashEntry={ticket:string;path:string;at:string};
-type Prompt={title:string;body:ReactNode};
+type Prompt={title:string;body:ReactNode;wide?:boolean};
 
 const formatDate=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const syncLabels:Record<FolderSync['state'],string>={
@@ -47,14 +48,14 @@ function Nodes({nodes,active,pick}:{nodes:Node[];active?:string;pick:(node:strin
   </button>)}</div>;
 }
 function Dialog({prompt,close}:{prompt:Prompt;close:()=>void}) {
-  return <div role="presentation" className="scrim" onClick={close}><section className="drawer" role="dialog"
+  return <div role="presentation" className="scrim" onClick={close}><section className={prompt.wide?'drawer ops-sync-drawer':'drawer'} role="dialog"
     aria-modal="true" aria-label={prompt.title} onClick={event=>event.stopPropagation()}>
     <header><h2>{prompt.title}</h2><button autoFocus onClick={close} aria-label="Đóng">×</button></header>{prompt.body}
   </section></div>;
 }
 
 function ActionForm({run,label,children,saved,blocked=false}:{run:(data:FormData)=>Promise<unknown>;label:string;
-  children:ReactNode;saved:()=>void;blocked?:boolean}) {
+  children?:ReactNode;saved:()=>void;blocked?:boolean}) {
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   return <form onSubmit={event=>{
     event.preventDefault();
@@ -62,7 +63,7 @@ function ActionForm({run,label,children,saved,blocked=false}:{run:(data:FormData
     const data=new FormData(event.currentTarget);
     setError('');setBusy(true);
     void run(data).then(saved).catch((err:Error)=>setError(err.message)).finally(()=>setBusy(false));
-  }}><fieldset className="ops-form" disabled={busy}>{children}</fieldset>{error&&<p className="error" role="alert">{error}</p>}
+  }}>{children&&<fieldset className="ops-form" disabled={busy}>{children}</fieldset>}{error&&<p className="error" role="alert">{error}</p>}
     <button className="primary" disabled={busy||blocked}>{busy?'Đang xử lý…':label}</button>
   </form>;
 }
@@ -324,7 +325,7 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
       </div>
     </section>
     {prompt&&<Dialog prompt={prompt} close={()=>setPrompt(null)}/>}
-    {syncOpen&&<Dialog prompt={{title:'Lịch đồng bộ thư mục',body:<SyncSchedule jobs={syncs} error={syncError}
+    {syncOpen&&<Dialog prompt={{title:'Lịch đồng bộ thư mục',wide:true,body:<SyncSchedule jobs={syncs} error={syncError}
       nodes={nodes.data??[]} openFolder={openPairFolder} refresh={()=>setSyncRev(value=>value+1)}/>}}
       close={()=>setSyncOpen(false)}/>}
   </>;
@@ -442,10 +443,18 @@ function SyncSchedule({jobs,error,nodes,openFolder,refresh}:{jobs:FolderSync[];e
 
 function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>string;back:()=>void}) {
   const [offset,setOffset]=useState(0);
+  const [opened,setOpened]=useState<FolderSyncConflict|null>(null);
+  const [refresh,setRefresh]=useState(0);
+  const revision=Math.max(Date.parse(job.finishedAt??'')||0,Date.parse(job.resolutionUpdatedAt??'')||0)+refresh;
   const events=resource<{replicaRoot:string;items:FolderSyncConflict[];nextOffset:number|null}>(
-    '/files/syncs/'+job.id+'/conflicts?offset='+offset,Date.parse(job.finishedAt??'')||0);
+    '/files/syncs/'+job.id+'/conflicts?offset='+offset,revision);
   const version=(node:string,item:FolderSyncConflict)=>
     '/api/hosts/'+node+'/file?'+new URLSearchParams({root:events.data!.replicaRoot,path:item.id+'/'+item.filename});
+  if (opened) {
+    const current=events.data?.items.find(item=>item.id===opened.id)??opened;
+    return <ConflictReview key={current.id} job={job} item={current} label={label} busy={events.loading}
+      back={()=>setOpened(null)} refresh={()=>setRefresh(value=>value+1)}/>;
+  }
   return <>
     <button onClick={back}>Quay lại lịch đồng bộ</button>
     <h3>Xung đột · {label(job.node)} ↔ {label(job.target)}</h3>
@@ -455,7 +464,10 @@ function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>strin
       <strong>{item.path}</strong>
       <small className="ops-row-sub">{formatDate.format(new Date(item.createdAt))} · {item.resolvedAt?'Đã xử lý':
         item.kind==='type'?'Tệp và thư mục trùng tên':'Hai bản có nội dung khác nhau'}</small>
+      {item.resolutionState&&<small className="ops-row-sub">{resolutionLabel(item)}</small>}
       <div className="row-actions">
+        {(item.leftSaved||item.rightSaved)&&<button onClick={()=>setOpened(item)}>
+          {item.leftSaved&&item.rightSaved?'Xem hai bản':'Xem bản đã lưu'}</button>}
         {item.leftSaved&&<a className="button-link" href={version(job.node,item)} download={item.filename}>Tải bản {label(job.node)}</a>}
         {item.rightSaved&&<a className="button-link" href={version(job.target,item)} download={item.filename}>Tải bản {label(job.target)}</a>}
       </div>
@@ -467,9 +479,91 @@ function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>strin
   </>;
 }
 
-function FilePreview({url,entry}:{url:string;entry:StorageEntry}) {
+function resolutionLabel(item:FolderSyncConflict) {
+  switch(item.resolutionState) {
+    case 'queued': return 'Đã nhận lựa chọn';
+    case 'running': return 'Đang áp dụng trên hai máy';
+    case 'retry': return 'Chờ thử lại';
+    case 'stale': return 'Cần xem lại bản hiện hành';
+    case 'done': return 'Đã áp dụng trên cả hai máy';
+    default: return '';
+  }
+}
+
+function ConflictReview({job,item,label,busy,back,refresh}:{job:FolderSync;item:FolderSyncConflict;label:(id:string)=>string;
+  busy:boolean;back:()=>void;refresh:()=>void}) {
+  const [choice,setChoice]=useState<ConflictChoice|null>(null);
+  const [submitted,setSubmitted]=useState(false);
+  const route='/files/syncs/'+job.id+'/conflicts/'+item.id;
+  const versions=resource<ConflictVersions>(route+'/versions',0);
+  const pending=item.resolutionState==='queued'||item.resolutionState==='running'||item.resolutionState==='retry';
+  const replicas=[
+    {node:job.node,saved:item.leftSaved,bytes:versions.data?.leftSize},
+    {node:job.target,saved:item.rightSaved,bytes:versions.data?.rightSize},
+  ];
+  const labels={left:'Giữ bản '+label(job.node),right:'Giữ bản '+label(job.target),both:'Giữ cả hai'};
+  async function apply(selected:ConflictChoice) {
+    await api(route+'/resolve',{choice:selected});
+  }
+  function applied() {setSubmitted(true);refresh();}
+
+  return <>
+    <button onClick={back}>Quay lại danh sách xung đột</button>
+    <h3>{item.path}</h3>
+    <div className="ops-conflict-comparison">
+      {replicas.map(({node,saved,bytes})=><section key={node} aria-label={'Bản '+label(node)}>
+        <h4>{label(node)}</h4>
+        {saved&&bytes!=null?<FilePreview url={'/api/hosts/'+node+'/file?'+
+          new URLSearchParams({root:versions.data!.replicaRoot,path:item.id+'/'+item.filename})}
+          entry={{name:item.filename,size:bytes,modifiedAt:item.createdAt}}/>:
+          <p>{versions.loading?'Đang tải bản xem trước…':'Bản xem trước chưa khả dụng.'}</p>}
+      </section>)}
+    </div>
+    {versions.error&&<p className="error" role="alert">{versions.error}</p>}
+    {item.resolutionState&&<p className="notice" role="status">{resolutionLabel(item)}
+      {item.resolutionChoice?' · '+labels[item.resolutionChoice]:''}</p>}
+    {item.resolutionError&&<p className="error" role="alert">{item.resolutionError}</p>}
+    {item.resolutionState==='done'&&item.resolutionChoice==='both'&&
+      <p>Bản thứ hai nằm cùng thư mục với tệp gốc dưới tên <strong>{item.copyPath.split('/').at(-1)}</strong>.</p>}
+    {item.resolutionState==='retry'&&item.resolutionChoice&&<ActionForm label="Thử lại ngay"
+      run={()=>apply(item.resolutionChoice!)} saved={applied} blocked={busy}/>}
+    {item.canResolve&&!pending&&!item.resolvedAt&&<ActionForm label="Áp dụng trên hai máy"
+      blocked={busy||(submitted&&item.resolutionState!=='stale')||!choice||replicas.some(item=>item.bytes==null)}
+      run={()=>apply(choice!)} saved={applied}>
+      <div role="radiogroup" aria-label="Cách xử lý xung đột" className="ops-conflict-choices">
+        {(['left','right','both'] as const).map(value=><label key={value}>
+          <input type="radio" name="resolution" value={value} checked={choice===value}
+            onChange={()=>{setChoice(value);setSubmitted(false);}}/>{labels[value]}
+        </label>)}
+      </div>
+      {choice==='both'&&<small>Bản {label(job.node)} giữ tên gốc. Bản {label(job.target)} được lưu cùng thư mục dưới tên
+        {' '}<strong>{item.copyPath.split('/').at(-1)}</strong> trên cả hai máy.</small>}
+      {submitted&&!item.resolutionState&&<small role="status">Đã gửi lựa chọn. Đang chờ xác minh trên hai máy.</small>}
+    </ActionForm>}
+  </>;
+}
+
+const textPreviewLimit=512*1024;
+async function previewText(response:Response) {
+  const reader=response.body?.getReader();
+  if (!reader) return '';
+  const decoder=new TextDecoder();
+  let content='',remaining=textPreviewLimit;
+  try {
+    while (remaining>0) {
+      const {value,done}=await reader.read();
+      if (done) break;
+      const bytes=value.subarray(0,remaining);
+      content+=decoder.decode(bytes,{stream:true});
+      remaining-=bytes.length;
+    }
+    return content+decoder.decode();
+  } finally {await reader.cancel().catch(()=>undefined);}
+}
+
+function FilePreview({url,entry}:{url:string;entry:Pick<StorageEntry,'name'|'size'|'modifiedAt'>}) {
   const [text,setText]=useState(''),[image,setImage]=useState(''),[error,setError]=useState('');
-  const plain=/\.(?:txt|md|csv|json|log|xml|yaml|yml)$/i.test(entry.name)&&entry.size<=512*1024;
+  const plain=/\.(?:txt|md|csv|tsv|json|log|xml|svg|yaml|yml|ini|conf)$/i.test(entry.name);
   const raster=/\.(?:png|jpe?g|webp|gif|avif)$/i.test(entry.name)&&entry.size<=8*1024*1024;
   useEffect(()=>{
     if (!plain&&!raster) return;
@@ -477,7 +571,10 @@ function FilePreview({url,entry}:{url:string;entry:StorageEntry}) {
     let object='';
     void fetch(url,{signal:controller.signal}).then(async result=>{
       if (!result.ok) throw new Error('Không tải được bản xem trước.');
-      if (plain) setText(await result.text());
+      if (plain) {
+        const preview=await previewText(result);
+        if (!controller.signal.aborted) setText(preview);
+      }
       else {
         const bytes=await result.arrayBuffer();
         if (controller.signal.aborted) return;
@@ -491,6 +588,8 @@ function FilePreview({url,entry}:{url:string;entry:StorageEntry}) {
   return <><p>{size(entry.size)} · {formatDate.format(new Date(entry.modifiedAt))}</p>
     {error&&<p role="alert" className="error">{error}</p>}
     {plain&&<pre className="ops-preview">{text}</pre>}{image&&<img className="ops-preview-image" src={image} alt={entry.name}/>}
+    {plain&&entry.size>textPreviewLimit&&<small className="ops-row-sub">Xem trước 512 KiB đầu tệp.</small>}
+    {!plain&&!raster&&<p className="ops-row-sub">Tải tệp để mở bằng ứng dụng phù hợp.</p>}
     <a className="button-link" href={url} download={entry.name}>Tải tệp xuống</a></>;
 }
 

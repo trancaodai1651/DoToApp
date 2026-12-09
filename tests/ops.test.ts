@@ -12,6 +12,7 @@ import { readPilot } from '../packages/adapters/shop-pilot.js';
 import { contains,effective,type Permission } from '../apps/api/file-access.js';
 import { syncFoldersOverlap } from '../apps/api/folder-syncs.js';
 import { compareSyncVersions } from '../apps/api/bidirectional-sync.js';
+import { conflictCopyPath } from '../apps/api/conflict-resolution.js';
 import { diskNavigationBoundary,diskNestedMount,diskPathAllowed,type DiskVolume } from '../apps/host-agent/disks.js';
 
 test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bản xuất trùng',()=>{
@@ -127,6 +128,15 @@ test('đồng bộ hai chiều nhận thay đổi từ từng máy và tách b�
   assert.equal(compareSyncVersions('x','b',baseline,true),'compare');
   assert.equal(compareSyncVersions(undefined,'b',baseline,false),'right');
   assert.equal(compareSyncVersions('a',undefined,baseline,true),'left');
+});
+
+test('giữ hai bản tạo tên tệp ổn định trong cùng thư mục và tuân giới hạn phân vùng',()=>{
+  const id='83ee6b04-b1d8-4146-a862-eadb8515dbff';
+  assert.equal(conflictCopyPath('Dự án/tệp.tar.gz',id),'Dự án/tệp - xung-dot-83ee6b04-b1d.tar.gz');
+  const copy=conflictCopyPath('Dự án/'+'ả'.repeat(210)+'.txt',id);
+  assert.equal(filePath.safeParse(copy).success,true);
+  assert.ok(Buffer.byteLength(copy.split('/').at(-1)!)<=255);
+  assert.notEqual(conflictCopyPath('tệp.txt',id),conflictCopyPath('tệp.txt','97aa7d04-b1d8-4146-a862-eadb8515dbff'));
 });
 
 test('cặp thư mục giữ dữ liệu đích riêng, nhận tệp giống nhau và bảo vệ thay đổi ở đích',

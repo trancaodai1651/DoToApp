@@ -143,6 +143,13 @@ form label {color:#dce8ff}
 .ops-disk-list summary{padding:12px 14px;cursor:pointer;font-weight:600}
 .ops-sync-job{border-top:1px solid #b6d7f333;padding:14px 0;overflow-wrap:anywhere}
 .ops-sync-job .row-actions{flex-wrap:wrap;margin-top:10px}
+.drawer.ops-sync-drawer{width:min(100%,960px)}
+.ops-conflict-comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px;margin-block:12px}
+.ops-conflict-comparison>section{min-width:0;border:1px solid var(--line);border-radius:14px;padding:12px}
+.ops-conflict-comparison h4{margin:0}
+.ops-conflict-comparison .ops-preview,.ops-conflict-comparison .ops-preview-image{max-height:34vh}
+.ops-conflict-choices{display:flex;flex-wrap:wrap;gap:8px 16px}
+.ops-conflict-choices label{display:flex;align-items:center;gap:6px}
 .ops-sync-picker{display:grid;max-height:180px;overflow:auto}
 .ops-sync-picker button{justify-content:flex-start;overflow-wrap:anywhere}
 .ops-shared-links label input[type=checkbox]{width:auto;margin-right:.4em}

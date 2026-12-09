@@ -7,6 +7,7 @@ import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { HostOps } from './host-ops.js';
 import { BidirectionalSync } from './bidirectional-sync.js';
+import { ConflictResolution,conflictCopyPath } from './conflict-resolution.js';
 
 type Job=Location & {id:string;node:string;target:string;sourceRef:string;destination:SyncFolderAnchor|null;direction:SyncDirection};
 type Endpoint=Location & {node:string;scope:string|null;ref:string|null};
@@ -24,13 +25,15 @@ export function syncFoldersOverlap(left:Endpoint,right:Endpoint) {
 
 export class FolderSyncs {
   private readonly bidirectional:BidirectionalSync;
+  readonly resolution:ConflictResolution;
   constructor(private readonly pool:Database,private readonly host:HostOps) {
     this.bidirectional=new BidirectionalSync(host);
+    this.resolution=new ConflictResolution(pool,host);
   }
 
   async list() {
     const {rows}=await this.pool.query<FolderSync>(`SELECT id,node,root,path,target,direction,summary.conflicts,
-      summary.history AS "hasConflictHistory",
+      summary.history AS "hasConflictHistory",summary.updated AS "resolutionUpdatedAt",
       COALESCE(target_root,$1::text) AS "targetRoot",COALESCE(target_path,id::text) AS "targetPath",
       target_root IS NOT NULL AS paired,
       CASE WHEN NOT active THEN 'paused'
@@ -43,7 +46,7 @@ export class FolderSyncs {
       file_count AS "fileCount",byte_count AS "byteCount",skipped_count AS "skippedCount"
       FROM file_folder_syncs schedule
       CROSS JOIN LATERAL (SELECT COUNT(DISTINCT path) FILTER(WHERE resolved_at IS NULL)::int AS conflicts,
-        COUNT(*)>0 AS history FROM file_sync_conflicts WHERE sync_id=schedule.id) summary
+        COUNT(*)>0 AS history,MAX(resolution_updated_at) AS updated FROM file_sync_conflicts WHERE sync_id=schedule.id) summary
       ORDER BY node,path,target_path,id`,[FOLDER_REPLICA_ROOT]);
     return rows;
   }
@@ -100,11 +103,17 @@ export class FolderSyncs {
   }
 
   async conflicts(id:string,offset:number) {
-    const {rows}=await this.pool.query<FolderSyncConflict>(`SELECT id,path,kind,filename,created_at AS "createdAt",
-      resolved_at AS "resolvedAt",left_saved AS "leftSaved",right_saved AS "rightSaved"
-      FROM file_sync_conflicts WHERE sync_id=$1 ORDER BY resolved_at IS NOT NULL,created_at DESC,id DESC
+    const {rows}=await this.pool.query<Omit<FolderSyncConflict,'copyPath'>>(`SELECT c.id,c.path,c.kind,c.filename,c.created_at AS "createdAt",
+      c.resolved_at AS "resolvedAt",c.left_saved AS "leftSaved",c.right_saved AS "rightSaved",
+      c.resolution_state AS "resolutionState",c.resolution_choice AS "resolutionChoice",c.resolution_error AS "resolutionError",
+      (s.direction='two-way' AND c.resolved_at IS NULL AND c.kind='file' AND c.left_saved AND c.right_saved
+        AND NOT EXISTS (SELECT 1 FROM file_sync_conflicts newer WHERE newer.sync_id=c.sync_id AND newer.path_key=c.path_key
+          AND newer.resolved_at IS NULL AND (newer.created_at,newer.id)>(c.created_at,c.id))) AS "canResolve"
+      FROM file_sync_conflicts c JOIN file_folder_syncs s ON s.id=c.sync_id
+      WHERE c.sync_id=$1 ORDER BY c.resolved_at IS NOT NULL,c.created_at DESC,c.id DESC
       LIMIT 51 OFFSET $2`,[id,offset]);
-    return {replicaRoot:FOLDER_REPLICA_ROOT,items:rows.slice(0,50),nextOffset:rows.length>50?offset+50:null};
+    return {replicaRoot:FOLDER_REPLICA_ROOT,items:rows.slice(0,50).map(item=>({...item,copyPath:conflictCopyPath(item.path,item.id)})),
+      nextOffset:rows.length>50?offset+50:null};
   }
 
   async mode(actor:string,id:string,direction:SyncDirection) {
@@ -124,6 +133,7 @@ export class FolderSyncs {
       const current=rows.find(item=>item.id===id);
       if (!current) throw new RuleError('Không tìm thấy lịch đồng bộ.',404);
       if (current.direction===direction) return {ok:true};
+      if (await this.resolution.hasPending(client,id)) throw new RuleError('Hãy đợi xử lý xung đột của cặp hoàn tất.',409);
       this.verifyNoOverlap(rows.filter(item=>item.id!==id),current.source,current.destination,direction);
       await client.query(`UPDATE file_folder_syncs SET direction=$2,next_run_at=now(),last_error=NULL WHERE id=$1`,[id,direction]);
       await client.query('DELETE FROM file_sync_baselines WHERE sync_id=$1',[id]);
@@ -137,6 +147,7 @@ export class FolderSyncs {
       if (action==='remove') {
         const lock=await client.query<{held:boolean}>('SELECT pg_try_advisory_xact_lock(34281,8) AS held');
         if (!lock.rows[0]?.held) throw new RuleError('Một lượt đồng bộ đang hoàn tất. Hãy thử bỏ lịch sau.',409);
+        if (await this.resolution.hasPending(client,id)) throw new RuleError('Hãy đợi xử lý xung đột của cặp hoàn tất.',409);
       }
       const result=action==='remove'
         ?await client.query('DELETE FROM file_folder_syncs WHERE id=$1 AND NOT active',[id])
@@ -191,6 +202,7 @@ export class FolderSyncs {
       const lock=await client.query<{held:boolean}>('SELECT pg_try_advisory_lock(34281, 8) AS held');
       locked=lock.rows[0]?.held===true;
       if (!locked||running.aborted) return false;
+      if (await this.resolution.work(client,running)) return true;
       const {rows:[job]}=await client.query<Job>(`UPDATE file_folder_syncs SET started_at=now()
         WHERE id=(SELECT id FROM file_folder_syncs WHERE active AND next_run_at<=now()
           ORDER BY next_run_at,id LIMIT 1) AND active

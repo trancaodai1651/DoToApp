@@ -119,6 +119,8 @@ const server=createServer({
         return json(res,200,await storage.syncReference(location.parse(query),true));
       case 'GET /bidirectional-sync/ready':
         return json(res,200,await storage.syncReference(location.parse(query),true));
+      case 'GET /sync-resolution/ready':
+        return json(res,200,{ok:true});
       case 'POST /bidirectional-sync/bind': {
         const {id,destination,dirs}=bidirectionalBind.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
         if (destination.root.startsWith('disk-')) await disks();

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
@@ -152,13 +153,24 @@ export class HostOps {
     return this.download(node,{root:folder.root,path},entry.ref,folder,signal,true);
   }
 
+  async hashVersion(node:string,folder:SyncFolderAnchor,entry:Extract<SyncEntry,{type:'file'}>,signal:AbortSignal) {
+    const stream=await this.downloadVersion(node,folder,entry,signal);
+    try {
+      const hash=createHash('sha256');
+      let bytes=0;
+      for await (const piece of stream) {hash.update(piece);bytes+=piece.length;}
+      if (bytes!==entry.size) throw new RuleError('Tệp đã thay đổi trong lúc kiểm tra phiên bản.',409);
+      return hash.digest('hex');
+    } finally {stream.destroy();}
+  }
+
   async exchange(node:string,target:string,id:string,folder:SyncFolderAnchor,
-    entry:Extract<SyncEntry,{type:'file'}>,expected:string|undefined,signal:AbortSignal) {
+    entry:Extract<SyncEntry,{type:'file'}>,expected:string|undefined,signal:AbortSignal,outputPath=entry.path) {
     const content=await this.downloadVersion(node,folder,entry,signal);
     try {
       if (Number(content.headers['content-length'])!==entry.size)
         throw new RuleError('Tệp nguồn đã đổi trong khi đồng bộ.',409);
-      const destination=new URLSearchParams({id,path:entry.path});
+      const destination=new URLSearchParams({id,path:outputPath});
       if (expected) destination.set('expected',expected);
       return await this.decode(await this.connect(target,'/bidirectional-sync/file?'+destination,'PUT',{
         type:'application/octet-stream',length:entry.size,content,

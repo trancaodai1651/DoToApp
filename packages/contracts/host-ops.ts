@@ -28,6 +28,8 @@ export const folderSyncSource=location.extend({
 }).strict().refine(value=>value.direction!=='two-way'||value.destination!==undefined,'Chọn cả hai thư mục.');
 export const folderSyncMode=z.object({direction:syncDirection}).strict();
 export const folderSyncAction=z.object({action:z.enum(['run','pause','resume','remove'])}).strict();
+export const conflictChoice=z.enum(['left','right','both']);
+export const resolveFolderConflict=z.object({choice:conflictChoice}).strict();
 export const FOLDER_REPLICA_ROOT='folder-replicas';
 export const SYNC_MANIFEST_LIMIT=32*1024*1024;
 const syncPath=filePath.refine(path=>Boolean(path));
@@ -51,17 +53,23 @@ export const bidirectionalSnapshot=z.object({
 export type SyncFolderAnchor=z.infer<typeof syncFolderAnchor>;
 export type SyncEntry=z.infer<typeof syncEntry>;
 export type SyncDirection=z.infer<typeof syncDirection>;
+export type ConflictChoice=z.infer<typeof conflictChoice>;
+export type ResolutionState='queued'|'running'|'retry'|'stale'|'done';
 export type FolderSyncAction=z.infer<typeof folderSyncAction>['action'];
 export type FolderSync={
   id:string;node:string;target:string;targetRoot:string;targetPath:string;root:string;path:string;paired:boolean;
   direction:SyncDirection;state:'pending'|'running'|'ok'|'conflict'|'error'|'paused';conflicts:number;hasConflictHistory:boolean;
+  resolutionUpdatedAt:string|null;
   nextRunAt:string;startedAt:string|null;finishedAt:string|null;lastSuccessAt:string|null;
   lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;
 };
 export type FolderSyncConflict={
   id:string;path:string;kind:'file'|'type';createdAt:string;resolvedAt:string|null;
   leftSaved:boolean;rightSaved:boolean;filename:string;
+  canResolve:boolean;resolutionState:ResolutionState|null;resolutionChoice:ConflictChoice|null;
+  resolutionError:string|null;copyPath:string;
 };
+export type ConflictVersions={replicaRoot:string;leftSize:number|null;rightSize:number|null};
 export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;
 export type FileMutation=z.infer<typeof fileMutation>;
