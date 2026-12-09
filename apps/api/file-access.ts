@@ -102,6 +102,7 @@ export class FileAccess {
     if (value.permission!=='REMOVE') {
       const found=await this.stat(value);
       if (found.rootKind==='replica') throw new RuleError('Bản sao phục hồi dành cho quản trị viên.',403);
+      if (found.rootKind==='disk') throw new RuleError('Cấp quyền từ một vùng chia sẻ đã đăng ký.',403);
       if (found.type!=='directory') throw new RuleError('Chỉ tạo quy tắc quyền ở cấp thư mục.',400);
       const {rows:[recipient]}=await this.pool.query('SELECT role FROM accounts WHERE active AND login=$1',[value.principal]);
       if (!recipient||recipient.role==='ADMIN') throw new RuleError('Hãy chọn tài khoản đang hoạt động thuộc vai trò vận hành hoặc chỉ đọc.',400);
@@ -126,6 +127,7 @@ export class FileAccess {
   async createLink(actor:User,value:z.infer<typeof linkInput>) {
     const entry=await this.stat(value);
     if (entry.rootKind==='replica') throw new RuleError('Hãy chia sẻ từ vùng lưu trữ nguồn.',403);
+    if (entry.rootKind==='disk') throw new RuleError('Tạo liên kết từ một vùng chia sẻ đã đăng ký.',403);
     const key=randomBytes(32).toString('base64url'),id=randomUUID();
     return transaction(this.pool,async client=>{
       const {rows:[row]}=await client.query<{expires_at:Date}>(`INSERT INTO file_guest_links

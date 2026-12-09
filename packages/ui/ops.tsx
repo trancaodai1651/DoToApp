@@ -3,12 +3,13 @@ import type { ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
 
-type Root={id:string;label:string;writable:boolean;capacity:number;available:number;kind?:string;online?:boolean;mountable?:boolean};
+type Root={id:string;label:string;writable:boolean;capacity:number;available:number;kind?:string;online?:boolean;mountable?:boolean;mount?:string};
 type Bookmark={root:string;path:string;permission:'READ'|'WRITE'};
 type ReplicaState={state:'ok'|'error';lastSuccess:string|null;finishedAt:string};
 type Node={id:string;label:string;available:boolean;info:{roots:Root[];sync?:ReplicaState|null}|null;bookmarks?:Bookmark[]};
 type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean;writable:boolean};
-type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(string|null)[];fsavail?:number|null;'fsuse%'?:string|null;children?:Disk[]};
+type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(string|null)[];fsavail?:number|null;
+  volumes?:{id:string;mount:string;system:boolean}[];children?:Disk[]};
 type TrashEntry={ticket:string;path:string;at:string};
 type Prompt={title:string;body:ReactNode};
 
@@ -93,9 +94,11 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const listing=resource<Listing>(prefix&&directory&&!trash?prefix+'/files?'+directory:null,revision+refresh);
   const discarded=resource<TrashEntry[]>(prefix&&volume&&trash?prefix+'/trash?root='+encodeURIComponent(volume.id):null,revision+refresh);
   const disks=resource<{blockdevices:Disk[]}>(prefix&&admin?prefix+'/disks':null,revision+refresh);
-  const writable=Boolean(volume?.writable&&(admin||listing.data?.writable));
-  const manage=admin&&volume?.kind!=='replica';
+  const diskView=volume?.kind==='disk';
+  const writable=Boolean(volume?.writable&&((admin&&!diskView)||listing.data?.writable));
+  const manage=admin&&volume?.kind!=='replica'&&!diskView;
   function navigate(folder:string|null) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
+  function chooseVolume(id:string) {setRoot(id);navigate('');setNotice('');}
   const saved=(message='Đã cập nhật.')=>{setRefresh(value=>value+1);setNotice(message);setPrompt(null);};
   const address=(entry:string)=>new URLSearchParams({root:volume!.id,path:entry});
   const getFile=(entry:string)=>'/api'+prefix+'/file?'+address(entry);
@@ -154,16 +157,29 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const parts=path?path.split('/'):[];
   const hidden=visibleBase?visibleBase.split('/').length:0;
   const diskRows=(disks.data?.blockdevices??[]).flatMap(function rows(disk):Disk[]{return [disk,...(disk.children??[]).flatMap(rows)];});
+  const drives=diskRows.filter(row=>row.type==='disk');
   return <>
     <Nodes nodes={nodes.data??[]} active={server.id} pick={id=>{setSelected(id);setRoot('');navigate(null);setNotice('');}}/>
+    {admin&&drives.length>0&&<div className="ops-nodes" aria-label="Mở ổ đĩa">
+      {drives.map(drive=>{
+        const start=drive.volumes?.find(item=>item.system)??drive.volumes?.[0];
+        return <button key={drive.name} className={'ops-node '+(drive.volumes?.some(item=>item.id===volume?.id)?'ops-selected':'')}
+          disabled={!start} aria-pressed={Boolean(drive.volumes?.some(item=>item.id===volume?.id))}
+          onClick={()=>{if(start)chooseVolume(start.id);}}>
+          <span className="ops-status online"/><span><strong>Ổ {drive.name}</strong>
+            <small>{size(drive.size)} · {start?'Mở dữ liệu':'Chưa gắn phân vùng dữ liệu'}</small></span>
+        </button>;
+      })}
+    </div>}
     {admin&&<details className="panel ops-disk-list">
       <summary>Ổ đĩa và phân vùng · {server.label}</summary>
       {disks.error&&<p className="error inset" role="alert">{disks.error}</p>}
-      <div className="table-scroll"><table><thead><tr><th>Thiết bị</th><th>Loại</th><th>Dung lượng</th><th>Còn trống</th><th>Hệ tệp</th><th>Điểm gắn</th></tr></thead>
+      <div className="table-scroll"><table><thead><tr><th>Thiết bị</th><th>Loại</th><th>Dung lượng</th><th>Còn trống</th><th>Hệ tệp</th><th>Điểm gắn</th><th></th></tr></thead>
         <tbody>{diskRows.map(disk=><tr key={disk.name}><td>{disk.name}</td><td>{{disk:'Ổ đĩa',part:'Phân vùng'}[disk.type]??disk.type}</td>
           <td>{size(disk.size)}</td><td>{disk.fsavail==null?'—':size(disk.fsavail)}</td>
-          <td>{disk.fstype??'—'}</td><td>{disk.mountpoints?.filter(Boolean).join(', ')||'—'}</td></tr>)}
-          {!diskRows.length&&<tr><td colSpan={6} className="empty">{disks.loading?'Đang đọc thông tin ổ đĩa…':'Chưa có dữ liệu ổ đĩa'}</td></tr>}
+          <td>{disk.fstype??'—'}</td><td>{disk.mountpoints?.filter(Boolean).join(', ')||'—'}</td>
+          <td>{disk.type!=='disk'&&disk.volumes?.map(item=><button key={item.id} onClick={()=>chooseVolume(item.id)}>Mở {item.mount}</button>)}</td></tr>)}
+          {!diskRows.length&&<tr><td colSpan={7} className="empty">{disks.loading?'Đang đọc thông tin ổ đĩa…':'Chưa có dữ liệu ổ đĩa'}</td></tr>}
         </tbody></table></div>
     </details>}
     {admin&&server.info?.sync&&<p className={'notice '+(server.info.sync.state==='error'?'error':'')} role="status">
@@ -222,10 +238,11 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
             </tbody></table>:
             <table><thead><tr><th>Tên</th><th>Kích thước</th><th>Thay đổi</th><th>Quyền Unix</th><th>Thao tác</th></tr></thead><tbody>
               {listing.data?.entries.map(entry=><tr key={entry.path}>
-                <td><button className="ops-entry" onClick={()=>entry.type==='directory'?navigate(entry.path):preview(entry)}>
+                <td><button className="ops-entry" onClick={()=>entry.linkedRoot?chooseVolume(entry.linkedRoot):entry.type==='directory'?navigate(entry.path):preview(entry)}>
                   <span className={entry.type==='directory'?'ops-folder-icon':'ops-file-icon'} aria-hidden="true"/>{search&&recursive?entry.path:entry.name}</button></td>
                 <td>{entry.type==='directory'?'—':size(entry.size)}</td><td>{formatDate.format(new Date(entry.modifiedAt))}</td>
                 <td><code>{entry.mode}</code></td><td><div className="row-actions">
+                  {entry.linkedRoot?<button onClick={()=>chooseVolume(entry.linkedRoot!)}>Mở vùng chia sẻ</button>:<>
                   {entry.type==='file'&&<a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>}
                   <button onClick={()=>move(entry,'copy')}>Sao chép</button>
                   {manage&&<button onClick={()=>setPrompt({title:'Chia sẻ · '+entry.name,body:
@@ -236,6 +253,7 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
                     {admin&&<button onClick={()=>permissions(entry)}>Quyền Unix</button>}
                     <button onClick={()=>setPrompt({title:'Chuyển vào thùng rác',body:<ActionForm label="Chuyển vào thùng rác"
                       run={()=>mutation({operation:'trash',path:entry.path})} saved={()=>saved()}><p>{entry.name}</p></ActionForm>})}>Bỏ vào rác</button></>}
+                  </>}
                 </div></td></tr>)}
               {!listing.data?.entries.length&&<tr><td className="empty" colSpan={5}>{listing.loading?'Đang tải…':'Chưa có tệp hoặc thư mục'}</td></tr>}
             </tbody></table>}</div>

@@ -1,5 +1,5 @@
 import { constants, createWriteStream,type BigIntStats } from 'node:fs';
-import { chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
+import { access, chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename, dirname, join, sep } from 'node:path';
@@ -7,12 +7,13 @@ import { randomUUID } from 'node:crypto';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileName,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry } from '../../packages/contracts/host-ops.js';
+import { diskMounted,diskNavigationBoundary,diskNestedMount,diskPathAllowed,mounts,type DiskVolume } from './disks.js';
 
 export class HostFault extends Error {
   constructor(message:string, readonly status=400) { super(message); }
 }
 
-export type ExportedRoot={id:string;label:string;path:string;writable:boolean;kind?:'local'|'replica'|'smb'|'webdav';mountId?:string};
+export type ExportedRoot={id:string;label:string;path:string;writable:boolean;kind?:'local'|'replica'|'smb'|'webdav'|'disk';mountId?:string;volume?:DiskVolume};
 export type FileRef={type:'file'|'directory';name:string;ref:string;size:number;rootKind:string};
 const trashName='.dotoapp-trash';
 const missing=(error:unknown)=>error instanceof Error&&'code' in error&&error.code==='ENOENT';
@@ -23,10 +24,31 @@ function objectRef(info:BigIntStats) {
 
 export class Storage {
   private serial:Promise<unknown>=Promise.resolve();
+  private diskRoots:ExportedRoot[]=[];
 
   constructor(private readonly roots:ExportedRoot[]) {}
 
+  setVolumes(volumes:DiskVolume[]) {
+    this.diskRoots=volumes.map(volume=>({
+      id:volume.id,label:volume.system?'Phân vùng chính · Dữ liệu':volume.mount,path:volume.mount,
+      kind:'disk',volume,writable:true,
+    }));
+  }
+
+  private rootsAndVolumes() {
+    return [...this.roots,...this.diskRoots];
+  }
+
+  private alias(root:ExportedRoot,path:string) {
+    return root.volume?this.roots.find(item=>item.path===path):undefined;
+  }
+
+  private volumeAccess(root:ExportedRoot,path:string,points:Awaited<ReturnType<typeof mounts>>) {
+    return !root.volume||(diskPathAllowed(root.volume,path)&&!diskNestedMount(root.volume,path,points));
+  }
+
   private async mounted(root:ExportedRoot) {
+    if (root.volume) return diskMounted(root.volume,await mounts());
     if (root.kind!=='smb'&&root.kind!=='webdav') return true;
     const {stdout}=await exec('/usr/bin/findmnt',['-rn','--mountpoint',root.path,'-o','FSTYPE'],{timeout:3000})
       .catch(()=>({stdout:''}));
@@ -34,17 +56,18 @@ export class Storage {
   }
 
   async exports() {
-    return Promise.all(this.roots.map(async root=>{
+    return Promise.all(this.rootsAndVolumes().map(async root=>{
       const {id,label,path,writable,kind='local'}=root;
       const online=await this.mounted(root);
       const empty={bsize:0,bavail:0,blocks:0};
       const {bsize,bavail,blocks}=online?await statfs(path).catch(()=>empty):empty;
-      return {id,label,writable,kind,online,mountable:Boolean(root.mountId),capacity:bsize*blocks,available:bsize*bavail};
+      return {id,label,writable,kind,online,mountable:Boolean(root.mountId),capacity:bsize*blocks,available:bsize*bavail,
+        mount:root.volume?.mount,device:root.volume?.device};
     }));
   }
 
   private root(id:string,writable=false) {
-    const root=this.roots.find(item=>item.id===id);
+    const root=this.rootsAndVolumes().find(item=>item.id===id);
     if (!root) throw new HostFault('Không tìm thấy thư mục chia sẻ.',404);
     if (writable&&!root.writable) throw new HostFault('Thư mục chia sẻ chỉ đọc.',403);
     return root;
@@ -59,20 +82,32 @@ export class Storage {
 
   private async resolve(value:Location,{newEntry=false,writable=false}={}) {
     const root=this.root(value.root,writable);
-    if (!await this.mounted(root)) throw new HostFault('Nguồn SMB/WebDAV chưa được gắn.',503);
+    if (!await this.mounted(root)) throw new HostFault('Nguồn lưu trữ chưa được gắn.',503);
     const base=await realpath(root.path);
+    if (root.volume&&base!==root.path) throw new HostFault('Điểm gắn đã thay đổi.',409);
+    const points=root.volume?await mounts():[];
+    const assertVisible=(path:string)=>{
+      if (this.alias(root,path)) throw new HostFault('Mở mục này từ vùng chia sẻ tương ứng.',403);
+      if (!this.volumeAccess(root,path,points)) throw new HostFault('Vị trí nằm trong vùng được bảo vệ hoặc trên phân vùng khác.',403);
+    };
     let current=base;
     const parts=value.path?value.path.split('/'):[];
     if (newEntry) parts.pop();
     for (const part of parts) {
       current=join(current,part);
+      assertVisible(current);
       const info=await lstat(current);
       if (info.isSymbolicLink()||(!info.isDirectory()&&(!info.isFile()||info.nlink!==1)))
         throw new HostFault('Chỉ hỗ trợ thư mục và tệp thường trong vùng chia sẻ.',403);
     }
-    if (!newEntry) return current;
+    if (!newEntry) {
+      if (writable&&root.volume&&diskNavigationBoundary(root.volume,current))
+        throw new HostFault('Thay đổi từng mục dữ liệu bên trong thư mục này.',403);
+      return current;
+    }
     if (!value.path||!(await lstat(current)).isDirectory()) throw new HostFault('Cần chọn thư mục đích hợp lệ.');
     const destination=join(current,basename(value.path));
+    assertVisible(destination);
     try {
       await lstat(destination);
       throw new HostFault('Đã có mục ở vị trí này.',409);
@@ -83,7 +118,10 @@ export class Storage {
   }
 
   async list(value:Location & {q?:string;offset?:number;recursive?:'0'|'1'}) {
+    const root=this.root(value.root);
+    const points=root.volume?await mounts():[];
     const folder=await this.resolve(value);
+    const writable=root.writable&&await access(folder,constants.W_OK|constants.X_OK).then(()=>true,()=>false);
     const entries:StorageEntry[]=[];
     let scanned=0;
     let truncated=false;
@@ -100,9 +138,11 @@ export class Storage {
         if (!fileName.safeParse(entry.name).success||(!entry.isDirectory()&&!entry.isFile())) continue;
         const disk=join(current.disk,entry.name);
         const virtual=current.path?current.path+'/'+entry.name:entry.name;
+        const linked=this.alias(root,disk);
+        if (!linked&&!this.volumeAccess(root,disk,points)) continue;
         const stat=await lstat(disk).catch(()=>undefined);
         if (!stat||(!stat.isDirectory()&&(!stat.isFile()||stat.nlink!==1))) continue;
-        if (needle&&stat.isDirectory()&&value.recursive==='1'&&virtual.length<1500&&!stat.isSymbolicLink()) {
+        if (!linked&&needle&&stat.isDirectory()&&value.recursive==='1'&&virtual.length<1500&&!stat.isSymbolicLink()) {
           queue.push({disk,path:virtual});
         }
         if (needle&&!entry.name.normalize('NFC').toLocaleLowerCase('vi').includes(needle)) continue;
@@ -110,6 +150,7 @@ export class Storage {
         entries.push({
           name:entry.name,path:virtual,type:stat.isDirectory()?'directory':'file',
           size:stat.size,modifiedAt:stat.mtime.toISOString(),mode:(stat.mode&0o777).toString(8).padStart(3,'0'),
+          linkedRoot:linked?.id,
         });
         if (entries.length===201) break;
       }
@@ -118,7 +159,7 @@ export class Storage {
     const more=entries.length===201;
     if (more) entries.pop();
     entries.sort((left,right)=>left.type===right.type?left.name.localeCompare(right.name,'vi'):left.type==='directory'?-1:1);
-    return {entries,scanned,truncated,nextOffset:more?offset+entries.length:null};
+    return {entries,scanned,truncated,writable,nextOffset:more?offset+entries.length:null};
   }
 
   private locked<T>(operation:()=>Promise<T>) {
@@ -174,13 +215,40 @@ export class Storage {
   }
 
   private async trashDirectory(id:string,writable:boolean) {
-    const base=await realpath(this.root(id,writable).path);
-    const directory=join(base,trashName);
+    const root=this.root(id,writable);
+    if (!await this.mounted(root)) throw new HostFault('Nguồn lưu trữ chưa được gắn.',503);
+    const base=await realpath(root.path);
+    const directory=root.volume?.system?join(root.volume.home,'.dotoapp-disk-trash'):join(base,trashName);
     try { await mkdir(directory,{mode:0o700}); } catch(error) {
       if (!(error&&typeof error==='object'&&'code' in error&&error.code==='EEXIST')) throw error;
     }
     if (!(await lstat(directory)).isDirectory()) throw new HostFault('Thùng rác cần là thư mục thường.',409);
     return directory;
+  }
+
+  private async checkTree(source:string,sourceLocation:Location|undefined,target?:{location:Location;path:string}) {
+    const from=sourceLocation?this.root(sourceLocation.root):undefined;
+    const to=target?this.root(target.location.root):undefined;
+    if (!from?.volume&&!to?.volume) return;
+    const points=await mounts();
+    const pending=[{source,target:target?.path}];
+    let count=0;
+    while (pending.length) {
+      const item=pending.pop()!;
+      if (++count>20_000) throw new HostFault('Thư mục quá lớn, hãy thao tác theo thư mục con.',422);
+      if ((from&&(!this.volumeAccess(from,item.source,points)||this.alias(from,item.source)))||
+          (item.target&&to&&(!this.volumeAccess(to,item.target,points)||this.alias(to,item.target))))
+        throw new HostFault('Thư mục chứa vùng được bảo vệ. Hãy thao tác theo từng mục dữ liệu.',403);
+      const stat=await lstat(item.source);
+      if (stat.isFile()&&stat.nlink===1) continue;
+      if (!stat.isDirectory()) throw new HostFault('Thư mục chứa liên kết hoặc tệp đặc biệt.',403);
+      const dir=await opendir(item.source);
+      for await (const entry of dir) {
+        if (count+pending.length>=20_000)
+          throw new HostFault('Thư mục quá lớn, hãy thao tác theo thư mục con.',422);
+        pending.push({source:join(item.source,entry.name),target:item.target?join(item.target,entry.name):undefined});
+      }
+    }
   }
 
   async trashList(id:string) {
@@ -207,6 +275,7 @@ export class Storage {
       }
       if (command.operation==='trash') {
         const file=await this.resolve(command,{writable:true});
+        await this.checkTree(file,command);
         const ticket=randomUUID();
         const target=join(await this.trashDirectory(command.root,true),ticket);
         await mkdir(target,{mode:0o700});
@@ -220,6 +289,8 @@ export class Storage {
         const metadata=JSON.parse(await readFile(join(target,'meta.json'),'utf8')) as { path:unknown };
         const original=location.parse({root:command.root,path:metadata.path});
         const destination=await this.resolve(original,{newEntry:true,writable:true});
+        if (this.root(original.root).volume)
+          await this.checkTree(join(target,'item'),undefined,{location:original,path:destination});
         await rename(join(target,'item'),destination);
         return {ok:true};
       }
@@ -234,6 +305,8 @@ export class Storage {
       const source=await this.resolve(command,{writable:command.operation==='move'});
       const target=await this.resolve(command.destination,{newEntry:true,writable:true});
       if (target.startsWith(source+sep)) throw new HostFault('Đích nằm trong thư mục nguồn.');
+      await this.checkTree(source,command,command.operation==='extract'||command.operation==='archive'
+        ?undefined:{location:command.destination,path:target});
       if (command.operation==='archive'||command.operation==='extract') {
         if (command.operation==='archive'&&!target.endsWith('.tar.gz')) throw new HostFault('Đặt tên tệp đích với đuôi .tar.gz.');
         if (command.operation==='extract'&&(!source.endsWith('.tar.gz')||!(await lstat(source)).isFile()))
@@ -243,6 +316,8 @@ export class Storage {
         try {
           if (command.operation==='extract') await mkdir(staging,{mode:0o700});
           await exec('/usr/bin/python3',['apps/host-agent/archive.py',command.operation,source,staging],{timeout:18_000,maxBuffer:16_384});
+          if (command.operation==='extract'&&this.root(command.destination.root).volume)
+            await this.checkTree(staging,undefined,{location:command.destination,path:target});
           await rename(staging,target);
         } catch {
           throw new HostFault('Gói nén không hợp lệ, quá giới hạn hoặc vượt thời gian xử lý.',422);

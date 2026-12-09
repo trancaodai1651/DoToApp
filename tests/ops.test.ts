@@ -8,6 +8,7 @@ import { Storage } from '../apps/host-agent/storage.js';
 import { filePath } from '../packages/contracts/host-ops.js';
 import { readPilot } from '../packages/adapters/shop-pilot.js';
 import { contains,effective,type Permission } from '../apps/api/file-access.js';
+import { diskNavigationBoundary,diskNestedMount,diskPathAllowed,type DiskVolume } from '../apps/host-agent/disks.js';
 
 test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bản xuất trùng',()=>{
   const header='Order ID,SKU ID,Quantity,Order Status,Recipient,Phone #';
@@ -32,6 +33,21 @@ test('quyền thư mục lấy quy tắc gần nhất và chỉ khớp theo thà
   assert.equal(effective(grants,'Hồ sơ khác/tệp.txt'),'DENY');
   assert.equal(contains('a/b','a/b2/file'),false);
 });
+
+test('ổ hệ thống mở vùng dữ liệu nhưng giữ ranh giới cho đường dẫn hệ thống và mount lồng',
+  {skip:process.platform!=='linux'},()=>{
+    const volume:DiskVolume={id:'disk-system',mount:'/',device:'8:3',system:true,home:'/home/operator'};
+    assert.equal(diskPathAllowed(volume,'/home/operator/Dự án/Bản vẽ.pdf'),true);
+    assert.equal(diskPathAllowed(volume,'/home/operator/Tải về'),true);
+    assert.equal(diskNavigationBoundary(volume,'/home/operator'),true);
+    assert.equal(diskPathAllowed(volume,'/home/operator/.ssh'),false);
+    assert.equal(diskPathAllowed(volume,'/home/operator/Dự án/credentials.json'),false);
+    assert.equal(diskPathAllowed(volume,'/home/operator/doto-v70-stage/media'),false);
+    assert.equal(diskPathAllowed(volume,'/home/operator2/Documents'),false);
+    assert.equal(diskPathAllowed(volume,'/etc'),false);
+    assert.equal(diskNestedMount(volume,'/mnt/backup/file',[{path:'/mnt/backup',sourceRoot:'/',device:'8:4'}]),true);
+    assert.equal(diskNestedMount(volume,'/mnt/backup-note',[{path:'/mnt/backup',sourceRoot:'/',device:'8:4'}]),false);
+  });
 
 test('tải lên độc quyền và khôi phục trong vùng chia sẻ, chặn liên kết tượng trưng',async()=>{
   const root=await mkdtemp(join(tmpdir(),'doto-agent-test-'));

@@ -2,13 +2,12 @@ import { createServer } from 'node:https';
 import type { IncomingMessage,ServerResponse } from 'node:http';
 import { readFile,realpath,lstat } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
+import { diskInventory } from './disks.js';
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -25,6 +24,7 @@ const config=z.object({
 }).strict().parse(JSON.parse(await readFile(z.string().min(1).parse(process.argv[2]),'utf8')));
 
 for (const root of config.roots) {
+  if (root.id.startsWith('disk-')) throw new Error('Mã vùng chia sẻ không được dùng tiền tố disk-.');
   if (await realpath(root.path)!==root.path||!(await lstat(root.path)).isDirectory()||root.path==='/')
     throw new Error('Vùng chia sẻ phải là thư mục tuyệt đối, trực tiếp trên máy chủ.');
   if (root.writable&&((await lstat(root.path)).mode&0o022)!==0)
@@ -35,12 +35,16 @@ const services=new Services(config.services);
 const token=(await readFile(config.tokenFile,'utf8')).trim();
 if (!/^[A-Za-z0-9_-]{40,128}$/.test(token)) throw new Error('Token máy chủ không hợp lệ.');
 const expected=Buffer.from('Bearer '+token);
-const exec=promisify(execFile);
-
+let inventory:Awaited<ReturnType<typeof diskInventory>>|undefined;
+let scannedAt=0;
 async function disks() {
-  const {stdout}=await exec('/usr/bin/lsblk',['-J','-b','-o','NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS,FSAVAIL,FSUSE%','-e','7'],
-    {timeout:4000,maxBuffer:262_144});
-  return JSON.parse(stdout) as unknown;
+  if (!inventory||Date.now()-scannedAt>5000) {
+    const latest=await diskInventory();
+    storage.setVolumes(latest.volumes);
+    inventory=latest;
+    scannedAt=Date.now();
+  }
+  return inventory;
 }
 
 const syncSchema=z.object({state:z.enum(['ok','error']),finishedAt:z.iso.datetime(),lastSuccess:z.iso.datetime().nullable()});
@@ -93,9 +97,16 @@ const server=createServer({
     const url=new URL(req.url??'/','https://dotoapp-agent.local');
     const query=Object.fromEntries(url.searchParams);
     const route=req.method+' '+url.pathname;
+    if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
-      case 'GET /info': return json(res,200,{id:config.id,roots:await storage.exports(),sync:await replicaStatus()});
-      case 'GET /disks': return json(res,200,await disks());
+      case 'GET /info': {
+        await disks().catch(()=>undefined);
+        return json(res,200,{id:config.id,roots:await storage.exports(),sync:await replicaStatus()});
+      }
+      case 'GET /disks': {
+        const {blockdevices}=await disks();
+        return json(res,200,{blockdevices});
+      }
       case 'GET /files': {
         const value=fileQuery.extend(anchors).parse(query);
         await verifyAnchor(value);
@@ -121,8 +132,12 @@ const server=createServer({
         if (req.headers['content-type']!=='application/octet-stream')
           throw new HostFault('Chỉ nhận tải tệp dạng nhị phân.',415);
         return json(res,200,await storage.upload(location.parse(query),req,Number(req.headers['content-length'])));
-      case 'POST /mutation':
-        return json(res,200,await storage.mutate(fileMutation.parse(await requestBody(req))));
+      case 'POST /mutation': {
+        const value=fileMutation.parse(await requestBody(req));
+        if (value.root.startsWith('disk-')||('destination' in value&&value.destination.root.startsWith('disk-')))
+          await disks();
+        return json(res,200,await storage.mutate(value));
+      }
       case 'POST /service': {
         const choice=serviceAction.parse(await requestBody(req));
         return json(res,200,await services.change(choice.id,choice.action));

@@ -1,6 +1,6 @@
 # Tệp, dịch vụ và tài khoản quản trị
 
-Hai Ubuntu giữ dữ liệu DotoApp. PostgreSQL production ghi ở primary và truyền WAL đến standby. Mục Tệp hiển thị ổ đĩa, phân vùng, hệ tệp, dung lượng và điểm gắn của mỗi Ubuntu. Các thao tác tệp chạy trực tiếp trên vùng dữ liệu đã cấu hình. DotoData của mỗi máy là nguồn ghi của máy đó. Máy còn lại kéo bản sao DotoReplica chỉ đọc qua Tailscale.
+Hai Ubuntu giữ dữ liệu DotoApp. PostgreSQL production ghi ở primary và truyền WAL đến standby. Trong mục **Tệp**, quản trị viên chọn Ubuntu rồi bấm ổ hoặc phân vùng để mở dữ liệu trực tiếp. DotoData của mỗi máy là nguồn ghi của máy đó. Máy còn lại kéo bản sao DotoReplica chỉ đọc qua Tailscale.
 
 ## Vùng chia sẻ và kết nối
 
@@ -10,7 +10,8 @@ Hai Ubuntu giữ dữ liệu DotoApp. PostgreSQL production ghi ở primary và 
 - Vùng ghi hỗ trợ sửa quyền Unix cơ bản và nén/giải nén `.tar.gz`, tối đa 4.000 mục và 192 MiB sau giải nén. Quá trình giải nén chỉ nhận tệp thường và thư mục. Kết quả xuất hiện ở đích sau khi xử lý xong.
 - Quản trị viên cấp quyền theo tài khoản tại **Quyền thư mục**. Quy tắc áp dụng xuống các mục con cho đến khi có quy tắc gần hơn. Tài khoản chỉ đọc vẫn chỉ đọc khi phân quyền. Chuyển hoặc bỏ vào thùng rác thư mục có quy tắc riêng cần xử lý các quy tắc trước.
 - **Chia sẻ** tạo liên kết chỉ tải xuống có hạn dùng và có thể thu hồi. Khi chia sẻ thư mục, nội dung mới có thể xuất hiện cho người giữ liên kết. Các nhánh con có quy tắc cấp quyền riêng bị giữ lại. Bản sao phục hồi chỉ quản trị viên truy cập.
-- Giữ private key và credential công cụ trong thư mục cấu hình riêng của hệ điều hành. Các vùng duyệt hiện có là DotoData trên hai máy, bản sao DotoReplica và NAS cũ ở chế độ đọc. Ổ đĩa hệ thống được kiểm kê về dung lượng và phân vùng. Các vùng bí mật và dữ liệu PostgreSQL sống nằm ngoài cây tệp web.
+- Trên hai máy IGAM3 M1, ổ `nvme0n1` mở phân vùng chính `/`. Vào `home/trancaodai` để duyệt dữ liệu ngoài DotoData. Vùng ổ cho phép duyệt thư mục dữ liệu của tài khoản dịch vụ, cùng các thư mục dữ liệu bên dưới `/srv`, `/media`, `/mnt`, `/data`. Hệ thống tệp nằm trên ổ khác ở các điểm gắn dữ liệu này xuất hiện thành phân vùng riêng. Thao tác ghi tuân theo quyền Linux của dịch vụ.
+- Phân vùng boot/EFI, dữ liệu hệ điều hành và PostgreSQL, đường dẫn ẩn, tệp thông tin đăng nhập và cấu hình dịch vụ nằm ngoài vùng duyệt ổ. DotoData, DotoReplica và NAS vẫn mở qua vùng chia sẻ tương ứng với phân quyền sẵn có. Dùng vùng chia sẻ đã đăng ký để cấp quyền theo thư mục và tạo link khách.
 
 ## Đồng bộ hai IGAM3 M1
 

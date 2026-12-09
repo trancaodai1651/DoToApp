@@ -114,8 +114,9 @@ export class Api {
     const grants=await this.fileAccess.grants(user);
     this.fileAccess.require(user,grants,target);
     const params=new URLSearchParams({root:value.root,path:value.path,q:value.q??'',offset:String(value.offset??0),recursive:value.recursive??'0'});
-    const result=await this.hostOps.json(target.node,'/files?'+params) as unknown as {entries:ops.StorageEntry[];nextOffset:number|null;truncated:boolean};
-    return {...result,entries:this.fileAccess.list(grants,user,target,result.entries),writable:this.fileAccess.access(user,grants,target)==='WRITE'};
+    const result=await this.hostOps.json(target.node,'/files?'+params) as unknown as {entries:ops.StorageEntry[];nextOffset:number|null;truncated:boolean;writable?:boolean};
+    return {...result,entries:this.fileAccess.list(grants,user,target,result.entries),
+      writable:result.writable!==false&&this.fileAccess.access(user,grants,target)==='WRITE'};
   }
 
   @Get('hosts/:node/disks')

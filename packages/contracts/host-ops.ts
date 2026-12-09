@@ -26,7 +26,7 @@ export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;
 export type FileMutation=z.infer<typeof fileMutation>;
 export type StorageEntry={
-  name:string;path:string;type:'file'|'directory';size:number;modifiedAt:string;mode:string;
+  name:string;path:string;type:'file'|'directory';size:number;modifiedAt:string;mode:string;linkedRoot?:string;
 };
 export type ManagedService={
   id:string;name:string;sub:string;active:string;scope:string;manageable:boolean;description?:string;
