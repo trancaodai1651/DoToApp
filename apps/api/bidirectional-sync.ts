@@ -7,6 +7,7 @@ import { HostOps } from './host-ops.js';
 
 type Side={node:string;folder:SyncFolderAnchor};
 type Baseline={leftRef:string;rightRef:string};
+type ArchivedBaseline=Baseline&{versionId:string|null};
 type SavedConflict=Baseline&{id:string;path:string;leftSaved:boolean;rightSaved:boolean};
 type Version=SyncEntry|undefined;
 const fileRef=z.object({ref:syncFileRef});
@@ -45,9 +46,29 @@ export class BidirectionalSync {
     }
   }
 
+  private async version(client:PoolClient,id:string,path:string,file:Extract<SyncEntry,{type:'file'}>,
+    side:Side,index:0|1,signal:AbortSignal,equivalent?:string) {
+    const leftRef=index===0?file.ref:equivalent??'missing';
+    const rightRef=index===1?file.ref:equivalent??'missing';
+    const {rows:[saved]}=await client.query<SavedConflict>(`INSERT INTO file_sync_conflicts
+      (id,sync_id,path_key,path,kind,left_ref,right_ref,filename,resolved_at)
+      VALUES($1,$2,$3,$4,'sync-version',$5,$6,$7,now())
+      ON CONFLICT(sync_id,path_key,left_ref,right_ref) DO UPDATE SET path=EXCLUDED.path
+      RETURNING id,left_saved AS "leftSaved",right_saved AS "rightSaved"`,
+    [randomUUID(),id,pathKey(path),path,leftRef,rightRef,path.split('/').at(-1)]);
+    if (!(index===0?saved!.leftSaved:saved!.rightSaved)) {
+      await this.host.json(side.node,'/bidirectional-sync/snapshot',
+        {id:saved!.id,source:side.folder,path,ref:file.ref},{signal,timeout:120_000});
+      const column=index===0?'left_saved':'right_saved';
+      await client.query(`UPDATE file_sync_conflicts SET ${column}=true WHERE id=$1`,[saved!.id]);
+    }
+    return saved!.id;
+  }
+
   async run(client:PoolClient,id:string,left:Side,right:Side,signal:AbortSignal,active:()=>Promise<boolean>) {
     const sides:[Side,Side]=[left,right];
     const options={signal,limit:SYNC_MANIFEST_LIMIT};
+    await Promise.all(sides.map(side=>this.host.json(side.node,'/sync-versions/ready',undefined,{signal})));
     const manifests=await Promise.all(sides.map(async side=>
       syncManifest.parse(await this.host.json(side.node,'/folder-sync/manifest?'+new URLSearchParams(side.folder),undefined,options))));
     if (!await active()) return null;
@@ -84,8 +105,11 @@ export class BidirectionalSync {
       return this.host.json(side.node,'/bidirectional-sync/bind',payload,options);
     }));
 
-    const {rows:states}=await client.query<Baseline&{path:string}>(`SELECT path,left_ref AS "leftRef",right_ref AS "rightRef"
-      FROM file_sync_baselines WHERE sync_id=$1`,[id]);
+    const {rows:states}=await client.query<ArchivedBaseline&{path:string}>(`SELECT b.path,b.left_ref AS "leftRef",
+      b.right_ref AS "rightRef",c.id AS "versionId" FROM file_sync_baselines b
+      LEFT JOIN file_sync_conflicts c ON c.id=b.version_id
+        AND ((c.left_saved AND c.left_ref=b.left_ref) OR (c.right_saved AND c.right_ref=b.right_ref))
+      WHERE b.sync_id=$1`,[id]);
     const {rows:unresolved}=await client.query<SavedConflict>(`SELECT DISTINCT ON(path) id,path,left_ref AS "leftRef",
       right_ref AS "rightRef",left_saved AS "leftSaved",right_saved AS "rightSaved" FROM file_sync_conflicts
       WHERE sync_id=$1 AND resolved_at IS NULL ORDER BY path,created_at DESC,id DESC`,[id]);
@@ -107,26 +131,36 @@ export class BidirectionalSync {
         if (known) await client.query('UPDATE file_sync_conflicts SET resolved_at=now() WHERE sync_id=$1 AND path=$2 AND resolved_at IS NULL',[id,path]);
         continue;
       }
-      const decision=compareSyncVersions(a?.ref,b?.ref,baselines.get(path),Boolean(known));
-      if (decision==='skip') continue;
+      const prior=baselines.get(path);
+      const decision=compareSyncVersions(a?.ref,b?.ref,prior,Boolean(known));
+      if (decision==='skip'&&prior?.versionId) continue;
       if (!await active()) return null;
       let leftRef=a?.ref,rightRef=b?.ref;
-      if (decision==='compare'&&a&&b) {
-        if (known?.leftRef===a.ref&&known.rightRef===b.ref) {
-          await this.conflict(client,id,path,a,b,known,sides,signal);
-          continue;
+      let versionId:string;
+      if ((decision==='compare'||decision==='skip')&&a&&b) {
+        if (decision==='compare') {
+          if (known?.leftRef===a.ref&&known.rightRef===b.ref) {
+            await this.conflict(client,id,path,a,b,known,sides,signal);
+            continue;
+          }
+          const hashes=a.size===b.size?await Promise.all([
+            this.host.hashVersion(left.node,left.folder,a,signal),this.host.hashVersion(right.node,right.folder,b,signal),
+          ]):[];
+          if (hashes.length===0||hashes[0]!==hashes[1]) {
+            await this.conflict(client,id,path,a,b,known,sides,signal);
+            continue;
+          }
         }
-        const hashes=a.size===b.size?await Promise.all([
-          this.host.hashVersion(left.node,left.folder,a,signal),this.host.hashVersion(right.node,right.folder,b,signal),
-        ]):[];
-        if (hashes.length===0||hashes[0]!==hashes[1]) {
-          await this.conflict(client,id,path,a,b,known,sides,signal);
-          continue;
-        }
+        versionId=await this.version(client,id,path,a,left,0,signal,b.ref);
       } else {
-        const from=decision==='left'?left:right,to=decision==='left'?right:left;
+        const index=decision==='left'?0:1;
+        const from=sides[index],to=sides[index===0?1:0];
         const file=decision==='left'?a:b;
         if (!file) continue;
+        const replaced=decision==='left'?b:a;
+        if (!prior?.versionId&&replaced) await this.version(client,id,path,replaced,to,index===0?1:0,signal);
+        const priorRef=index===0?prior?.leftRef:prior?.rightRef;
+        versionId=(priorRef===file.ref?prior?.versionId:null)??await this.version(client,id,path,file,from,index,signal);
         const installed=fileRef.parse(await this.host.exchange(from.node,to.node,id,from.folder,file,
           decision==='left'?rightRef:leftRef,signal));
         if (decision==='left') rightRef=installed.ref;
@@ -134,9 +168,10 @@ export class BidirectionalSync {
         files++;
         bytes+=BigInt(file.size);
       }
-      await client.query(`INSERT INTO file_sync_baselines(sync_id,path_key,path,left_ref,right_ref) VALUES($1,$2,$3,$4,$5)
-        ON CONFLICT(sync_id,path_key) DO UPDATE SET left_ref=EXCLUDED.left_ref,right_ref=EXCLUDED.right_ref`,
-      [id,pathKey(path),path,leftRef,rightRef]);
+      await client.query(`INSERT INTO file_sync_baselines(sync_id,path_key,path,left_ref,right_ref,version_id)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(sync_id,path_key) DO UPDATE SET
+        left_ref=EXCLUDED.left_ref,right_ref=EXCLUDED.right_ref,version_id=EXCLUDED.version_id`,
+      [id,pathKey(path),path,leftRef,rightRef,versionId]);
       if (known) await client.query('UPDATE file_sync_conflicts SET resolved_at=now() WHERE sync_id=$1 AND path=$2 AND resolved_at IS NULL',[id,path]);
     }
     await client.query('DELETE FROM file_sync_baselines WHERE sync_id=$1 AND NOT(path=ANY($2::text[]))',[id,paths]);

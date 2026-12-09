@@ -89,6 +89,7 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
   const [syncs,setSyncs]=useState<FolderSync[]>([]),[syncError,setSyncError]=useState('');
   const [syncOpen,setSyncOpen]=useState(false),[syncRev,setSyncRev]=useState(0);
+  const [fileHistory,setFileHistory]=useState<{id:string;path:string}|null>(null);
   useEffect(()=>{
     if (!admin||'__TAURI_INTERNALS__' in window) return;
     const abort=new AbortController();
@@ -133,6 +134,7 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   }
   const currentSyncs=volumeSyncs.get(path)??[];
   const twoWay=currentSyncs.find(item=>item.direction==='two-way');
+  const historyJob=syncs.find(item=>item.id===fileHistory?.id);
   const peer=nodes.data?.find(item=>item.id!==server?.id);
   function navigate(folder:string|null) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
   function chooseVolume(id:string) {setRoot(id);navigate('');setNotice('');}
@@ -141,6 +143,16 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const getFile=(entry:string)=>'/api'+prefix+'/file?'+address(entry);
   const mutation=(operation:object)=>api(prefix+'/mutation',{root:volume!.id,...operation});
   const join=(name:string)=>path?path+'/'+name:name;
+  function historyFor(file:string) {
+    for (const item of syncs) {
+      if (item.direction!=='two-way') continue;
+      const anchor=item.node===server?.id&&item.root===volume?.id?item.path:
+        item.target===server?.id&&item.targetRoot===volume?.id?item.targetPath:undefined;
+      if (anchor!==undefined&&(!anchor||file.startsWith(anchor+'/')))
+        return {id:item.id,path:anchor?file.slice(anchor.length+1):file};
+    }
+    return null;
+  }
 
   function startSync() {
     const source={node:server!.id,root:volume!.id,path};
@@ -302,7 +314,11 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
                 <td>{entry.type==='directory'?'—':size(entry.size)}</td><td>{formatDate.format(new Date(entry.modifiedAt))}</td>
                 <td><code>{entry.mode}</code></td><td><div className="row-actions">
                   {entry.linkedRoot?<button onClick={()=>chooseVolume(entry.linkedRoot!)}>Mở vùng chia sẻ</button>:<>
-                  {entry.type==='file'&&<a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>}
+                  {entry.type==='file'&&<>
+                    <a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>
+                    {admin&&historyFor(entry.path)&&<button onClick={()=>setFileHistory(historyFor(entry.path))}>
+                      Lịch sử phiên bản</button>}
+                  </>}
                   <button onClick={()=>move(entry,'copy')}>Sao chép</button>
                   {manage&&<button onClick={()=>setPrompt({title:'Chia sẻ · '+entry.name,body:
                     <CreateFileLink target={{node:server.id,root:volume.id,path:entry.path}}/>})}>Chia sẻ</button>}
@@ -328,6 +344,9 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
     {syncOpen&&<Dialog prompt={{title:'Lịch đồng bộ thư mục',wide:true,body:<SyncSchedule jobs={syncs} error={syncError}
       nodes={nodes.data??[]} openFolder={openPairFolder} refresh={()=>setSyncRev(value=>value+1)}/>}}
       close={()=>setSyncOpen(false)}/>}
+    {fileHistory&&historyJob&&<Dialog prompt={{title:'Lịch sử phiên bản',wide:true,body:<SyncConflicts job={historyJob}
+      file={fileHistory.path} label={id=>nodes.data?.find(item=>item.id===id)?.label??id} back={()=>setFileHistory(null)}/>}}
+      close={()=>setFileHistory(null)}/>}
   </>;
 }
 
@@ -441,28 +460,32 @@ function SyncSchedule({jobs,error,nodes,openFolder,refresh}:{jobs:FolderSync[];e
   </>;
 }
 
-function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>string;back:()=>void}) {
+function SyncConflicts({job,label,back,file}:{job:FolderSync;label:(id:string)=>string;back:()=>void;file?:string}) {
   const [offset,setOffset]=useState(0);
   const [opened,setOpened]=useState<{item:FolderSyncConflict;side?:RestoreSide}|null>(null);
   const [refresh,setRefresh]=useState(0);
   const revision=Math.max(Date.parse(job.finishedAt??'')||0,Date.parse(job.resolutionUpdatedAt??'')||0)+refresh;
+  const route='/files/syncs/'+job.id+(file===undefined?'/conflicts?offset='+offset:
+    '/versions?'+new URLSearchParams({path:file,offset:String(offset)}));
   const events=resource<{replicaRoot:string;items:FolderSyncConflict[];nextOffset:number|null}>(
-    '/files/syncs/'+job.id+'/conflicts?offset='+offset,revision);
+    route,revision);
   const version=(node:string,item:FolderSyncConflict)=>
     '/api/hosts/'+node+'/file?'+new URLSearchParams({root:events.data!.replicaRoot,path:item.id+'/'+item.filename});
   if (opened) {
     const current=events.data?.items.find(item=>item.id===opened.item.id)??opened.item;
     return <ConflictReview key={current.id} job={job} item={current} label={label} busy={events.loading}
-      restoreSide={opened.side} back={()=>setOpened(null)} refresh={()=>setRefresh(value=>value+1)}/>;
+      restoreSide={opened.side} back={()=>setOpened(null)} refresh={()=>setRefresh(value=>value+1)} fileHistory={file!==undefined}/>;
   }
   return <>
-    <button onClick={back}>Quay lại lịch đồng bộ</button>
-    <h3>Xung đột · {label(job.node)} ↔ {label(job.target)}</h3>
+    {file===undefined&&<button onClick={back}>Quay lại lịch đồng bộ</button>}
+    <h3>{file??('Xung đột · '+label(job.node)+' ↔ '+label(job.target))}</h3>
     {events.error&&<p className="error" role="alert">{events.error}</p>}
-    {events.loading&&<p>Đang tải xung đột…</p>}
+    {events.loading&&<p>{file===undefined?'Đang tải xung đột…':'Đang tải phiên bản…'}</p>}
+    {file!==undefined&&events.data?.items.length===0&&<p>Chưa có phiên bản đã lưu. DotoApp lưu phiên bản trong lượt đồng bộ hai chiều.</p>}
     {events.data?.items.map(item=><section key={item.id} className="ops-sync-job">
       <strong>{item.path}</strong>
-      <small className="ops-row-sub">{formatDate.format(new Date(item.createdAt))} · {item.kind==='restore-backup'?'Bản trước khi khôi phục':item.resolvedAt?'Đã xử lý':
+      <small className="ops-row-sub">{formatDate.format(new Date(item.createdAt))} · {item.kind==='sync-version'?'Tự lưu khi đồng bộ':
+        item.kind==='restore-backup'?'Bản trước khi khôi phục':item.resolvedAt?'Đã xử lý':
         item.kind==='type'?'Tệp và thư mục trùng tên':'Hai bản có nội dung khác nhau'}</small>
       {item.resolutionState&&<small className="ops-row-sub">{resolutionLabel(item)}</small>}
       {item.restore&&<small className="ops-row-sub">{restoreLabel(item.restore.state)}</small>}
@@ -505,8 +528,8 @@ function restoreLabel(state:NonNullable<FolderSyncConflict['restore']>['state'])
   }
 }
 
-function ConflictReview({job,item,label,busy,restoreSide,back,refresh}:{job:FolderSync;item:FolderSyncConflict;label:(id:string)=>string;
-  busy:boolean;restoreSide?:RestoreSide;back:()=>void;refresh:()=>void}) {
+function ConflictReview({job,item,label,busy,restoreSide,back,refresh,fileHistory=false}:{job:FolderSync;item:FolderSyncConflict;
+  label:(id:string)=>string;busy:boolean;restoreSide?:RestoreSide;back:()=>void;refresh:()=>void;fileHistory?:boolean}) {
   const [choice,setChoice]=useState<ConflictChoice|null>(null);
   const [submitted,setSubmitted]=useState(false);
   const [restore,setRestore]=useState(()=>restoreSide?{side:restoreSide,requestId:crypto.randomUUID()}:null);
@@ -530,7 +553,7 @@ function ConflictReview({job,item,label,busy,restoreSide,back,refresh}:{job:Fold
   function restored(id:string) {setRestore(null);setRestoreSent(id);refresh();}
 
   return <>
-    <button onClick={back}>Quay lại danh sách xung đột</button>
+    <button onClick={back}>{fileHistory?'Quay lại lịch sử phiên bản':'Quay lại danh sách xung đột'}</button>
     <h3>{item.path}</h3>
     <div className="ops-conflict-comparison">
       {replicas.map(({node,side,saved,bytes})=><section key={node} aria-label={'Bản '+label(node)}>

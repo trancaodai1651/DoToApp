@@ -9,7 +9,7 @@ import { HostOps } from './host-ops.js';
 
 type Side={node:string;folder:SyncFolderAnchor};
 type Conflict={
-  id:string;syncId:string;path:string;pathKey:string;filename:string;kind:'file'|'type'|'restore-backup';direction:string;left:Side;right:Side;
+  id:string;syncId:string;path:string;pathKey:string;filename:string;kind:'file'|'type'|'restore-backup'|'sync-version';direction:string;left:Side;right:Side;
   leftRef:string;rightRef:string;leftSaved:boolean;rightSaved:boolean;resolvedAt:Date|null;
   choice:ConflictChoice|null;state:ResolutionState|null;copyPath:string|null;
 };
@@ -230,7 +230,7 @@ export class ConflictResolution {
     try {
       await client.query(`INSERT INTO file_sync_baselines(sync_id,path_key,path,left_ref,right_ref)
         SELECT $1,key,path,"left","right" FROM jsonb_to_recordset($2::jsonb) AS b(key text,path text,"left" text,"right" text)
-        ON CONFLICT(sync_id,path_key) DO UPDATE SET left_ref=EXCLUDED.left_ref,right_ref=EXCLUDED.right_ref`,
+        ON CONFLICT(sync_id,path_key) DO UPDATE SET left_ref=EXCLUDED.left_ref,right_ref=EXCLUDED.right_ref,version_id=NULL`,
       [item.syncId,JSON.stringify(baselines)]);
       await client.query(`UPDATE file_sync_conflicts SET resolved_at=now() WHERE sync_id=$1 AND path=$2 AND resolved_at IS NULL`,
         [item.syncId,item.path]);

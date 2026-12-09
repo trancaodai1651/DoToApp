@@ -67,7 +67,7 @@ export type FolderSync={
   lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;
 };
 export type FolderSyncConflict={
-  id:string;path:string;kind:'file'|'type'|'restore-backup';createdAt:string;resolvedAt:string|null;
+  id:string;path:string;kind:'file'|'type'|'restore-backup'|'sync-version';createdAt:string;resolvedAt:string|null;
   leftSaved:boolean;rightSaved:boolean;filename:string;
   canResolve:boolean;resolutionState:ResolutionState|null;resolutionChoice:ConflictChoice|null;
   resolutionError:string|null;copyPath:string;restore:ConflictRestore|null;

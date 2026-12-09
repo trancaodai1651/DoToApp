@@ -236,6 +236,13 @@ export class Api {
     return this.folderSyncs.conflicts(z.uuid().parse(id),z.coerce.number().int().min(0).max(1_000_000).default(0).parse(offset));
   }
 
+  @Get('files/syncs/:id/versions')
+  async fileSyncVersions(@Req() req:Request,@Param('id') id:string,@Query('path') path:unknown,@Query('offset') offset:unknown) {
+    await this.actor(req,admin);
+    return this.folderSyncs.conflicts(z.uuid().parse(id),z.coerce.number().int().min(0).max(1_000_000).default(0).parse(offset),
+      ops.filePath.min(1).parse(path));
+  }
+
   @Get('files/syncs/:id/conflicts/:conflict/versions')
   async fileSyncConflictVersions(@Req() req:Request,@Param('id') id:string,@Param('conflict') conflict:string) {
     await this.actor(req,admin);

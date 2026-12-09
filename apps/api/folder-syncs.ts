@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { FOLDER_REPLICA_ROOT,SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,type FolderSync,type FolderSyncAction,type Location,
@@ -47,7 +47,8 @@ export class FolderSyncs {
       file_count AS "fileCount",byte_count AS "byteCount",skipped_count AS "skippedCount"
       FROM file_folder_syncs schedule
       CROSS JOIN LATERAL (SELECT COUNT(DISTINCT path) FILTER(WHERE resolved_at IS NULL)::int AS conflicts,
-        COUNT(*)>0 AS history,MAX(resolution_updated_at) AS updated FROM file_sync_conflicts WHERE sync_id=schedule.id) summary
+        COUNT(*) FILTER(WHERE kind IN ('file','type'))>0 AS history,MAX(resolution_updated_at) AS updated
+        FROM file_sync_conflicts WHERE sync_id=schedule.id) summary
       ORDER BY node,path,target_path,id`,[FOLDER_REPLICA_ROOT]);
     return rows;
   }
@@ -103,7 +104,8 @@ export class FolderSyncs {
     });
   }
 
-  async conflicts(id:string,offset:number) {
+  async conflicts(id:string,offset:number,path?:string) {
+    const key=path===undefined?null:createHash('sha256').update(path).digest('hex');
     const {rows}=await this.pool.query<Omit<FolderSyncConflict,'copyPath'>>(`SELECT c.id,c.path,c.kind,c.filename,c.created_at AS "createdAt",
       c.resolved_at AS "resolvedAt",c.left_saved AS "leftSaved",c.right_saved AS "rightSaved",
       c.resolution_state AS "resolutionState",c.resolution_choice AS "resolutionChoice",c.resolution_error AS "resolutionError",
@@ -114,8 +116,10 @@ export class FolderSyncs {
       FROM file_sync_conflicts c JOIN file_folder_syncs s ON s.id=c.sync_id
       LEFT JOIN LATERAL (SELECT json_build_object('id',r.id,'side',r.side,'state',r.state,'error',r.error) AS restore
         FROM file_sync_restores r WHERE r.conflict_id=c.id ORDER BY r.requested_at DESC,r.id DESC LIMIT 1) latest ON true
-      WHERE c.sync_id=$1 ORDER BY c.resolved_at IS NOT NULL,c.created_at DESC,c.id DESC
-      LIMIT 51 OFFSET $2`,[id,offset]);
+      WHERE c.sync_id=$1 AND (($3::text IS NULL AND c.kind<>'sync-version')
+        OR (c.path_key=$3 AND (c.left_saved OR c.right_saved)))
+      ORDER BY ($3 IS NULL AND c.resolved_at IS NOT NULL),c.created_at DESC,c.id DESC
+      LIMIT 51 OFFSET $2`,[id,offset,key]);
     return {replicaRoot:FOLDER_REPLICA_ROOT,items:rows.slice(0,50).map(item=>({...item,copyPath:conflictCopyPath(item.path,item.id)})),
       nextOffset:rows.length>50?offset+50:null};
   }
