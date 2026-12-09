@@ -1,5 +1,5 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import type { ConflictChoice,ConflictVersions,FolderSync,FolderSyncAction,FolderSyncConflict,SyncDirection,
+import type { ConflictChoice,ConflictVersions,FolderSync,FolderSyncAction,FolderSyncConflict,RestoreSide,SyncDirection,
   ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
@@ -443,7 +443,7 @@ function SyncSchedule({jobs,error,nodes,openFolder,refresh}:{jobs:FolderSync[];e
 
 function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>string;back:()=>void}) {
   const [offset,setOffset]=useState(0);
-  const [opened,setOpened]=useState<FolderSyncConflict|null>(null);
+  const [opened,setOpened]=useState<{item:FolderSyncConflict;side?:RestoreSide}|null>(null);
   const [refresh,setRefresh]=useState(0);
   const revision=Math.max(Date.parse(job.finishedAt??'')||0,Date.parse(job.resolutionUpdatedAt??'')||0)+refresh;
   const events=resource<{replicaRoot:string;items:FolderSyncConflict[];nextOffset:number|null}>(
@@ -451,9 +451,9 @@ function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>strin
   const version=(node:string,item:FolderSyncConflict)=>
     '/api/hosts/'+node+'/file?'+new URLSearchParams({root:events.data!.replicaRoot,path:item.id+'/'+item.filename});
   if (opened) {
-    const current=events.data?.items.find(item=>item.id===opened.id)??opened;
+    const current=events.data?.items.find(item=>item.id===opened.item.id)??opened.item;
     return <ConflictReview key={current.id} job={job} item={current} label={label} busy={events.loading}
-      back={()=>setOpened(null)} refresh={()=>setRefresh(value=>value+1)}/>;
+      restoreSide={opened.side} back={()=>setOpened(null)} refresh={()=>setRefresh(value=>value+1)}/>;
   }
   return <>
     <button onClick={back}>Quay lại lịch đồng bộ</button>
@@ -462,14 +462,19 @@ function SyncConflicts({job,label,back}:{job:FolderSync;label:(id:string)=>strin
     {events.loading&&<p>Đang tải xung đột…</p>}
     {events.data?.items.map(item=><section key={item.id} className="ops-sync-job">
       <strong>{item.path}</strong>
-      <small className="ops-row-sub">{formatDate.format(new Date(item.createdAt))} · {item.resolvedAt?'Đã xử lý':
+      <small className="ops-row-sub">{formatDate.format(new Date(item.createdAt))} · {item.kind==='restore-backup'?'Bản trước khi khôi phục':item.resolvedAt?'Đã xử lý':
         item.kind==='type'?'Tệp và thư mục trùng tên':'Hai bản có nội dung khác nhau'}</small>
       {item.resolutionState&&<small className="ops-row-sub">{resolutionLabel(item)}</small>}
+      {item.restore&&<small className="ops-row-sub">{restoreLabel(item.restore.state)}</small>}
       <div className="row-actions">
-        {(item.leftSaved||item.rightSaved)&&<button onClick={()=>setOpened(item)}>
+        {(item.leftSaved||item.rightSaved)&&<button onClick={()=>setOpened({item})}>
           {item.leftSaved&&item.rightSaved?'Xem hai bản':'Xem bản đã lưu'}</button>}
         {item.leftSaved&&<a className="button-link" href={version(job.node,item)} download={item.filename}>Tải bản {label(job.node)}</a>}
         {item.rightSaved&&<a className="button-link" href={version(job.target,item)} download={item.filename}>Tải bản {label(job.target)}</a>}
+        {item.resolvedAt&&job.direction==='two-way'&&<>
+          {item.leftSaved&&<button onClick={()=>setOpened({item,side:'left'})}>Khôi phục bản {label(job.node)}</button>}
+          {item.rightSaved&&<button onClick={()=>setOpened({item,side:'right'})}>Khôi phục bản {label(job.target)}</button>}
+        </>}
       </div>
     </section>)}
     {(offset>0||events.data?.nextOffset!=null)&&<div className="row-actions">
@@ -490,36 +495,69 @@ function resolutionLabel(item:FolderSyncConflict) {
   }
 }
 
-function ConflictReview({job,item,label,busy,back,refresh}:{job:FolderSync;item:FolderSyncConflict;label:(id:string)=>string;
-  busy:boolean;back:()=>void;refresh:()=>void}) {
+function restoreLabel(state:NonNullable<FolderSyncConflict['restore']>['state']) {
+  switch(state) {
+    case 'queued': return 'Đã nhận yêu cầu khôi phục';
+    case 'running': return 'Đang khôi phục trên hai máy';
+    case 'retry': return 'Khôi phục đang chờ thử lại';
+    case 'stale': return 'Cần xem lại tệp hiện hành';
+    case 'done': return 'Đã khôi phục trên cả hai máy';
+  }
+}
+
+function ConflictReview({job,item,label,busy,restoreSide,back,refresh}:{job:FolderSync;item:FolderSyncConflict;label:(id:string)=>string;
+  busy:boolean;restoreSide?:RestoreSide;back:()=>void;refresh:()=>void}) {
   const [choice,setChoice]=useState<ConflictChoice|null>(null);
   const [submitted,setSubmitted]=useState(false);
+  const [restore,setRestore]=useState(()=>restoreSide?{side:restoreSide,requestId:crypto.randomUUID()}:null);
+  const [restoreSent,setRestoreSent]=useState<string|null>(null);
   const route='/files/syncs/'+job.id+'/conflicts/'+item.id;
   const versions=resource<ConflictVersions>(route+'/versions',0);
   const pending=item.resolutionState==='queued'||item.resolutionState==='running'||item.resolutionState==='retry';
+  const awaitingRestore=Boolean(restoreSent&&item.restore?.id!==restoreSent);
+  const restorePending=awaitingRestore||item.restore?.state==='queued'||item.restore?.state==='running'||item.restore?.state==='retry';
+  const canRestore=Boolean(item.resolvedAt&&job.direction==='two-way');
   const replicas=[
-    {node:job.node,saved:item.leftSaved,bytes:versions.data?.leftSize},
-    {node:job.target,saved:item.rightSaved,bytes:versions.data?.rightSize},
+    {node:job.node,side:'left' as const,saved:item.leftSaved,bytes:versions.data?.leftSize},
+    {node:job.target,side:'right' as const,saved:item.rightSaved,bytes:versions.data?.rightSize},
   ];
   const labels={left:'Giữ bản '+label(job.node),right:'Giữ bản '+label(job.target),both:'Giữ cả hai'};
   async function apply(selected:ConflictChoice) {
     await api(route+'/resolve',{choice:selected});
   }
   function applied() {setSubmitted(true);refresh();}
+  function selectRestore(side:RestoreSide) {setRestore({side,requestId:crypto.randomUUID()});setRestoreSent(null);}
+  function restored(id:string) {setRestore(null);setRestoreSent(id);refresh();}
 
   return <>
     <button onClick={back}>Quay lại danh sách xung đột</button>
     <h3>{item.path}</h3>
     <div className="ops-conflict-comparison">
-      {replicas.map(({node,saved,bytes})=><section key={node} aria-label={'Bản '+label(node)}>
+      {replicas.map(({node,side,saved,bytes})=><section key={node} aria-label={'Bản '+label(node)}>
         <h4>{label(node)}</h4>
         {saved&&bytes!=null?<FilePreview url={'/api/hosts/'+node+'/file?'+
           new URLSearchParams({root:versions.data!.replicaRoot,path:item.id+'/'+item.filename})}
           entry={{name:item.filename,size:bytes,modifiedAt:item.createdAt}}/>:
           <p>{versions.loading?'Đang tải bản xem trước…':'Bản xem trước chưa khả dụng.'}</p>}
+        {canRestore&&saved&&<button className="ops-restore-version" disabled={busy||restorePending||bytes==null}
+          onClick={()=>selectRestore(side)}>Khôi phục bản {label(node)}</button>}
       </section>)}
     </div>
     {versions.error&&<p className="error" role="alert">{versions.error}</p>}
+    {awaitingRestore&&<p className="notice" role="status">Đã gửi yêu cầu khôi phục.</p>}
+    {item.restore&&!awaitingRestore&&<p className="notice" role="status">{restoreLabel(item.restore.state)}
+      {' · Bản '+label(item.restore.side==='left'?job.node:job.target)}</p>}
+    {item.restore?.error&&!awaitingRestore&&<p className="error" role="alert">{item.restore.error}</p>}
+    {item.restore?.state==='retry'&&<ActionForm label="Thử khôi phục lại ngay"
+      run={()=>api(route+'/restore',{side:item.restore!.side,requestId:item.restore!.id})}
+      saved={()=>restored(item.restore!.id)} blocked={busy}/>}
+    {canRestore&&restore&&!restorePending&&<ActionForm key={restore.requestId} label="Khôi phục trên hai máy"
+      run={()=>api(route+'/restore',restore)} saved={()=>restored(restore.requestId)}
+      blocked={busy||replicas.find(version=>version.side===restore.side)?.bytes==null}>
+      <p>Bản {label(restore.side==='left'?job.node:job.target)} sẽ được khôi phục về <strong>{item.path}</strong> trên cả hai máy.
+        Nội dung hiện hành được lưu lại trong lịch sử.</p>
+      <button type="button" onClick={()=>setRestore(null)}>Hủy</button>
+    </ActionForm>}
     {item.resolutionState&&<p className="notice" role="status">{resolutionLabel(item)}
       {item.resolutionChoice?' · '+labels[item.resolutionChoice]:''}</p>}
     {item.resolutionError&&<p className="error" role="alert">{item.resolutionError}</p>}

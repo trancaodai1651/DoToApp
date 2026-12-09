@@ -33,7 +33,8 @@ export class FolderSyncs {
 
   async list() {
     const {rows}=await this.pool.query<FolderSync>(`SELECT id,node,root,path,target,direction,summary.conflicts,
-      summary.history AS "hasConflictHistory",summary.updated AS "resolutionUpdatedAt",
+      summary.history AS "hasConflictHistory",GREATEST(summary.updated,(SELECT MAX(updated_at)
+        FROM file_sync_restores WHERE sync_id=schedule.id)) AS "resolutionUpdatedAt",
       COALESCE(target_root,$1::text) AS "targetRoot",COALESCE(target_path,id::text) AS "targetPath",
       target_root IS NOT NULL AS paired,
       CASE WHEN NOT active THEN 'paused'
@@ -106,10 +107,13 @@ export class FolderSyncs {
     const {rows}=await this.pool.query<Omit<FolderSyncConflict,'copyPath'>>(`SELECT c.id,c.path,c.kind,c.filename,c.created_at AS "createdAt",
       c.resolved_at AS "resolvedAt",c.left_saved AS "leftSaved",c.right_saved AS "rightSaved",
       c.resolution_state AS "resolutionState",c.resolution_choice AS "resolutionChoice",c.resolution_error AS "resolutionError",
+      latest.restore,
       (s.direction='two-way' AND c.resolved_at IS NULL AND c.kind='file' AND c.left_saved AND c.right_saved
         AND NOT EXISTS (SELECT 1 FROM file_sync_conflicts newer WHERE newer.sync_id=c.sync_id AND newer.path_key=c.path_key
           AND newer.resolved_at IS NULL AND (newer.created_at,newer.id)>(c.created_at,c.id))) AS "canResolve"
       FROM file_sync_conflicts c JOIN file_folder_syncs s ON s.id=c.sync_id
+      LEFT JOIN LATERAL (SELECT json_build_object('id',r.id,'side',r.side,'state',r.state,'error',r.error) AS restore
+        FROM file_sync_restores r WHERE r.conflict_id=c.id ORDER BY r.requested_at DESC,r.id DESC LIMIT 1) latest ON true
       WHERE c.sync_id=$1 ORDER BY c.resolved_at IS NOT NULL,c.created_at DESC,c.id DESC
       LIMIT 51 OFFSET $2`,[id,offset]);
     return {replicaRoot:FOLDER_REPLICA_ROOT,items:rows.slice(0,50).map(item=>({...item,copyPath:conflictCopyPath(item.path,item.id)})),

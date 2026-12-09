@@ -249,6 +249,13 @@ export class Api {
       ops.resolveFolderConflict.parse(body).choice);
   }
 
+  @Post('files/syncs/:id/conflicts/:conflict/restore')
+  async restoreFileSyncConflict(@Req() req:Request,@Param('id') id:string,@Param('conflict') conflict:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const {side,requestId}=ops.restoreFolderConflict.parse(body);
+    return this.folderSyncs.resolution.restore(user.login,z.uuid().parse(id),z.uuid().parse(conflict),side,requestId);
+  }
+
   @Get('files/grants')
   async folderGrants(@Req() req:Request,@Query() query:unknown) {
     await this.actor(req,admin);

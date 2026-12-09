@@ -55,7 +55,9 @@ export class BidirectionalSync {
       [Map<string,SyncEntry>,Map<string,SyncEntry>];
     const {rows:protectedPaths}=await client.query<{path:string;copyPath:string|null}>(`SELECT path,
       resolution_copy_path AS "copyPath" FROM file_sync_conflicts WHERE sync_id=$1
-      AND resolution_state IN ('queued','running','retry')`,[id]);
+      AND resolution_state IN ('queued','running','retry')
+      UNION ALL SELECT c.path,NULL FROM file_sync_restores r JOIN file_sync_conflicts c ON c.id=r.conflict_id
+      WHERE r.sync_id=$1 AND r.state IN ('queued','running','retry')`,[id]);
     const reserved=new Set(protectedPaths.flatMap(item=>item.copyPath?[item.path,item.copyPath]:[item.path]));
     const paths=[...new Set([...leftEntries.keys(),...rightEntries.keys(),...reserved])];
     const mismatched=new Set(paths.filter(path=>{

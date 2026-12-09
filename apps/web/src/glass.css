@@ -148,6 +148,7 @@ form label {color:#dce8ff}
 .ops-conflict-comparison>section{min-width:0;border:1px solid var(--line);border-radius:14px;padding:12px}
 .ops-conflict-comparison h4{margin:0}
 .ops-conflict-comparison .ops-preview,.ops-conflict-comparison .ops-preview-image{max-height:34vh}
+.ops-restore-version{display:block;margin-top:10px}
 .ops-conflict-choices{display:flex;flex-wrap:wrap;gap:8px 16px}
 .ops-conflict-choices label{display:flex;align-items:center;gap:6px}
 .ops-sync-picker{display:grid;max-height:180px;overflow:auto}

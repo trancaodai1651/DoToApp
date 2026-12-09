@@ -30,6 +30,7 @@ export const folderSyncMode=z.object({direction:syncDirection}).strict();
 export const folderSyncAction=z.object({action:z.enum(['run','pause','resume','remove'])}).strict();
 export const conflictChoice=z.enum(['left','right','both']);
 export const resolveFolderConflict=z.object({choice:conflictChoice}).strict();
+export const restoreFolderConflict=z.object({side:z.enum(['left','right']),requestId:z.uuid()}).strict();
 export const FOLDER_REPLICA_ROOT='folder-replicas';
 export const SYNC_MANIFEST_LIMIT=32*1024*1024;
 const syncPath=filePath.refine(path=>Boolean(path));
@@ -55,6 +56,8 @@ export type SyncEntry=z.infer<typeof syncEntry>;
 export type SyncDirection=z.infer<typeof syncDirection>;
 export type ConflictChoice=z.infer<typeof conflictChoice>;
 export type ResolutionState='queued'|'running'|'retry'|'stale'|'done';
+export type RestoreSide=z.infer<typeof restoreFolderConflict>['side'];
+export type ConflictRestore={id:string;side:RestoreSide;state:ResolutionState;error:string|null};
 export type FolderSyncAction=z.infer<typeof folderSyncAction>['action'];
 export type FolderSync={
   id:string;node:string;target:string;targetRoot:string;targetPath:string;root:string;path:string;paired:boolean;
@@ -64,10 +67,10 @@ export type FolderSync={
   lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;
 };
 export type FolderSyncConflict={
-  id:string;path:string;kind:'file'|'type';createdAt:string;resolvedAt:string|null;
+  id:string;path:string;kind:'file'|'type'|'restore-backup';createdAt:string;resolvedAt:string|null;
   leftSaved:boolean;rightSaved:boolean;filename:string;
   canResolve:boolean;resolutionState:ResolutionState|null;resolutionChoice:ConflictChoice|null;
-  resolutionError:string|null;copyPath:string;
+  resolutionError:string|null;copyPath:string;restore:ConflictRestore|null;
 };
 export type ConflictVersions={replicaRoot:string;leftSize:number|null;rightSize:number|null};
 export const MAX_FILE_BYTES=64*1024*1024;
