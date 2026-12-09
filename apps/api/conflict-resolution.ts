@@ -17,6 +17,7 @@ type Archive={side:Side;file:{path:string;type:'file';ref:string;size:number}};
 type Destination={side:Side;path:string;original?:string;archive:Archive;originMatches:boolean};
 type Restore={
   id:string;syncId:string;conflictId:string;side:RestoreSide;leftRef:string|null;rightRef:string|null;state:ResolutionState;
+  leftRootMissing:boolean;rightRootMissing:boolean;
 };
 
 const object=z.object({type:z.enum(['directory','file']),size:z.number().int().nonnegative(),ref:syncFileRef});
@@ -27,7 +28,9 @@ const conflictColumns=`c.id,c.sync_id AS "syncId",c.path,c.path_key AS "pathKey"
   c.resolved_at AS "resolvedAt",c.resolution_choice AS choice,c.resolution_state AS state,c.resolution_copy_path AS "copyPath",
   json_build_object('node',s.node,'folder',json_build_object('root',s.root,'path',s.path,'ref',s.source_ref)) AS "left",
   json_build_object('node',s.target,'folder',json_build_object('root',s.target_root,'path',s.target_path,'ref',s.target_ref)) AS "right"`;
-const restoreColumns=`id,sync_id AS "syncId",conflict_id AS "conflictId",side,left_ref AS "leftRef",right_ref AS "rightRef",state`;
+const restoreColumns=`id,sync_id AS "syncId",conflict_id AS "conflictId",side,left_ref AS "leftRef",right_ref AS "rightRef",state,
+  left_root_missing AS "leftRootMissing",right_root_missing AS "rightRootMissing"`;
+const rootReply=z.object({ref:syncFileRef.nullable()});
 const statusError=(error:unknown)=>({
   state:error instanceof RuleError&&[400,403,404,409,410,422].includes(error.status)?'stale':'retry',
   message:error instanceof RuleError?error.message:'Chưa xác minh được kết quả trên cả hai máy.',
@@ -101,9 +104,10 @@ export class ConflictResolution {
     if (existing&&(existing.syncId!==syncId||existing.conflictId!==id||existing.side!==side))
       throw new RuleError('Yêu cầu khôi phục đã được dùng cho bản khác.',409);
     if (existing&&existing.state!=='retry') return {id:requestId};
-    await Promise.all([initial.left,initial.right].map(endpoint=>this.host.json(endpoint.node,'/sync-restore/ready')));
-    const live=existing?null:await Promise.all([initial.left,initial.right].map(endpoint=>
-      this.object(endpoint.node,fileLocation(endpoint.folder,initial.path))));
+    const endpoints=[initial.left,initial.right] as const;
+    const roots=existing?null:await Promise.all(endpoints.map(endpoint=>this.restoreRoot(endpoint)));
+    const live=roots?await Promise.all(endpoints.map((endpoint,index)=>roots[index]?.ref?
+      this.object(endpoint.node,fileLocation(endpoint.folder,initial.path)):undefined)):null;
     if (live?.some(value=>value?.type==='directory'))
       throw new RuleError('Tên tệp gốc đang được một thư mục sử dụng. Hãy xử lý thư mục đó trước.',409);
     await this.archive(initial,selected);
@@ -121,12 +125,42 @@ export class ConflictResolution {
         return {id:requestId};
       }
       if (await this.pathBusy(client,syncId,item.path)) throw new RuleError('Đang xử lý một yêu cầu khác của tệp này.',409);
-      await client.query(`INSERT INTO file_sync_restores(id,sync_id,conflict_id,path_key,side,left_ref,right_ref,state,due_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7,'queued',now())`,
-      [requestId,syncId,id,item.pathKey,side,live?.[0]?.ref,live?.[1]?.ref]);
+      if (!roots||[item.left,item.right].some((endpoint,index)=>endpoint.folder.ref!==endpoints[index]!.folder.ref))
+        throw new RuleError('Thư mục của cặp vừa thay đổi. Hãy gửi lại yêu cầu.',409);
+      const rebuilding=roots.some(root=>root.ref===null);
+      if (rebuilding&&await this.hasPending(client,syncId))
+        throw new RuleError('Hãy đợi yêu cầu đang chạy trước khi tạo lại thư mục của cặp.',409);
+      await client.query(`INSERT INTO file_sync_restores
+        (id,sync_id,conflict_id,path_key,side,left_ref,right_ref,left_root_missing,right_root_missing,state,due_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',now())`,
+      [requestId,syncId,id,item.pathKey,side,live?.[0]?.ref,live?.[1]?.ref,roots[0]!.ref===null,roots[1]!.ref===null]);
       await audit(client,actor,'FOLDER_RESTORE_REQUEST',requestId,{syncId,conflictId:id,side});
       return {id:requestId};
     });
+  }
+
+  private async restoreRoot(side:Side,id?:string,recover=false,signal?:AbortSignal) {
+    return rootReply.parse(await this.host.json(side.node,'/sync-restore/root',{folder:side.folder,id,recover},{signal}));
+  }
+
+  private async prepareRoots(client:PoolClient,item:Conflict,restore:Restore,signal:AbortSignal) {
+    const endpoints=[item.left,item.right] as const;
+    const allowed=[restore.leftRootMissing,restore.rightRootMissing];
+    const before=await Promise.all(endpoints.map(side=>this.restoreRoot(side,restore.id,false,signal)));
+    if (before.some((state,index)=>!state.ref&&!allowed[index]))
+      throw new RuleError('Thư mục gốc đã mất sau khi gửi yêu cầu. Hãy xác nhận lại.',409);
+    for (const [index,side] of endpoints.entries()) {
+      const ready=before[index]!.ref??(await this.restoreRoot(side,restore.id,true,signal)).ref;
+      if (!ready) throw new RuleError('Chưa xác minh được thư mục gốc.',409);
+      if (ready===side.folder.ref) continue;
+      const column=index===0?'source_ref':'target_ref';
+      const old=side.folder.ref;
+      const saved=await client.query(`UPDATE file_folder_syncs SET ${column}=$2 WHERE id=$1 AND ${column}=$3`,
+        [item.syncId,ready,old]);
+      if (!saved.rowCount) throw new RuleError('Cặp vừa thay đổi. Hãy xem lại yêu cầu.',409);
+      side.folder.ref=ready;
+      await audit(client,'folder-sync-worker','FOLDER_ROOT_RECOVERED',restore.id,{syncId:item.syncId,node:side.node});
+    }
   }
 
   async enqueue(actor:string,syncId:string,id:string,choice:ConflictChoice) {
@@ -292,6 +326,7 @@ export class ConflictResolution {
       const item=await this.get(restore.syncId,restore.conflictId,client);
       const selected=restore.side==='left'?item.left:item.right;
       const archive=await this.archive(item,selected,signal);
+      await this.prepareRoots(client,item,restore,signal);
       await this.bind(item,signal);
       const checked=await this.plan([
         {side:item.left,path:item.path,original:restore.leftRef??undefined,archive,originMatches:false},

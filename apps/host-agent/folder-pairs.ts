@@ -5,7 +5,7 @@ import { dirname,join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { syncFolderAnchor,type SyncEntry,type SyncFolderAnchor } from '../../packages/contracts/host-ops.js';
 import { type FolderReplicas,receiveReplica,replicaSpace,writeReplicaState } from './folder-replicas.js';
-import { HostFault,objectRef,type Storage } from './storage.js';
+import { HostFault,objectRef,type RootRecovery,type Storage } from './storage.js';
 
 type FileState={source:string;destination:string};
 
@@ -50,6 +50,16 @@ async function digest(path:string,expected:BigIntStats) {
 
 export class FolderPairs {
   constructor(private readonly storage:Storage,private readonly replicas:FolderReplicas) {}
+
+  async recoverRoot(id:string,folder:SyncFolderAnchor,recover:boolean) {
+    const path=join(await this.replicas.pairState(id),'root-recovery.json');
+    const receipt=await readFile(path,'utf8').then(value=>JSON.parse(value) as RootRecovery).catch(error=>{
+      if (error.code==='ENOENT') return undefined;
+      throw error;
+    });
+    return recover?this.storage.recoverSyncRoot(folder,receipt,entry=>writeReplicaState(path,entry)):
+      this.storage.inspectSyncRoot(folder,receipt).then(state=>({ref:state.ref}));
+  }
 
   async plan(id:string,destination:SyncFolderAnchor,entries:SyncEntry[]) {
     return this.storage.withPairDestination(destination,async target=>{

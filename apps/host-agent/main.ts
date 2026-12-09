@@ -123,6 +123,15 @@ const server=createServer({
         return json(res,200,{ok:true});
       case 'GET /sync-restore/ready':
         return json(res,200,{ok:true});
+      case 'POST /sync-restore/root': {
+        const {folder,id,recover}=z.object({folder:location.extend({ref:syncFileRef}),
+          id:z.uuid().optional(),recover:z.boolean().default(false)}).strict().parse(await requestBody(req));
+        if (folder.root.startsWith('disk-')) await disks();
+        if (id) return json(res,200,await pairs.recoverRoot(id,folder,recover));
+        if (recover) throw new HostFault('Thiếu mã yêu cầu khôi phục.');
+        const state=await storage.inspectSyncRoot(folder);
+        return json(res,200,{ref:state.ref});
+      }
       case 'GET /sync-versions/ready':
         return json(res,200,{ok:true});
       case 'POST /sync-versions/missing': {

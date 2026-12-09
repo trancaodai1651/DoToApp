@@ -153,10 +153,30 @@ test('tìm tệp đã mất hỗ trợ thư mục con bị xóa và giữ ranh g
       const anchor={...location,ref:(await storage.syncReference(location)).ref};
       assert.deepEqual(await storage.missingVersionPaths(anchor,
         ['lost.txt','gone/report.txt','live.txt','live.txt/branch.txt','alias/lost.txt','occupied','credentials.json']),
-      {absent:['lost.txt','gone/report.txt']});
+      {absent:['lost.txt','gone/report.txt'],rootMissing:false});
       await rename(pair,pair+'-old');
       await mkdir(pair);
       await assert.rejects(storage.missingVersionPaths(anchor,['lost.txt']),/Thư mục của cặp đã đổi/);
+    } finally {await rm(root,{recursive:true,force:true});}
+  });
+
+test('dựng lại gốc cặp ghi nhận đúng thư mục và chặn thay thế bằng thư mục khác',
+  {skip:process.platform!=='linux'},async()=>{
+    const root=await mkdtemp(join(tmpdir(),'doto-root-recovery-test-'));
+    try {
+      const original=join(root,'nested','pair');
+      await mkdir(original,{recursive:true});
+      const storage=new Storage([{id:'data',label:'Test',path:root,writable:true}]);
+      const folder={root:'data',path:'nested/pair'};
+      const anchor={...folder,ref:(await storage.syncReference(folder)).ref};
+      await rename(join(root,'nested'),join(root,'old'));
+      assert.deepEqual(await storage.missingVersionPaths(anchor,['report.txt']),{absent:['report.txt'],rootMissing:true});
+      let receipt:Parameters<Storage['recoverSyncRoot']>[1];
+      const recovered=await storage.recoverSyncRoot(anchor,undefined,async mark=>{receipt=mark;});
+      assert.notEqual(recovered.ref,anchor.ref);
+      assert.deepEqual(await storage.recoverSyncRoot(anchor,receipt,async()=>{throw Error('Biên nhận phải được tái sử dụng');}),recovered);
+      await assert.rejects(storage.recoverSyncRoot(anchor,undefined,async()=>{}),/thư mục khác/);
+      assert.equal((await storage.syncReference(folder)).ref,recovered.ref);
     } finally {await rm(root,{recursive:true,force:true});}
   });
 

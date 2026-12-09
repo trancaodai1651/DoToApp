@@ -14,7 +14,7 @@ type Endpoint=Location & {node:string;scope:string|null;ref:string|null};
 type Pair={id:string;source:Endpoint;destination:Endpoint|null;direction:SyncDirection};
 const selection=z.object({ref:syncFileRef,scope:z.string().startsWith('/').max(4096).optional()});
 const plan=z.object({missing:z.array(z.number().int().min(0).max(19_999)).max(20_000)});
-const missingPaths=z.object({absent:versionPaths});
+const missingPaths=z.object({absent:versionPaths,rootMissing:z.boolean()});
 const deletedPageSize=200;
 
 export function syncFoldersOverlap(left:Endpoint,right:Endpoint) {
@@ -143,14 +143,14 @@ export class FolderSyncs {
     const absent=async(side:Endpoint)=>{
       const folder={root:side.root,path:side.path,ref:side.ref};
       const reply=missingPaths.parse(await this.host.json(side.node,'/sync-versions/missing',{folder,paths}));
-      return new Set(reply.absent);
+      return {paths:new Set(reply.absent),rootMissing:reply.rootMissing};
     };
     const [left,right]=await Promise.all([absent(source),absent(destination)]);
     const items=candidates.flatMap<DeletedVersionFile>(item=>{
-      const missingLeft=left.has(item.path),missingRight=right.has(item.path);
+      const missingLeft=left.paths.has(item.path),missingRight=right.paths.has(item.path);
       return missingLeft||missingRight?[{...item,missing:missingLeft&&missingRight?'both':missingLeft?'left':'right'}]:[];
     });
-    return {items,
+    return {items,missingRoots:[...(left.rootMissing?[source.node]:[]),...(right.rootMissing?[destination.node]:[])],
       nextOffset:rows.length>deletedPageSize?offset+deletedPageSize:null};
   }
 
@@ -242,7 +242,9 @@ export class FolderSyncs {
       if (!locked||running.aborted) return false;
       if (await this.resolution.work(client,running)) return true;
       const {rows:[job]}=await client.query<Job>(`UPDATE file_folder_syncs SET started_at=now()
-        WHERE id=(SELECT id FROM file_folder_syncs WHERE active AND next_run_at<=now()
+        WHERE id=(SELECT schedule.id FROM file_folder_syncs schedule WHERE active AND next_run_at<=now()
+          AND NOT EXISTS (SELECT 1 FROM file_sync_restores r WHERE r.sync_id=schedule.id
+            AND (r.left_root_missing OR r.right_root_missing) AND r.state IN ('queued','running','retry'))
           ORDER BY next_run_at,id LIMIT 1) AND active
         RETURNING id,node,root,path,target,direction,source_ref AS "sourceRef",CASE WHEN target_root IS NOT NULL
           THEN json_build_object('root',target_root,'path',target_path,'ref',target_ref) END AS destination`);

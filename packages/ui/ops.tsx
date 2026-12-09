@@ -374,7 +374,7 @@ function DeletedFiles({jobs,nodes,initialPair,resume,open}:{jobs:FolderSync[];no
   const label=(node:string)=>nodes.find(item=>item.id===node)?.label??node;
   const selected=jobs.find(item=>item.id===id)??jobs[0];
   const query=new URLSearchParams({q,offset:String(offset)});
-  const result=resource<{items:DeletedVersionFile[];nextOffset:number|null}>(
+  const result=resource<{items:DeletedVersionFile[];nextOffset:number|null;missingRoots?:string[]}>(
     selected?'/files/syncs/'+selected.id+'/deleted?'+query:null,revision);
   return <>
     <label>Cặp đồng bộ hai chiều<select aria-label="Cặp đồng bộ hai chiều" value={selected?.id??''}
@@ -391,6 +391,10 @@ function DeletedFiles({jobs,nodes,initialPair,resume,open}:{jobs:FolderSync[];no
     </form>
     {result.loading&&<p role="status">Đang kiểm tra trên cả hai máy…</p>}
     {result.error&&<p className="error" role="alert">{result.error}</p>}
+    {Boolean(result.data?.missingRoots?.length)&&<p className="notice">
+      DotoApp sẽ tạo lại thư mục gốc còn thiếu khi khôi phục bản đã chọn.
+      {' '}{result.data!.missingRoots!.map(label).join(' · ')}
+    </p>}
     {result.data?.items.map(item=><section key={item.path} className="ops-sync-job">
       <strong>{item.path}</strong>
       <small className="ops-row-sub">{item.missing==='both'?'Đã mất trên cả hai máy':

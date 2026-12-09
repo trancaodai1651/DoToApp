@@ -1,5 +1,5 @@
 import { constants, createWriteStream,type BigIntStats } from 'node:fs';
-import { access, chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
+import { access, chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, rmdir, statfs, unlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename, dirname, join, sep } from 'node:path';
@@ -27,6 +27,7 @@ export type PairDestination={
   entry:(relative:string,createDirectory?:boolean)=>Promise<string>;
   confirm:()=>Promise<void>;
 };
+export type RootRecovery={path:string;previous:string;ref:string;stage:string};
 
 export class Storage {
   private serial:Promise<unknown>=Promise.resolve();
@@ -241,7 +242,79 @@ export class Storage {
     return {ref,scope:path};
   }
 
+  async inspectSyncRoot(value:SyncFolderAnchor,receipt?:RootRecovery) {
+    const root=this.root(value.root,true);
+    if (!await this.mounted(root)) throw new HostFault('Ổ của cặp đang ngoại tuyến.',503);
+    const points=await mounts();
+    const path=join(root.path,value.path);
+    if (!this.syncEligible(root,path)||!this.syncPathAllowed(root,path,points))
+      throw new HostFault('Đường dẫn gốc nằm ngoài vùng được phép.',403);
+    const device=value.ref.split(':')[0];
+    const parts=value.path?value.path.split('/'):[];
+    let current=root.path;
+    for (let index=0;index<=parts.length;index++) {
+      if (index) current=join(current,parts[index-1]!);
+      const info=await lstat(current,{bigint:true}).catch(error=>{if(missing(error))return undefined;throw error;});
+      if (!info&&index>0) {
+        await access(dirname(current),constants.W_OK|constants.X_OK);
+        return {root,path,points,missing:parts.slice(index-1),parent:dirname(current),ref:null};
+      }
+      if (!info||!info.isDirectory()||info.dev.toString()!==device||!this.syncPathAllowed(root,current,points)||
+          await realpath(current)!==current)
+        throw new HostFault('Vùng lưu trữ, thư mục cha hoặc đường dẫn gốc của cặp đã thay đổi.',409);
+      if (index===parts.length) {
+        const ref=objectRef(info);
+        if (ref!==value.ref&&!(receipt?.path===path&&receipt.previous===value.ref&&receipt.ref===ref))
+          throw new HostFault('Thư mục của cặp đã đổi. Tên gốc đang được một thư mục khác sử dụng.',409);
+        return {root,path,points,missing:[],parent:dirname(path),ref};
+      }
+    }
+    throw new HostFault('Không thể xác minh thư mục gốc.',409);
+  }
+
+  recoverSyncRoot(value:SyncFolderAnchor,receipt:RootRecovery|undefined,save:(entry:RootRecovery)=>Promise<void>) {
+    return this.locked(async()=>{
+      const state=await this.inspectSyncRoot(value,receipt);
+      if (state.ref) return {ref:state.ref};
+      const parent=dirname(state.path);
+      let current=state.parent;
+      for (const name of state.missing.slice(0,-1)) {
+        current=join(current,name);
+        if (!this.syncPathAllowed(state.root,current,state.points)) throw new HostFault('Thư mục cha nằm ngoài vùng được phép.',403);
+        await mkdir(current,{mode:0o700}).catch(error=>{if(error.code!=='EEXIST')throw error;});
+        if (!(await lstat(current)).isDirectory()||await realpath(current)!==current)
+          throw new HostFault('Thư mục cha đã thay đổi.',409);
+      }
+      const latest=await this.inspectSyncRoot(value,receipt);
+      if (latest.ref) return {ref:latest.ref};
+      if (latest.parent!==parent) throw new HostFault('Chưa xác minh được thư mục cha.',409);
+      const stage=receipt?.stage??await mkdtemp(join(parent,'.dotoapp-root-'));
+      if (dirname(stage)!==parent||!basename(stage).startsWith('.dotoapp-root-'))
+        throw new HostFault('Biên nhận dựng lại thư mục không hợp lệ.',409);
+      let marked=Boolean(receipt);
+      try {
+        const stat=await lstat(stage,{bigint:true});
+        const ref=objectRef(stat);
+        if (!stat.isDirectory()||stat.dev.toString()!==value.ref.split(':')[0]||
+            (receipt&&(receipt.path!==state.path||receipt.previous!==value.ref||receipt.ref!==ref)))
+          throw new HostFault('Thư mục tạm không khớp yêu cầu khôi phục.',409);
+        if (!receipt) await save({path:state.path,previous:value.ref,ref,stage});
+        marked=true;
+        await exec('/usr/bin/mv',['-nT','--',stage,state.path],{timeout:10_000});
+        const installed=await this.inspectSyncRoot(value,{path:state.path,previous:value.ref,ref,stage});
+        if (installed.ref!==ref) throw new HostFault('Chưa xác minh được thư mục vừa tạo.',409);
+        return {ref};
+      } finally {
+        if (!marked) await rmdir(stage).catch(()=>undefined);
+      }
+    });
+  }
+
   async missingVersionPaths(value:SyncFolderAnchor,paths:string[]) {
+    const rootState=await this.inspectSyncRoot(value);
+    if (!rootState.ref)
+      return {absent:paths.filter(path=>filePath.safeParse([value.path,path].filter(Boolean).join('/')).success&&
+        this.syncPathAllowed(rootState.root,join(rootState.path,path),rootState.points)),rootMissing:true};
     const selected=async()=>{
       const folder=await this.syncFolder({root:value.root,path:value.path});
       if (folder.ref!==value.ref) throw new HostFault('Thư mục của cặp đã đổi. Chưa thể kiểm tra tệp đã xóa.',409);
@@ -269,7 +342,7 @@ export class Storage {
       }
     }
     await selected();
-    return {absent};
+    return {absent,rootMissing:false};
   }
 
   withPairDestination<T>(value:SyncFolderAnchor,operation:(target:PairDestination)=>Promise<T>) {
