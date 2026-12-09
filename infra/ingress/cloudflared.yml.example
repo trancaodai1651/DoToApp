@@ -1,0 +1,7 @@
+# Use only after the existing hostname cutover was coordinated.
+tunnel: REPLACE_WITH_DEDICATED_TUNNEL_UUID
+credentials-file: /etc/cloudflared/dotoapp-credentials.json
+ingress:
+  - hostname: doto.cloud09.id.vn
+    service: http://127.0.0.1:8430
+  - service: http_status:404

@@ -1,0 +1,37 @@
+name: Web va API
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: doto_test
+          POSTGRES_PASSWORD: local-ci-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U doto_test"
+          --health-interval 3s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.13.0
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+        env:
+          TEST_DATABASE_URL: postgresql://doto_test:local-ci-only@127.0.0.1:5432/doto_test
+      - run: bash infra/release/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dotoapp-server-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error

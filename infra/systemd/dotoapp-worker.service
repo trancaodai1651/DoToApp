@@ -1,0 +1,17 @@
+[Unit]
+Description=DotoApp order worker
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/dotoapp/current
+EnvironmentFile=%h/.config/dotoapp/runtime.env
+ExecStart=%h/.local/share/dotoapp/current/infra/systemd/start.sh worker
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=90
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

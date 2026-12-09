@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "rootDir": ".", "outDir": "dist", "lib": ["ES2024"] },
+  "include": ["apps/api/**/*.ts", "apps/worker/**/*.ts", "packages/contracts/**/*.ts", "packages/domain/**/*.ts", "packages/adapters/**/*.ts"]
+}

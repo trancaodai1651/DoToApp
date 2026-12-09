@@ -1,0 +1,66 @@
+import 'reflect-metadata';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { ArgumentsHost, Catch, HttpException, Module, type ExceptionFilter } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import express, { type Response } from 'express';
+import { z } from 'zod';
+import { Api } from './controller.js';
+import { type Database } from './db.js';
+import { RuleError } from './fault.js';
+import { Identity } from './identity.js';
+import { Inventory } from './inventory.js';
+import { Jobs } from './jobs.js';
+import { Orders } from './orders.js';
+import { Proposals } from './proposals.js';
+import { Transfers } from './transfers.js';
+
+@Catch()
+class HttpErrors implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost) {
+    const res=host.switchToHttp().getResponse<Response>();
+    if (error instanceof z.ZodError) {
+      res.status(400).json({message:'Kiểm tra lại dữ liệu nhập.',fields:error.issues.map(issue=>issue.path.join('.'))});
+    } else if (error instanceof RuleError) {
+      res.status(error.status).json({message:error.message});
+    } else if (error instanceof HttpException) {
+      res.status(error.getStatus()).json({message:'Yêu cầu không hợp lệ.'});
+    } else {
+      console.error('Lỗi API nội bộ.',error && typeof error==='object' && 'code' in error ? error.code : '');
+      res.status(500).json({message:'DotoApp gặp lỗi xử lý yêu cầu.'});
+    }
+  }
+}
+
+export async function makeApp(pool: Database) {
+  @Module({
+    controllers:[Api],
+    providers:[
+      {provide:'DB',useValue:pool},
+      {provide:Identity,useValue:new Identity(pool)},
+      {provide:Inventory,useValue:new Inventory(pool)},
+      {provide:Orders,useValue:new Orders(pool)},
+      {provide:Jobs,useValue:new Jobs(pool)},
+      {provide:Proposals,useValue:new Proposals(pool)},
+      {provide:Transfers,useValue:new Transfers(pool)},
+    ],
+  })
+  class AppModule {}
+  const app=await NestFactory.create(AppModule,{bodyParser:false,logger:['error','warn']});
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
+  app.use((_req:express.Request,res:Response,next:express.NextFunction)=>{
+    res.set({
+      'Cache-Control':'private, no-store',
+      'X-Content-Type-Options':'nosniff',
+      'Referrer-Policy':'no-referrer',
+      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+    });
+    next();
+  });
+  app.use(express.json({limit:'2mb'}));
+  const frontend=fileURLToPath(new URL('../../web/',import.meta.url));
+  if (existsSync(frontend+'index.html')) app.use(express.static(frontend,{cacheControl:false,dotfiles:'deny'}));
+  app.useGlobalFilters(new HttpErrors());
+  await app.init();
+  return app;
+}

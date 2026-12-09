@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import type { AddressInfo } from 'node:net';
+import pg from 'pg';
+import { database } from '../apps/api/db.js';
+import { setAccount } from '../apps/api/identity.js';
+import { migrate } from '../apps/api/migrate.js';
+import { makeApp } from '../apps/api/server.js';
+import { Jobs } from '../apps/api/jobs.js';
+
+test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng thái và phân quyền', {
+  skip:!process.env.TEST_DATABASE_URL,timeout:50_000,
+},async()=>{
+  const url=new URL(process.env.TEST_DATABASE_URL!);
+  const management=new pg.Pool({connectionString:url.href});
+  const name='doto_test_'+randomUUID().replaceAll('-','');
+  await management.query('CREATE DATABASE '+name);
+  url.pathname='/'+name;
+  process.env.DATABASE_URL=url.href;
+  process.env.PUBLIC_ORIGIN='http://127.0.0.1:4300';
+  const pool=database();
+  let app:Awaited<ReturnType<typeof makeApp>>|undefined;
+  try {
+    await migrate(pool);
+    await migrate(pool);
+    const password='integration-only fixture!';
+    await setAccount(pool,'operator',password,'ADMIN');
+    await setAccount(pool,'reader',password,'VIEWER');
+    app=await makeApp(pool);
+    await app.listen(0,'127.0.0.1');
+    const port=(app.getHttpServer().address() as AddressInfo).port;
+    const base='http://127.0.0.1:'+port+'/api';
+    let session='';
+    const request=(path:string,body?:unknown,config:{origin?:string;cookie?:string}={})=>fetch(base+path,{
+      method:body===undefined?'GET':'POST',headers:{cookie:config.cookie??session,
+        ...(body===undefined?{}:{origin:config.origin??process.env.PUBLIC_ORIGIN!,'content-type':'application/json'})},
+      body:body===undefined?undefined:JSON.stringify(body),
+    });
+    const login=async(account:string)=>{
+      const response=await request('/auth/login',{login:account,password});
+      assert.equal(response.status,200);
+      assert.match(response.headers.get('set-cookie')!,/HttpOnly.*SameSite=Strict/);
+      return response.headers.get('set-cookie')!.split(';')[0]!;
+    };
+    const get=async(path:string)=>{
+      const response=await request(path);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('cache-control'),'private, no-store');
+      return response.json();
+    };
+    const post=async(path:string,body:unknown,expected=201)=>{
+      const response=await request(path,body);
+      const data=await response.json();
+      assert.equal(response.status,expected,JSON.stringify(data));
+      return data;
+    };
+    assert.equal((await request('/stock')).status,401);
+    assert.equal((await request('/auth/login',{login:'operator',password},{origin:'https://different.invalid'})).status,403);
+    await get('/health/ready');
+    session=await login('operator');
+    const readonly=await login('reader');
+    const item={name:'Áo',unit:'cái',warehouse:'K1',cost:10000,onHand:20,safety:1,components:[]};
+    assert.equal((await request('/stock',{...item,sku:'AO'},{cookie:readonly})).status,403);
+    await post('/stock',{...item,sku:'AO'});
+    await post('/stock',{...item,sku:'COMBO',onHand:0,safety:0,components:[{sku:'AO',quantity:2}]});
+    await post('/mappings',{platform:'SHOPEE',shop:'SHOP',product:'P',variant:'V',sku:'COMBO',warehouse:'K1',unit:'cái'});
+    assert.equal((await get('/stock?q=ao'))[0].unallocated,19);
+    await post('/stock/allocate',{sku:'AO',platform:'SHOPEE',shop:'SHOP',quantity:18,version:1,
+      observedAt:new Date(Date.now()-10000).toISOString(),evidence:'Đối chiếu ảnh chụp đã ẩn dữ liệu'});
+    await post('/stock/count',{sku:'AO',onHand:20,safety:0,version:1,reason:'Dữ liệu cũ'},409);
+    const header='order_id,status,updated_at,product_id,variant_id,quantity\n';
+    const observedAt=new Date(Date.now()-5000).toISOString();
+    const times=[30000,29000,28000].map(ms=>new Date(Date.now()-ms).toISOString());
+    const event=(id:string,state:string,time:string,quantity=3,variant='V')=>[id,state,time,'P',variant,quantity].join(',')+'\n';
+    const input=(data:string)=>({platform:'SHOPEE',shop:'SHOP',observedAt,csv:header+data});
+    const initial=input(event('D1','OPEN',times[0]!));
+    assert.equal((await post('/orders/preview',initial)).total,1);
+    const first=await post('/orders/import',initial);
+    const duplicate=await post('/orders/import',initial);
+    assert.equal(first.id,duplicate.id);
+    const jobs=new Jobs(pool);
+    const worked=await Promise.all([jobs.work('worker-A'),jobs.work('worker-B')]);
+    assert.equal(worked.filter(Boolean).length,1);
+    assert.equal((await get('/stock?q=AO'))[0].held_orders,6);
+    const losing=input(event('D2','OPEN',times[1]!,1)+event('D3','OPEN',times[1]!,1,'missing'));
+    const problem=await post('/orders/import',losing);
+    await jobs.work('worker-A');
+    assert.equal((await get('/orders')).length,1);
+    assert.equal((await get('/jobs')).find((job:{id:string})=>job.id===problem.id).state,'NEEDS_RECONCILIATION');
+    const snapshot=(await get('/stock?q=AO'))[0];
+    await post('/stock/allocate',{sku:'AO',platform:'SHOPEE',shop:'SHOP',quantity:13,version:snapshot.version,
+      observedAt,evidence:'Đã kiểm lại tồn trên sàn'},409);
+    await post('/orders/import',input(event('D1','SHIPPED',times[2]!)));
+    await jobs.work('worker-B');
+    await post('/orders/import',input(event('D1','OPEN',times[1]!)));
+    await jobs.work('worker-B');
+    assert.equal((await get('/orders'))[0].state,'SHIPPED');
+    assert.equal((await get('/stock?q=AO'))[0].on_hand,14);
+    await post('/orders/return',{platform:'SHOPEE',shop:'SHOP',orderId:'D1',evidence:'Đã đủ hàng, nguyên vẹn'});
+    await post('/orders/return',{platform:'SHOPEE',shop:'SHOP',orderId:'D1',evidence:'Đã đủ hàng, nguyên vẹn'},409);
+    assert.equal((await get('/stock?q=AO'))[0].on_hand,20);
+    const transfer=await post('/stock/transfers',{sku:'AO',
+      source:{platform:'SHOPEE',shop:'SHOP'},destination:{platform:'TIKTOK_SHOP',shop:'TIK'},
+      quantity:3,evidence:'Lưu ảnh dự định và số nguồn đã quan sát'});
+    const confirm=(action:string,expected=201)=>post('/stock/transfers/'+transfer.id,{action,evidence:'Bằng chứng kiểm tra số thực tế trên sàn'},expected);
+    await confirm('DESTINATION_CONFIRMED',409);
+    await confirm('SOURCE_CONFIRMED');
+    assert.equal((await get('/stock?q=AO'))[0].in_transfer,3);
+    await confirm('UNCERTAIN');
+    assert.equal((await get('/stock/transfers'))[0].blocked,true);
+    await confirm('DESTINATION_CONFIRMED');
+    assert.equal((await get('/stock?q=AO'))[0].in_transfer,0);
+    assert.equal((await get('/dashboard')).attention,1);
+    await post('/auth/logout',{},200);
+    assert.equal((await request('/auth/me')).status,401);
+  } finally {
+    await app?.close();
+    await pool.end();
+    await management.query('DROP DATABASE '+name);
+    await management.end();
+  }
+});

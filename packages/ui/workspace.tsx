@@ -1,0 +1,374 @@
+import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
+import { api, ApiError } from './api.js';
+import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
+  RecordForm,shopField,vietnamTime,type Field } from './forms.js';
+
+type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
+type Row=Record<string,unknown>;
+type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng';
+const number=new Intl.NumberFormat('vi-VN');
+const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
+const status:Record<string,string>={
+  READY:'Chờ xử lý', RUNNING:'Đang xử lý', SUCCEEDED:'Hoàn tất', RETRYABLE:'Đợi thử lại',
+  NEEDS_RECONCILIATION:'Cần đối soát', FAILED:'Đã dừng', OPEN:'Đang giữ hàng', SHIPPED:'Đã xuất',
+  CANCELLED:'Đã hủy', DRAFT:'Bản nháp', APPROVED_FOR_HANDOFF:'Đã duyệt bàn giao',
+  RECORDED:'Đã ghi nhận', ready:'Sẵn sàng', WAITING_FOR_HUMAN:'Chờ người dùng',
+  SOURCE_PENDING:'Chờ xác minh nguồn', IN_TRANSFER:'Đang chuyển', DONE:'Hoàn tất',
+};
+const groups:{label:string;items:[Screen,string][]}[]=[
+  {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
+    ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
+  {label:'VẬN HÀNH',items:[['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server']]},
+];
+const path:Record<string,string>={
+  grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  box:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',
+  cart:'M2 4h3l3 12h11l2-8H6 M10 20h.1 M18 20h.1',
+  tag:'M3 12l9-9h8v8l-9 10z M16 7h.1',
+  chart:'M3 3v18h18 M7 15l4-5 4 2 5-6',
+  target:'M12 3a9 9 0 1 0 .01 0 M12 7a5 5 0 1 0 .01 0 M12 11a1 1 0 1 0 .01 0',
+  search:'M10 3a7 7 0 1 0 .01 0 M15 15l5 5',
+  file:'M5 3h10l4 4v14H5z M15 3v5h4 M8 12h8 M8 16h8',
+  tasks:'M9 5h11 M9 12h11 M9 19h11 M3 5h1 M3 12h1 M3 19h1',
+  people:'M9 4a3 3 0 1 0 .01 0 M3 20v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M17 14a5 5 0 0 1 4 5v1',
+  server:'M3 3h18v7H3z M3 14h18v7H3z M7 7h.1 M7 18h.1',
+  arrow:'M4 12h15 M14 7l5 5-5 5',
+};
+function Icon({name}:{name:string}) {
+  return <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path[name]}/></svg>;
+}
+function value(input:unknown):ReactNode {
+  if (input===null||input===undefined) return '—';
+  if (typeof input==='number') return number.format(input);
+  if (typeof input==='string') return /^\d{4}-\d\d-\d\dT/.test(input)?clock.format(new Date(input)):input;
+  return JSON.stringify(input);
+}
+function pill(input:unknown) {
+  const key=String(input);
+  const type=['FAILED','NEEDS_RECONCILIATION'].includes(key)?'bad':['SUCCEEDED','SHIPPED','ready'].includes(key)?'good':'';
+  return <span className={'pill '+type}>{status[key]??key}</span>;
+}
+
+function useData<T>(url:string,revision=0) {
+  const [state,setState]=useState<{data?:T;error?:string;pending:boolean}>({pending:true});
+  useEffect(()=>{
+    const controller=new AbortController();
+    setState({pending:true});
+    api<T>(url,undefined,controller.signal).then(data=>{
+      if (!controller.signal.aborted) setState({data,pending:false});
+    }).catch(error=>{
+      if (!controller.signal.aborted) setState({error:error.message,pending:false});
+    });
+    return ()=>controller.abort();
+  },[url,revision]);
+  return state;
+}
+
+type Column=[string,string,((row:Row)=>ReactNode)?];
+const stockColumns:Column[]=[
+  ['sku','SKU',r=><strong>{value(r.sku)}</strong>],['name','Sản phẩm'],['warehouse','Kho'],
+  ['on_hand','Thực có'],['held_orders','Giữ đơn'],['held_campaigns','Giữ CT'],['safety','An toàn'],
+  ['allocated','Đã cấp'],['unallocated','Chưa cấp',r=><span className={Number(r.unallocated)<0?'negative':'quantity'}>{value(r.unallocated)}</span>],
+];
+const orderColumns:Column[]=[['order_id','Mã đơn'],['platform','Kênh'],['shop','Cửa hàng'],
+  ['state','Trạng thái',r=>pill(r.state)],['updated_at','Sàn cập nhật'],['observed_at','Đã quan sát'],['returned_at','Nhận hoàn']];
+const transferColumns:Column[]=[
+  ['sku','SKU'],['source_shop','Nguồn',r=>String(r.source_platform)+' · '+String(r.source_shop)],
+  ['destination_shop','Đích',r=>String(r.destination_platform)+' · '+String(r.destination_shop)],['quantity','Số lượng'],
+  ['state','Trạng thái',r=>pill(r.blocked?'NEEDS_RECONCILIATION':r.state)],['updated_at','Cập nhật'],
+];
+const jobColumns:Column[]=[['id','Mã tác vụ',r=><code>{String(r.id).slice(0,8)}</code>],['shop','Cửa hàng'],
+  ['state','Trạng thái',r=>pill(r.state)],['attempts','Lượt'],['result','Kết quả',r=>value((r.result as Row|null)?.message??r.result)],['updated_at','Cập nhật']];
+const proposalLabels:Record<string,string>={CAMPAIGN:'Flash Sale',PROFIT:'Bản tính lợi nhuận',ADS:'Ngân sách',SEO:'Nội dung sản phẩm',CONTENT:'Bản nội dung'};
+const proposalColumns:Column[]=[
+  ['kind','Loại',r=>proposalLabels[String(r.kind)]??String(r.kind)],['state','Trạng thái',r=>pill(r.state)],
+  ['actor','Người tạo'],['created_at','Ngày tạo'],
+];
+function GridTable({rows,columns,actions,empty='Chưa có dữ liệu'}:{rows:Row[];columns:Column[];actions?:(row:Row)=>ReactNode;empty?:string}) {
+  return <div className="table-scroll"><table><thead><tr>
+    {columns.map(([key,label])=><th key={key}>{label}</th>)}{actions&&<th>Thao tác</th>}
+  </tr></thead><tbody>
+    {rows.map((row,i)=><tr key={String(row.id??row.order_id??row.sku??i)+'-'+i}>
+      {columns.map(([key,_label,render])=><td key={key}>{render?render(row):value(row[key])}</td>)}{actions&&<td>{actions(row)}</td>}
+    </tr>)}
+    {!rows.length&&<tr><td className="empty" colSpan={columns.length+(actions?1:0)}>{empty}</td></tr>}
+  </tbody></table></div>;
+}
+function List({endpoint,columns,revision,actions,filters,search=false,title,extras}:{
+  endpoint:string;columns:Column[];revision:number;actions?:(row:Row)=>ReactNode;
+  filters?:[string,string][];search?:boolean;title:string;extras?:ReactNode;
+}) {
+  const [q,setQ]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
+  const params=new URLSearchParams({q,state:filter,limit:'20',offset:String(page*20)});
+  if (endpoint==='/stock'&&filter==='DEFICIT') params.set('deficit','true');
+  const rows=useData<Row[]>(endpoint+(endpoint.includes('?')?'&':'?')+params,revision);
+  return <section className="panel">
+    <header className="panel-head"><h2>{title}</h2>{extras}</header>
+    {(search||filters)&&<div className="filters">
+      {search&&<label className="search"><Icon name="search"/><input aria-label="Tìm kiếm" placeholder="Tìm theo mã hoặc tên" value={q}
+        onChange={e=>{setQ(e.target.value);setPage(0);}}/></label>}
+      {filters&&<select aria-label="Bộ lọc" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>
+        <option value="">Tất cả</option>{filters.map(([key,label])=><option value={key} key={key}>{label}</option>)}
+      </select>}
+    </div>}
+    {rows.error?<p className="error inset">{rows.error}</p>:<GridTable rows={rows.data??[]} columns={columns} actions={actions} empty={rows.pending?'Đang tải dữ liệu…':'Chưa có kết quả'}/>}
+    <footer className="pagination"><span>Trang {page+1}</span><button disabled={!page} onClick={()=>setPage(page-1)}>Trước</button>
+      <button disabled={(rows.data?.length??0)<20} onClick={()=>setPage(page+1)}>Sau</button></footer>
+  </section>;
+}
+
+function SignIn({onSignIn,initial}:{onSignIn:(user:Member)=>void;initial:string}) {
+  const [error,setError]=useState(initial),[pending,setPending]=useState(false);
+  async function signIn(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);setError('');
+    const data=new FormData(event.currentTarget);
+    try { onSignIn(await api<Member>('/auth/login',{login:data.get('login'),password:data.get('password')})); }
+    catch(error) { setError((error as Error).message); }
+    finally { setPending(false); }
+  }
+  return <main className="signin">
+    <aside className="signin-brand"><Brand/><div><p className="overline">KHÔNG GIAN LÀM VIỆC</p>
+      <h1>Điều hành<br/>thương mại.</h1><p>Sản phẩm, tồn kho và đơn hàng trong cùng một nơi.</p></div>
+      <span>TikTok Shop &nbsp;·&nbsp; Shopee</span></aside>
+    <section className="signin-panel"><form onSubmit={signIn}><h2>Đăng nhập</h2>
+      <label>Tài khoản<input name="login" required autoComplete="username" autoCapitalize="none"/></label>
+      <label>Mật khẩu<input name="password" type="password" required autoComplete="current-password"/></label>
+      {error&&<p className="error" role="alert">{error}</p>}
+      <button className="primary" disabled={pending}>{pending?'Đang đăng nhập…':'Đăng nhập'}<Icon name="arrow"/></button>
+    </form></section>
+  </main>;
+}
+function Brand() {
+  return <div className="brand"><span className="brand-mark">D<span>.</span></span><strong>DotoApp</strong></div>;
+}
+function Drawer({title,close,children}:{title:string;close:()=>void;children:ReactNode}) {
+  useEffect(()=>{
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape') close();};
+    window.addEventListener('keydown',escape);
+    return ()=>window.removeEventListener('keydown',escape);
+  },[close]);
+  return <div className="scrim" onClick={close}><section className="drawer" role="dialog" aria-modal="true" aria-label={title} onClick={e=>e.stopPropagation()}>
+    <header><h2>{title}</h2><button onClick={close} autoFocus aria-label="Đóng">×</button></header>{children}
+  </section></div>;
+}
+
+function Importer({saved}:{saved:(message:string)=>void}) {
+  const [input,setInput]=useState<Record<string,unknown>|null>(null),[preview,setPreview]=useState<{total:number;preview:Row[]}|null>(null);
+  const [pending,setPending]=useState(false),[error,setError]=useState('');
+  async function read(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data=new FormData(event.currentTarget),file=data.get('file');
+    setPending(true);setError('');setPreview(null);setInput(null);
+    try {
+      if (!(file instanceof File)||file.size>900000) throw new Error('Chọn CSV có dung lượng tối đa 900 KB.');
+      const body={platform:data.get('platform'),shop:data.get('shop'),observedAt:vietnamTime(String(data.get('observedAt'))),csv:await file.text()};
+      setPreview(await api('/orders/preview',body));
+      setInput(body);
+    } catch(error) {setError((error as Error).message);}
+    finally {setPending(false);}
+  }
+  async function enqueue() {
+    setPending(true);setError('');
+    try {
+      const job=await api<{id:string;state:string}>('/orders/import',input);
+      saved('Tác vụ '+job.id.slice(0,8)+' · '+(status[job.state]??job.state));
+    } catch(error){setError((error as Error).message);}
+    finally{setPending(false);}
+  }
+  return <div><p>Chuẩn hóa tệp xuất của sàn về đúng mẫu. Chỉ giữ mã đơn, mã hàng, trạng thái, giờ cập nhật và số lượng.</p>
+    <p><a href="./mau-don-hang.csv" download>Tải CSV mẫu</a></p>
+    <form onSubmit={read}><fieldset className="form-grid" disabled={pending}>
+      <label>Kênh<select name="platform"><option value="TIKTOK_SHOP">TikTok Shop</option><option value="SHOPEE">Shopee</option></select></label>
+      <label>Mã cửa hàng<input name="shop" required/></label>
+      <label>Giờ xuất (Việt Nam)<input name="observedAt" type="datetime-local" defaultValue={localNow()} required/></label>
+      <label>CSV<input name="file" type="file" accept=".csv,text/csv" required/></label>
+    </fieldset><button disabled={pending}>Xem trước</button></form>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {preview&&<section><h3>{preview.total} đơn trong tệp</h3>
+      <GridTable rows={preview.preview} columns={[['orderId','Mã đơn'],['state','Trạng thái',r=>pill(r.state)],['updatedAt','Giờ cập nhật'],['lines','Dòng hàng',r=>(r.lines as unknown[]).length]]}/>
+      <div className="form-end"><button className="primary" disabled={pending} onClick={()=>void enqueue()}>Xác nhận nhập tệp đã xem</button></div>
+    </section>}
+  </div>;
+}
+
+function Overview({revision,go,write,open}:{revision:number;go:(screen:Screen)=>void;write:boolean;open:()=>void}) {
+  const counts=useData<{sku:number;deficits:number;open:number;pending:number;attention:number}>('/dashboard',revision);
+  const health=useData<{status:string;version:string}>('/health/ready',revision);
+  const metrics:[string,keyof NonNullable<typeof counts.data>,string,Screen][]=[
+    ['SKU đang quản lý','sku','box','Sản phẩm'],['SKU thiếu hàng','deficits','target','Kho & Đơn'],
+    ['Đơn đang giữ hàng','open','cart','Kho & Đơn'],['Tác vụ cần đối soát','attention','tasks','Tác vụ'],
+  ];
+  return <>
+    <section className="hero"><div><p className="overline"><span className={'dot '+(health.data?'healthy':'')}/>{health.data?'HỆ THỐNG SẴN SÀNG':health.pending?'ĐANG KIỂM TRA':'KẾT NỐI GIÁN ĐOẠN'}</p>
+      <h2>Vận hành gian hàng</h2><p>Theo dõi tồn khả dụng và xử lý đơn TikTok Shop, Shopee.</p></div>
+      {write&&<button onClick={open}>Nhập đơn CSV <Icon name="arrow"/></button>}</section>
+    <div className="metrics">{metrics.map(([label,key,icon,screen])=><button className="metric" key={key} onClick={()=>go(screen)}>
+      <span className="metric-icon"><Icon name={icon}/></span><span>{label}</span>
+      <strong>{value(counts.data?.[key])}</strong><span className="metric-link">Xem chi tiết <Icon name="arrow"/></span></button>)}</div>
+    {counts.error&&<p className="error">{counts.error}</p>}
+    <List endpoint="/jobs" columns={jobColumns} revision={revision} title="Tác vụ gần đây" extras={<button onClick={()=>go('Tác vụ')}>Mở tác vụ</button>}/>
+  </>;
+}
+
+function Freshness({revision}:{revision:number}) {
+  const state=useData<Row[]>('/orders/freshness',revision);
+  return <section className="panel"><header className="panel-head"><h2>Độ mới dữ liệu sàn</h2></header>
+    {state.error?<p className="error inset">{state.error}</p>:<GridTable rows={state.data??[]} columns={[
+      ['platform','Kênh'],['shop','Cửa hàng'],['max_updated_at','Mốc đơn gần nhất'],['last_observed_at','Lần xuất tệp'],
+      ['fresh','Độ mới',r=>Date.now()-Date.parse(String(r.last_observed_at))>86_400_000?<span className="pill bad">Quá 24 giờ</span>:<span className="pill good">Trong 24 giờ</span>],
+    ]} empty={state.pending?'Đang tải…':'Chưa nhận tệp đơn của cửa hàng'}/>}
+  </section>;
+}
+
+const dateInput=(key:string,label:string):Field=>({key,label,type:'date',value:localNow()});
+const kind:Partial<Record<Screen,string>>={ 'Chiến dịch':'CAMPAIGN','Lợi nhuận':'PROFIT','Quảng cáo':'ADS',SEO:'SEO','Nội dung':'CONTENT' };
+const descriptions:Partial<Record<Screen,string>>={
+  'Sản phẩm':'Quản lý SKU chuẩn, combo và ánh xạ biến thể.',
+  'Kho & Đơn':'Kiểm kê, phân bổ, nhập đơn và nhận hàng hoàn.',
+  'Chiến dịch':'Tính lãi dự kiến, duyệt giữ hàng và bàn giao Flash Sale.',
+  'Lợi nhuận':'Tính theo đồng Việt Nam và theo dõi trạng thái đối soát.',
+  'Quảng cáo':'Đối chiếu ngân sách theo các ngưỡng và bằng chứng đã nhập.',
+  SEO:'Lưu nội dung trước, sau và dữ kiện đã kiểm tra.',
+  'Nội dung':'Chuẩn bị, duyệt và xuất bản thảo để bàn giao theo kênh.',
+};
+
+function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
+  const [screen,setScreen]=useState<Screen>('Tổng quan'),[revision,bump]=useState(0);
+  const [notice,setNotice]=useState(''),[drawer,setDrawer]=useState<{title:string;content:ReactNode}|null>(null);
+  const [stockView,stockTab]=useState('Tồn kho');
+  const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
+  const refresh=()=>bump(x=>x+1);
+  const close=()=>setDrawer(null);
+  const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
+  const open=(title:string,content:ReactNode)=>setDrawer({title,content});
+  const form=(title:string,endpoint:string,fields:Field[],locked:Row={})=>open(title,
+    <RecordForm endpoint={endpoint} fields={fields} locked={locked} onSaved={()=>saved()}/>);
+  const importer=()=>open('Nhập đơn từ CSV',<Importer saved={saved}/>);
+  const transfer=()=>open('Tạo phiếu chuyển phân bổ',<RecordForm endpoint="/stock/transfers" fields={[
+    {key:'sku',label:'SKU chuẩn'},{...platformField,key:'from',label:'Kênh nguồn'},{key:'fromShop',label:'Cửa hàng nguồn'},
+    {...platformField,key:'to',label:'Kênh đích'},{key:'toShop',label:'Cửa hàng đích'},
+    {key:'quantity',label:'Số lượng chuyển',type:'number'},evidenceField,
+  ]} onSaved={()=>saved()} prepare={body=>({
+    sku:body.sku,source:{platform:body.from,shop:body.fromShop},destination:{platform:body.to,shop:body.toShop},
+    quantity:body.quantity,evidence:body.evidence,
+  })}/>);
+  function transferActions(row:Row) {
+    if (row.state!=='SOURCE_PENDING'&&row.state!=='IN_TRANSFER') return null;
+    const options:[string,string][]=row.state==='SOURCE_PENDING'
+      ?[['SOURCE_CONFIRMED','Đã xác minh sàn giảm ở nguồn'],['SOURCE_UNCHANGED','Đã xác minh nguồn chưa giảm, hủy phiếu']]
+      :[['DESTINATION_CONFIRMED','Đã xác minh sàn tăng ở đích']];
+    options.push(['UNCERTAIN','Kết quả chưa rõ, giữ nguyên số lượng']);
+    return <button onClick={()=>form('Xác minh chuyển phân bổ','/stock/transfers/'+row.id,[
+      {key:'action',label:'Kết quả xác minh',options},evidenceField,
+    ])}>Xác minh</button>;
+  }
+  const setup=proposalForms[screen];
+  const applyMessage=async()=>{try{await api('/auth/logout',{});signOut();}catch(error){setNotice((error as Error).message);}};
+  function inventoryActions(row:Row) {
+    if (!write||row.virtual) return null;
+    return <div className="row-actions"><button onClick={()=>form('Kiểm kê '+row.sku,'/stock/count',[
+      {key:'onHand',label:'Tồn thực tế',type:'number',value:String(row.on_hand)},
+      {key:'safety',label:'Tồn an toàn',type:'number',value:String(row.safety)},
+      {key:'reason',label:'Lý do và chứng từ',type:'textarea'},
+    ],{sku:row.sku,version:row.version})}>Kiểm kê</button>
+    {admin&&<button onClick={()=>form('Ghi nhận phân bổ '+row.sku,'/stock/allocate',[
+      platformField,shopField,{key:'quantity',label:'Mức phân bổ xác nhận trên sàn',type:'number'},
+      dateInput('observedAt','Giờ xác nhận (Việt Nam)'),evidenceField,
+    ],{sku:row.sku,version:row.version})}>Phân bổ</button>}</div>;
+  }
+  function reviewProposal(row:Row) {
+    const details=row.input as Row;
+    const result=row.result as Row;
+    const download=()=>{
+      const url=URL.createObjectURL(new Blob([JSON.stringify({id:row.id,state:row.state,input:details,result},null,2)],{type:'application/json'}));
+      const link=document.createElement('a');link.href=url;link.download='dotoapp-'+row.id+'.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+    open('Chi tiết '+(proposalLabels[String(row.kind)]??'đề xuất'),<>
+      <dl className="details">{Object.entries({...details,...result}).map(([key,detail])=><div key={key}><dt>{detailLabels[key]??key}</dt><dd>{value(detail)}</dd></div>)}</dl>
+      {row.state==='APPROVED_FOR_HANDOFF'&&<button onClick={download}>Tải hồ sơ bàn giao</button>}
+      {admin&&row.state==='DRAFT'&&<RecordForm endpoint={'/proposals/'+row.id+'/review'}
+        fields={[{key:'decision',label:'Quyết định',options:[['APPROVE','Duyệt bàn giao'],['CANCEL','Hủy bản nháp']]},evidenceField]}
+        onSaved={()=>saved()}/>}
+      {admin&&row.kind==='CAMPAIGN'&&row.state==='APPROVED_FOR_HANDOFF'&&<RecordForm endpoint={'/proposals/'+row.id+'/finish'}
+        fields={[{key:'confirmedUnsold',label:'Đã đối soát xác nhận chưa bán từ chiến dịch',type:'check'},evidenceField]}
+        onSaved={()=>saved()} label="Bỏ giữ hàng"/>}
+    </>);
+  }
+  return <div className="shell">
+    <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
+      <p>{group.label}</p>{group.items.map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+        aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
+    </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
+      <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
+      <button onClick={()=>void applyMessage()} aria-label="Đăng xuất" title="Đăng xuất">↗</button></footer></aside>
+    <main className="stage"><header className="topbar"><span>DotoApp <span aria-hidden="true">/</span> {screen}</span>
+      <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></header>
+      <div className="container"><header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
+        {write&&screen==='Sản phẩm'&&<button className="primary" onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>}
+        {write&&screen==='Kho & Đơn'&&<button className="primary" onClick={importer}>Nhập đơn CSV</button>}
+        {write&&setup&&<button className="primary" onClick={()=>form('Tạo '+screen.toLowerCase(),setup.endpoint,setup.fields)}>+ Tạo bản ghi</button>}
+      </header>
+      {notice&&<p className="notice" role="status">{notice}</p>}
+      {screen==='Tổng quan'&&<Overview revision={revision} go={setScreen} write={write} open={importer}/>}
+      {screen==='Sản phẩm'&&<>
+        <List endpoint="/stock" columns={[...stockColumns.slice(0,3),['unit','Đơn vị'],['virtual','Loại',r=>r.virtual?'Combo':'SKU vật lý'],['cost','Giá vốn (₫)']]}
+          revision={revision} title="Danh mục SKU" search/>
+        <List endpoint="/mappings" columns={[['platform','Sàn'],['shop','Shop'],['product','Mã sản phẩm'],['variant','Mã biến thể'],['sku','SKU'],['warehouse','Kho']]}
+          revision={revision} title="Ánh xạ biến thể" extras={write&&<button onClick={()=>form('Thêm ánh xạ','/mappings',mappingFields)}>+ Ánh xạ</button>}/>
+      </>}
+      {screen==='Kho & Đơn'&&<>
+        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ'].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
+        {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
+          filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
+          stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
+            columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
+          <><List key="orders" endpoint="/orders" title="Đơn đã nhập" columns={orderColumns} revision={revision} search
+            filters={['OPEN','SHIPPED','CANCELLED'].map(state=>[state,status[state]!])}
+            actions={write?r=>r.state==='SHIPPED'&&!r.returned_at?<button onClick={()=>form('Nhận đủ hàng hoàn','/orders/return',[evidenceField],
+              {platform:r.platform,shop:r.shop,orderId:r.order_id})}>Nhận hoàn</button>:null:undefined}/>
+          <Freshness revision={revision}/></>}
+      </>}
+      {setup&&<List key={screen} endpoint={'/proposals?kind='+kind[screen]} title={'Hồ sơ '+screen.toLowerCase()} columns={proposalColumns} revision={revision}
+        actions={row=><button onClick={()=>reviewProposal(row)}>Chi tiết</button>}/>}
+      {screen==='Tác vụ'&&<List endpoint="/jobs" title="Hàng đợi nhập dữ liệu" columns={jobColumns} revision={revision}
+        filters={['READY','RUNNING','SUCCEEDED','NEEDS_RECONCILIATION','FAILED'].map(state=>[state,status[state]!])}
+        actions={admin?r=>r.state==='NEEDS_RECONCILIATION'?<button onClick={()=>form('Ghi nhận đối soát','/jobs/'+r.id+'/resolve',[
+          {key:'resolution',label:'Xử lý',options:[['RETRY','Đã xử lý nguyên nhân, thử lại'],['DISCARD','Loại tệp sau khi đối soát']]},evidenceField,
+        ])}>Đối soát</button>:null:undefined}/>}
+      {screen==='Tài khoản'&&<section className="panel inset"><h2>Phiên hiện tại</h2>
+        <p>{member.login} · {{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</p>
+        <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
+      {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
+        <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"
+          columns={[['id','Mã hồ sơ'],['config','Nhà cung cấp',r=>value((r.config as Row).provider)],['status','Trạng thái',r=>value((r.config as Row).status)],['updated_at','Cập nhật']]}
+          extras={<button onClick={()=>form('Cập nhật hồ sơ nhà cung cấp','/providers',providerFields)}>+ Hồ sơ AI</button>}/>
+        <List endpoint="/audit" revision={revision} title="Nhật ký thao tác"
+          columns={[['recorded_at','Thời gian'],['actor','Người thực hiện'],['action','Sự kiện'],['subject','Đối tượng']]}/>
+      </>}</>}
+      </div></main>{drawer&&<Drawer title={drawer.title} close={close}>{drawer.content}</Drawer>}
+  </div>;
+}
+const detailLabels:Record<string,string>={netRevenue:'Doanh thu thuần',contribution:'Lợi nhuận đóng góp',
+  beforeAds:'Lợi nhuận trước quảng cáo',afterFixed:'Lợi nhuận sau chi phí cố định',breakEvenRoas:'ROAS hòa vốn',
+  perUnit:'Lãi dự kiến trên một đơn vị',reasons:'Lý do',copy:'Nội dung',brief:'Yêu cầu',verifiedFacts:'Dữ kiện đã xác minh'};
+function Infrastructure({revision}:{revision:number}) {
+  const health=useData<Row>('/health/ready',revision);
+  return <section className="panel inset"><h2>Kết nối hệ thống</h2>
+    {health.error?<p className="error">{health.error}</p>:<p>{health.data?pill(health.data.status):'Đang kiểm tra…'}</p>}
+    <p>Phiên bản <code>{value(health.data?.version)}</code></p>
+    <p>Chế độ TikTok Shop và Shopee <strong>Nhập tệp thủ công</strong></p></section>;
+}
+export function Workspace() {
+  const [user,setUser]=useState<Member|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  useEffect(()=>{
+    const controller=new AbortController();
+    api<Member>('/auth/me',undefined,controller.signal).then(setUser).catch(reason=>{
+      if (!controller.signal.aborted&&(!(reason instanceof ApiError)||reason.status!==401)) setError(reason.message);
+    }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[]);
+  if (loading) return <main className="loading"><Brand/><p>Đang kết nối…</p></main>;
+  return user?<Desk member={user} signOut={()=>{setUser(null);setError('');}}/>:<SignIn onSignIn={setUser} initial={error}/>;
+}

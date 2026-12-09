@@ -1,0 +1,166 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use reqwest::{Client, Url, header};
+use serde::Serialize;
+use serde_json::Value;
+use std::time::Duration;
+use tauri::Manager;
+
+const ORIGIN: &str = "https://doto.cloud09.id.vn";
+const COOKIE: &str = "dotoapp_session";
+const MAX_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Serialize)]
+struct Reply {
+    status: u16,
+    body: Value,
+}
+
+fn allowed(path: &str, write: bool) -> bool {
+    if !write {
+        return matches!(
+            path,
+            "/health/ready"
+                | "/auth/me"
+                | "/dashboard"
+                | "/stock"
+                | "/mappings"
+                | "/orders"
+                | "/orders/freshness"
+                | "/jobs"
+                | "/proposals"
+                | "/providers"
+                | "/audit"
+                | "/stock/transfers"
+        );
+    }
+    if matches!(
+        path,
+        "/auth/login"
+            | "/auth/logout"
+            | "/stock"
+            | "/stock/count"
+            | "/stock/allocate"
+            | "/mappings"
+            | "/orders/preview"
+            | "/orders/import"
+            | "/orders/return"
+            | "/proposals/campaign"
+            | "/proposals/profit"
+            | "/proposals/ads"
+            | "/proposals/seo"
+            | "/proposals/content"
+            | "/providers"
+            | "/stock/transfers"
+    ) {
+        return true;
+    }
+    let parts: Vec<_> = path.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["", "proposals", _, "review" | "finish"]
+            | ["", "jobs", _, "resolve"]
+            | ["", "stock", "transfers", _]
+    )
+}
+
+fn valid_token(token: &str) -> bool {
+    token.len() == 43
+        && token
+            .bytes()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, b'-' | b'_'))
+}
+
+#[tauri::command]
+async fn api_request(
+    client: tauri::State<'_, Client>,
+    path: String,
+    payload: Option<Value>,
+) -> Result<Reply, String> {
+    let rejected = || "Yêu cầu không được phép.".to_string();
+    if path.len() > 1024 || !path.starts_with('/') || path.contains('#') {
+        return Err(rejected());
+    }
+    let url = Url::parse(&format!("{ORIGIN}/api{path}")).map_err(|_| rejected())?;
+    let relative = url.path().strip_prefix("/api").ok_or_else(rejected)?;
+    if !allowed(relative, payload.is_some()) {
+        return Err(rejected());
+    }
+
+    let store = keyring::Entry::new("vn.id.cloud09.dotoapp", "session")
+        .map_err(|_| "Không mở được kho mật khẩu của hệ điều hành.".to_string())?;
+    let mut request = match payload {
+        Some(body) => client
+            .post(url.clone())
+            .header(header::ORIGIN, ORIGIN)
+            .json(&body),
+        None => client.get(url.clone()),
+    };
+    if relative != "/auth/login" {
+        match store.get_password() {
+            Ok(token) if valid_token(&token) => {
+                request = request.header(header::COOKIE, format!("{COOKIE}={token}"))
+            }
+            Ok(_) | Err(keyring::Error::NoEntry) => {}
+            Err(_) => return Err("Không đọc được phiên trong kho mật khẩu.".into()),
+        }
+    }
+
+    let mut response = request
+        .send()
+        .await
+        .map_err(|_| "Không kết nối được DotoApp.".to_string())?;
+    let status = response.status();
+    if relative == "/auth/login" && status.is_success() {
+        let prefix = format!("{COOKIE}=");
+        let token = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .filter_map(|value| value.split(';').next()?.strip_prefix(&prefix))
+            .find(|value| valid_token(value))
+            .ok_or("Máy chủ chưa tạo phiên DotoApp.")?;
+        store
+            .set_password(token)
+            .map_err(|_| "Không lưu được phiên trong kho mật khẩu.".to_string())?;
+    } else if (relative == "/auth/logout" && status.is_success()) || status.as_u16() == 401 {
+        match store.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(_) => return Err("Không xóa được phiên trong kho mật khẩu.".into()),
+        }
+    }
+
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| "Phản hồi bị gián đoạn.".to_string())?
+    {
+        if bytes.len() + chunk.len() > MAX_BYTES {
+            return Err("Phản hồi vượt giới hạn.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    Ok(Reply {
+        status: status.as_u16(),
+        body,
+    })
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let client = Client::builder()
+                .https_only(true)
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(20))
+                .build()?;
+            app.manage(client);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![api_request])
+        .run(tauri::generate_context!())
+        .expect("start DotoApp");
+}

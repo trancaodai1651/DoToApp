@@ -1,0 +1,18 @@
+# DotoApp connector uses http://127.0.0.1:8430. Run only a DotoApp route here.
+# DOTOAPP_LOCAL_ORIGIN, DOTOAPP_PEER_ORIGIN: direct Tailnet app addresses IP:4300.
+# Swap local/peer on the second host. Only Caddy accepts public ingress through cloudflared.
+http://:8430 {
+  bind 127.0.0.1
+  header /api/* Cache-Control "private, no-store"
+  reverse_proxy {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
+    lb_policy first
+    lb_try_duration 0s
+    health_uri /api/health/ready
+    health_status 200
+    health_interval 2s
+    health_timeout 1s
+    health_passes 2
+    health_fails 2
+    fail_duration 5s
+  }
+}

@@ -1,0 +1,7 @@
+html{font:16px system-ui,sans-serif;color:#21352a;background:#f5f6f1}
+main{margin:12vh auto;padding:24px;max-width:650px;}
+h1{font-size:clamp(2rem,6vw,3.5rem);letter-spacing:-.05em}
+a{color:#235740}
+ul{padding-left:20px;margin:24px 0}
+li{padding:6px 0}
+.primary{color:#fff;background:#173e31;border-radius:8px;display:inline-block;padding:12px 16px;font-weight:600}

@@ -1,0 +1,2 @@
+order_id,status,updated_at,product_id,variant_id,quantity
+DEMO-001,OPEN,2026-06-01T10:00:00+07:00,DEMO-PRODUCT,DEMO-VARIANT,2
