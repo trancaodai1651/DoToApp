@@ -91,3 +91,10 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Bản `71c754e00bdfa0f42ab22e04c067addab4369ec1` chạy trên hai IGAM3 M1 với SHA-256 archive `c26b34a0c14d47cb4b8d030ac4fa67b701e5d43bb516048ba979197477b36633`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48426522775) đã kiểm kiểu, kiểm thử và đóng gói.
 - Edge tìm được lịch sử khi hai thư mục đã đăng ký đều mất. Đã chọn bản cũ, dựng lại cả hai gốc và thư mục con, đối chiếu nội dung tại tên gốc và chạy tiếp cùng lịch hai chiều. Thử thay gốc bằng thư mục chứa dữ liệu khác trả 409, giữ nguyên dữ liệu đó. Đã dọn lịch và dữ liệu tổng hợp.
 - Phạm vi shop và File Station được theo dõi riêng trong [đồng bộ shop](shop-browser-sync.md) và [ma trận Tệp](file-station-parity.md). Capability sàn tiếp tục là CSV đối soát.
+
+### Đối soát capability và phát hành
+
+- Hai node và domain trả readiness cho commit `5ab1d06f6114fa97603d2c7361daf0df20357e32`. SHA-256 archive `f75fd9e2d1fc10374a50c39e86ecf6a46c3b29c710840085b71981c8ff738dee`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48427120952) qua 19 bài kiểm thử, gồm PostgreSQL và fixture Shopee.
+- Trên release này đã lặp lại phép thử tạo lại hai thư mục gốc, mở lại đúng cặp sau khôi phục, và kiểm bảng capability cùng xem trước CSV Shopee tổng hợp trong Edge. Pilot tổng hợp chỉ chạy xem trước. Windows đã chạy kiểm thử Rust cho allowlist IPC của luồng CSV.
+- Đối chiếu lại hai NVMe gốc từ các node production. Dung lượng ổ vật lý lần lượt là 250.059.350.016 và 512.110.190.592 byte. Bộ nhớ Linux báo khoảng 15 GiB trên mỗi node.
+- [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48427116704) đóng gói NSIS Windows x64 và DMG macOS Universal Intel/Apple Silicon cùng commit production. Đã tải cả hai bản thử chưa ký và xác minh kích thước cùng SHA-256 trong manifest. Đây là bằng chứng đóng gói và kiến trúc binary. Nghiệm thu File Station native trên thiết bị Windows và macOS còn mở.
