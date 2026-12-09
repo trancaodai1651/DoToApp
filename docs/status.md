@@ -98,3 +98,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Trên release này đã lặp lại phép thử tạo lại hai thư mục gốc, mở lại đúng cặp sau khôi phục, và kiểm bảng capability cùng xem trước CSV Shopee tổng hợp trong Edge. Pilot tổng hợp chỉ chạy xem trước. Windows đã chạy kiểm thử Rust cho allowlist IPC của luồng CSV.
 - Đối chiếu lại hai NVMe gốc từ các node production. Dung lượng ổ vật lý lần lượt là 250.059.350.016 và 512.110.190.592 byte. Bộ nhớ Linux báo khoảng 15 GiB trên mỗi node.
 - [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48427116704) đóng gói NSIS Windows x64 và DMG macOS Universal Intel/Apple Silicon cùng commit production. Đã tải cả hai bản thử chưa ký và xác minh kích thước cùng SHA-256 trong manifest. Đây là bằng chứng đóng gói và kiến trúc binary. Nghiệm thu File Station native trên thiết bị Windows và macOS còn mở.
+
+### Pilot thêm shop trong DotoApp
+
+- Cửa sổ Seller Center trong DotoApp dùng Chromium trên Ubuntu. Hai máy đã mở được biểu mẫu đăng nhập TikTok Shop, Shopee và thấy lựa chọn QR của Shopee. Kiểm thử PostgreSQL xác nhận API thứ hai tiếp tục định tuyến theo owner đã ghi, kể cả khi node sẵn sàng ở API thứ hai khác owner cũ.
+- Còn cần đăng nhập shop thật để kiểm danh tính, quyền đọc, chọn shop và nghiệm thu đồng bộ sản phẩm/đơn. Bản nhập CSV tiếp tục phục vụ đối soát. Xem [phạm vi pilot](shop-browser-sync.md).

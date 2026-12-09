@@ -1,0 +1,222 @@
+import { createCipheriv,randomBytes } from 'node:crypto';
+import { access,chmod,lstat,mkdtemp,readFile,rm,unlink } from 'node:fs/promises';
+import { createServer,type IncomingMessage,type ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { chromium,type BrowserContext,type Page } from 'playwright';
+import { z } from 'zod';
+import { browserAction,browserViewport,type BrowserGesture,type ShopPlatform } from '../../packages/contracts/shop-browser.js';
+import { browserDirectory,browserSocket } from '../../packages/contracts/browser-socket.js';
+import { nodeKey } from '../../packages/contracts/host-ops.js';
+import { audit,transaction,type Database } from '../api/db.js';
+import { RuleError } from '../api/fault.js';
+import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
+
+type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;dispose:()=>Promise<void>};
+const limit=2;
+const interactionLease=20_000;
+
+async function payload(req:IncomingMessage) {
+  if (req.headers['content-type']!=='application/json') throw new RuleError('Yêu cầu không hợp lệ.',415);
+  const chunks:Buffer[]=[];
+  let bytes=0;
+  for await (const part of req) {
+    const buffer=Buffer.from(part);
+    bytes+=buffer.length;
+    if (bytes>8192) throw new RuleError('Yêu cầu quá lớn.',413);
+    chunks.push(buffer);
+  }
+  return z.object({actor:z.string().max(80)}).passthrough().parse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+}
+
+function send(res:ServerResponse,status:number,value:unknown) {
+  res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(value));
+}
+
+async function launch(platform:ShopPlatform):Promise<Profile> {
+  const tmp=await mkdtemp('/dev/shm/doto-seller-');
+  let egress:Awaited<ReturnType<typeof shopEgress>>|undefined;
+  let context:BrowserContext|undefined;
+  const dispose=async()=>{
+    await context?.close().catch(()=>undefined);
+    egress?.close();
+    await rm(tmp,{recursive:true,force:true});
+  };
+  try {
+    egress=await shopEgress(platform);
+    context=await chromium.launchPersistentContext(join(tmp,'profile'),{channel:'chromium',chromiumSandbox:true,timeout:8000,
+      proxy:{server:egress.server,bypass:'<-loopback>'},viewport:browserViewport,locale:'vi-VN',timezoneId:'Asia/Ho_Chi_Minh',
+      acceptDownloads:false,serviceWorkers:'block',
+      env:{PATH:'/usr/bin:/bin',HOME:tmp,TMPDIR:tmp,LANG:'C.UTF-8',LD_LIBRARY_PATH:process.env.SHOP_BROWSER_LIBRARY_PATH,
+        FONTCONFIG_FILE:process.env.SHOP_BROWSER_FONTCONFIG},
+      args:['--disable-breakpad','--disable-crash-reporter','--force-webrtc-ip-handling-policy=disable_non_proxied_udp']});
+    const page=context.pages()[0]??await context.newPage();
+    await page.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
+    const profile={context,closed:false,lease:0,lastFrame:0,dispose};
+    context.on('close',()=>{profile.closed=true;});
+    return profile;
+  } catch {
+    await dispose();
+    throw new RuleError('Worker chưa mở được trang đăng nhập của sàn.',503);
+  }
+}
+
+async function input(page:Page,gesture:BrowserGesture) {
+  switch (gesture.type) {
+    case 'click': await page.mouse.click(gesture.x,gesture.y); break;
+    case 'drag':
+      await page.mouse.move(gesture.x,gesture.y);
+      await page.mouse.down();
+      try {await page.mouse.move(gesture.to.x,gesture.to.y,{steps:12});}
+      finally {await page.mouse.up();}
+      break;
+    case 'scroll': await page.mouse.move(gesture.x,gesture.y); await page.mouse.wheel(0,gesture.delta); break;
+    case 'text': await page.keyboard.insertText(gesture.text); break;
+    case 'key': await page.keyboard.press(gesture.key); break;
+  }
+}
+
+function eligiblePage(platform:ShopPlatform,url:URL) {
+  if (platform==='SHOPEE') return url.hostname==='banhang.shopee.vn'&&/^\/portal(?:\/|$)/.test(url.pathname)&&!url.pathname.includes('/login');
+  return url.hostname==='seller-vn.tiktok.com'&&/^\/(homepage|product|order|dashboard|shop)(?:\/|$)/.test(url.pathname);
+}
+
+export async function startShopBrowser(db:Database,nodeInput:string) {
+  const node=nodeKey.parse(nodeInput);
+  const directory=await lstat(browserDirectory);
+  const keyFile=join(browserDirectory,'state.key');
+  const keyInfo=await lstat(keyFile);
+  if (!directory.isDirectory()||!keyInfo.isFile()||(directory.mode&0o077)||(keyInfo.mode&0o077)||
+      directory.uid!==process.getuid?.()||keyInfo.uid!==directory.uid) throw new Error('Cần thư mục và khóa riêng cho browser worker.');
+  const key=await readFile(keyFile);
+  if (key.length!==32) throw new Error('Khóa browser worker phải có 32 byte.');
+  await access(chromium.executablePath());
+
+  const profiles=new Map<string,Profile>();
+  const running=new Map<string,Promise<unknown>>();
+  let slots=0;
+  async function closeProfile(id:string) {
+    const profile=profiles.get(id);
+    if (!profile) return;
+    profiles.delete(id);
+    try {await profile.dispose();}
+    finally {slots--;}
+  }
+
+  async function action(actor:string,body:unknown) {
+    const value=browserAction.parse(body);
+    if (value.action==='cancel') throw new RuleError('Yêu cầu không hợp lệ.',400);
+    const {id,controller}=value;
+    if (running.has(id)) throw new RuleError('Phiên đang xử lý một thao tác.',429);
+    const operation=(async()=>{
+      const {rows:[session]}=await db.query<{platform:ShopPlatform}>(`SELECT s.platform FROM shop_browser_sessions s
+        JOIN accounts a ON a.login=s.actor WHERE s.id=$1 AND s.actor=$2 AND s.owner_node=$3 AND s.state='LOGIN'
+        AND s.expires_at>now() AND a.active AND a.role='ADMIN'`,[id,actor,node]);
+      if (!session) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',404);
+      const {platform}=session;
+      let profile=profiles.get(id);
+      if (profile?.closed) {
+        await closeProfile(id);
+        profile=undefined;
+      }
+      if (!profile) {
+        if (value.action!=='frame') throw new RuleError('Mở lại cửa sổ đăng nhập để tiếp tục.',409);
+        if (slots>=limit) throw new RuleError('Worker đang đủ số phiên đăng nhập.',429);
+        slots++;
+        try {profile=await launch(platform);profiles.set(id,profile);}
+        catch (error) {slots--;throw error;}
+      }
+      const now=Date.now();
+      if (profile.controller!==controller&&profile.lease>now) throw new RuleError('Phiên đang mở ở cửa sổ khác. Thử lại sau 20 giây.',423);
+      if (profile.controller!==controller&&value.action!=='frame') throw new RuleError('Mở lại cửa sổ đăng nhập để tiếp tục.',409);
+      profile.controller=controller;
+      profile.lease=now+interactionLease;
+      const page=profile.context.pages().at(-1);
+      if (!page) {await closeProfile(id);throw new RuleError('Cửa sổ đã đóng. Hãy kết nối lại.',409);}
+      const url=new URL(page.url());
+      const allowed=url.protocol==='https:'&&sellerDestination(platform,url.hostname+':443');
+      if (value.action==='frame') {
+        if (now-profile.lastFrame<400) throw new RuleError('Vui lòng chờ khung hình tiếp theo.',429);
+        profile.lastFrame=now;
+        if (!allowed) return {frame:'',host:''};
+        // Live JPEG exists only in memory until the authenticated response is sent.
+        const image=await page.screenshot({type:'jpeg',quality:78,timeout:4500});
+        if (image.length>1_250_000) throw new RuleError('Khung hình quá lớn.',502);
+        return {frame:image.toString('base64'),host:url.hostname};
+      }
+      if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
+      if (value.action==='input') {await input(page,value.gesture);return {ok:true};}
+      if (!eligiblePage(platform,url)||await page.locator('input[type=password]:visible').count())
+        throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
+      const raw=Buffer.from(JSON.stringify(await profile.context.storageState({indexedDB:true})));
+      if (raw.length>4*1024*1024) throw new RuleError('Trạng thái phiên quá lớn.',413);
+      const nonce=randomBytes(12);
+      const cipher=createCipheriv('aes-256-gcm',key,nonce);
+      cipher.setAAD(Buffer.from(JSON.stringify([id,actor,node,platform])));
+      const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]);
+      raw.fill(0);
+      const sealed=Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]);
+      await transaction(db,async client=>{
+        const updated=await client.query(`UPDATE shop_browser_sessions SET state='REVIEW',sealed_state=$3,
+          expires_at=now()+interval '24 hours' WHERE id=$1 AND owner_node=$2 AND state='LOGIN' AND expires_at>now()`,[id,node,sealed]);
+        if (!updated.rowCount) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',409);
+        await audit(client,actor,'SHOP_BROWSER_SAVED',id,{platform});
+      });
+      await closeProfile(id);
+      return {ok:true};
+    })();
+    running.set(id,operation);
+    try {return await operation;}
+    finally {running.delete(id);}
+  }
+
+  const server=createServer({requestTimeout:12_000},async (req,res)=>{
+    try {
+      if (req.method==='GET'&&req.url==='/ready') return send(res,200,{node});
+      if (req.method!=='POST'||req.url!=='/action') return send(res,404,{message:'Yêu cầu không hợp lệ.'});
+      const {actor,...body}=await payload(req);
+      return send(res,200,await action(actor,body));
+    } catch (error) {
+      const status=error instanceof RuleError?error.status:error instanceof z.ZodError||error instanceof SyntaxError?400:502;
+      send(res,status,{message:error instanceof RuleError?error.message:'Worker chưa xử lý được thao tác trình duyệt.'});
+    }
+  });
+  // A live worker must not be displaced by another process using the same node identity.
+  const {request}=await import('node:http');
+  const occupied=await new Promise<boolean>((resolve,reject)=>{
+    const check=request({socketPath:browserSocket,path:'/ready',timeout:1000},response=>{response.resume();resolve(true);});
+    check.on('timeout',()=>check.destroy());
+    check.on('error',(error:NodeJS.ErrnoException)=>{
+      if (error.code==='ENOENT'||error.code==='ECONNREFUSED') resolve(false);
+      else reject(error);
+    });
+    check.end();
+  });
+  if (occupied) throw new Error('Cổng điều khiển browser đã có worker.');
+  await unlink(browserSocket).catch((error:NodeJS.ErrnoException)=>{if(error.code!=='ENOENT') throw error;});
+  await new Promise<void>((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(browserSocket,resolve);
+  });
+  await chmod(browserSocket,0o600);
+  let maintenance:Promise<unknown>|undefined;
+  const timer=setInterval(()=>{
+    if (maintenance) return;
+    maintenance=(async()=>{
+      await db.query('DELETE FROM shop_browser_sessions WHERE owner_node=$1 AND expires_at<=now()',[node]);
+      for (const id of profiles.keys()) {
+        if (running.has(id)) continue;
+        const result=await db.query(`SELECT 1 FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
+          WHERE s.id=$1 AND s.state='LOGIN' AND s.expires_at>now() AND a.active AND a.role='ADMIN'`,[id]);
+        if (!result.rowCount&&!running.has(id)) await closeProfile(id);
+      }
+    })().catch(()=>console.error('Worker chưa kiểm tra được hạn phiên Seller Center.')).finally(()=>{maintenance=undefined;});
+  },8000);
+  timer.unref();
+  return async()=>{
+    clearInterval(timer);
+    server.close();
+    await Promise.allSettled(running.values());
+    await maintenance;
+    await Promise.all([...profiles.keys()].map(closeProfile));
+  };
+}

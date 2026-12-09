@@ -34,6 +34,7 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/stock/transfers"
                 | "/capabilities"
                 | "/pilots"
+                | "/shop-browser"
         );
     }
     if matches!(
@@ -56,6 +57,8 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/stock/transfers"
             | "/pilots"
             | "/pilots/preview"
+            | "/shop-browser"
+            | "/shop-browser/action"
     ) {
         return true;
     }
@@ -81,6 +84,15 @@ mod tests {
         assert!(!allowed("/capabilities", true));
         assert!(!allowed("/pilots/preview", false));
         assert!(!allowed("/pilots/sessions", true));
+    }
+
+    #[test]
+    fn permits_only_the_shop_browser_json_routes() {
+        assert!(allowed("/shop-browser", false));
+        assert!(allowed("/shop-browser", true));
+        assert!(allowed("/shop-browser/action", true));
+        assert!(!allowed("/shop-browser/action", false));
+        assert!(!allowed("/shop-browser/debug", true));
     }
 }
 

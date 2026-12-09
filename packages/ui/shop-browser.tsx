@@ -1,0 +1,180 @@
+import { useEffect,useRef,useState,type KeyboardEvent,type PointerEvent } from 'react';
+import { api,ApiError } from './api.js';
+import { browserViewport,type BrowserAction,type BrowserGesture,type ShopBrowserFrame,
+  type ShopBrowserSession,type ShopPlatform } from '../contracts/shop-browser.js';
+
+const platforms={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
+type Session=ShopBrowserSession & {online:boolean};
+type BrowserRegistry={available:boolean;sessions:Session[]};
+const time=new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
+const keys=new Set(['Tab','Enter','Escape','Backspace','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown']);
+
+function SellerWindow({session,close,update}:{session:Session;close:()=>void;update:()=>void}) {
+  const [controller]=useState(()=>crypto.randomUUID());
+  const [frame,setFrame]=useState<ShopBrowserFrame>();
+  const [error,setError]=useState('');
+  const [saving,setSaving]=useState(false);
+  const queue=useRef<Promise<unknown>>(Promise.resolve());
+  const waiting=useRef(0);
+  const surface=useRef<HTMLImageElement>(null);
+  const start=useRef<{x:number;y:number}|null>(null);
+  const active=useRef(false);
+  const {id,platform}=session;
+
+  function enqueue<T>(action:BrowserAction,signal?:AbortSignal) {
+    waiting.current++;
+    const result=queue.current.then(()=>active.current&&!signal?.aborted?api<T>('/shop-browser/action',action,signal):undefined);
+    queue.current=result.catch(()=>undefined).finally(()=>{waiting.current--;});
+    return result;
+  }
+
+  useEffect(()=>{
+    const abort=new AbortController();
+    active.current=true;
+    let timer:number;
+    async function refresh() {
+      try {
+        if (!document.hidden&&!waiting.current) {
+          const data=await enqueue<ShopBrowserFrame>({action:'frame',id,controller},abort.signal);
+          if (data&&!abort.signal.aborted) {
+            setFrame(data);
+            setError(previous=>previous.startsWith('Worker')||previous.startsWith('Phiên đang mở')||previous.startsWith('Mất kết nối')?'':previous);
+          }
+        }
+      } catch (failure) {
+        if (abort.signal.aborted) return;
+        if (failure instanceof ApiError&&[401,403,404].includes(failure.status)) {update();close();return;}
+        if (!(failure instanceof ApiError&&failure.status===429)) {setFrame(undefined);setError((failure as Error).message);}
+      }
+      if (!abort.signal.aborted) timer=window.setTimeout(()=>void refresh(),750);
+    }
+    void refresh();
+    return ()=>{active.current=false;abort.abort();window.clearTimeout(timer);};
+  },[id,controller]);
+
+  function send(gesture:BrowserGesture) {
+    if (saving||!frame?.frame||waiting.current>15) return;
+    void enqueue({action:'input',id,controller,gesture}).catch((failure:Error)=>{
+      if (active.current) setError(failure.message);
+    });
+  }
+
+  function point(clientX:number,clientY:number,element:HTMLElement) {
+    const box=element.getBoundingClientRect();
+    return {x:Math.max(0,Math.min(browserViewport.width-1,Math.floor((clientX-box.left)/box.width*browserViewport.width))),
+      y:Math.max(0,Math.min(browserViewport.height-1,Math.floor((clientY-box.top)/box.height*browserViewport.height)))};
+  }
+
+  useEffect(()=>{
+    const image=surface.current;
+    if (!image) return;
+    const scroll=(event:WheelEvent)=>{
+      event.preventDefault();
+      if (!waiting.current) send({type:'scroll',...point(event.clientX,event.clientY,image),delta:Math.max(-900,Math.min(900,Math.round(event.deltaY)))});
+    };
+    image.addEventListener('wheel',scroll,{passive:false});
+    return ()=>image.removeEventListener('wheel',scroll);
+  },[!!frame?.frame,saving]);
+
+  function pointer(event:PointerEvent<HTMLImageElement>) {
+    if (event.button!==0) return;
+    const next=point(event.clientX,event.clientY,event.currentTarget);
+    if (event.type==='pointerdown') {
+      event.currentTarget.focus();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      start.current=next;
+      return;
+    }
+    const from=start.current;
+    start.current=null;
+    if (from) send(Math.hypot(from.x-next.x,from.y-next.y)>8?{type:'drag',...from,to:next}:{type:'click',...next});
+  }
+
+  function keyboard(event:KeyboardEvent<HTMLImageElement>) {
+    // Leave a keyboard route out of the image even when Tab is sent to Seller Center.
+    if (event.altKey||event.nativeEvent.isComposing) return;
+    if ((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='a') {
+      event.preventDefault();send({type:'key',key:'Control+a'});
+    } else if (!event.ctrlKey&&!event.metaKey&&keys.has(event.key)) {
+      event.preventDefault();
+      send({type:'key',key:event.shiftKey&&event.key==='Tab'?'Shift+Tab':event.key} as BrowserGesture);
+    } else if (!event.ctrlKey&&!event.metaKey&&[...event.key].length===1) {
+      event.preventDefault();send({type:'text',text:event.key});
+    }
+  }
+
+  async function save() {
+    setSaving(true);setError('');
+    try {if(await enqueue({action:'save',id,controller})) {close();update();}}
+    catch (failure) {setError((failure as Error).message);}
+    finally {setSaving(false);}
+  }
+
+  return <section className="shop-seller-window" aria-label={'Đăng nhập '+platforms[platform]}>
+    <div className="shop-browser-bar">
+      <strong>{platforms[platform]}{frame?.host?' · '+frame.host:''}</strong>
+      <button onClick={close}>Đóng cửa sổ</button>
+    </div>
+    <p id="shop-browser-guide">Chọn ô trên trang của sàn để nhập, hoặc mở mã QR và quét bằng điện thoại. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {frame?.frame?<img ref={surface} className="shop-browser-frame" draggable={false} tabIndex={0} alt={'Trang Seller Center của '+platforms[platform]}
+      aria-describedby="shop-browser-guide" src={'data:image/jpeg;base64,'+frame.frame} onPointerDown={pointer} onPointerUp={pointer}
+      onPointerCancel={()=>{start.current=null;}} onKeyDown={event=>{
+        if(event.altKey&&event.key==='ArrowDown'){event.preventDefault();document.getElementById('shop-browser-save')?.focus();}
+        else keyboard(event);
+      }} onPaste={event=>{
+        event.preventDefault();
+        const text=event.clipboardData.getData('text');
+        if(text.length&&text.length<=512)send({type:'text',text});
+      }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+  </section>;
+}
+
+export function ShopBrowser() {
+  const [registry,setRegistry]=useState<BrowserRegistry>();
+  const [platform,setPlatform]=useState<ShopPlatform>('TIKTOK_SHOP');
+  const [session,setSession]=useState<Session>();
+  const [error,setError]=useState('');
+  const [busy,setBusy]=useState(false);
+  const reload=()=>void api<BrowserRegistry>('/shop-browser').then(setRegistry).catch((failure:Error)=>setError(failure.message));
+  useEffect(reload,[]);
+
+  async function add() {
+    setBusy(true);setError('');
+    try {
+      const opened=await api<ShopBrowserSession>('/shop-browser',{platform});
+      if (opened.state==='LOGIN') setSession({...opened,online:true});
+      reload();
+    } catch (failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+
+  async function cancel(id:string) {
+    setBusy(true);setError('');
+    try {await api('/shop-browser/action',{action:'cancel',id});if(session?.id===id)setSession(undefined);reload();}
+    catch (failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+
+  return <section className="panel inset">
+    <h2>Thêm shop</h2>
+    <div className="shop-browser-bar">
+      <label>Nền tảng<select value={platform} onChange={event=>setPlatform(event.target.value as ShopPlatform)}>
+        <option value="TIKTOK_SHOP">TikTok Shop</option><option value="SHOPEE">Shopee</option>
+      </select></label>
+      <button className="primary" disabled={busy||!!session||!registry?.available||registry.sessions.some(item=>item.platform===platform)}
+        onClick={()=>void add()}>Mở đăng nhập</button>
+      <button onClick={reload}>Làm mới</button>
+    </div>
+    {registry&&!registry.available&&<p role="status">Worker trình duyệt đang ngoại tuyến.</p>}
+    {error&&<p className="error" role="alert">{error}</p>}
+    {registry?.sessions.map(item=><div className="shop-browser-bar" key={item.id}>
+      <span><strong>{platforms[item.platform]}</strong> · {item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
+        {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
+      {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
+      <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
+    </div>)}
+    {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
+  </section>;
+}

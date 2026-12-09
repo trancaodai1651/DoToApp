@@ -12,6 +12,7 @@ import { Services } from './services.js';
 import { diskInventory } from './disks.js';
 import { FolderReplicas } from './folder-replicas.js';
 import { FolderPairs } from './folder-pairs.js';
+import { browserWorker } from './shop-browser.js';
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -105,6 +106,13 @@ const server=createServer({
     const route=req.method+' '+url.pathname;
     if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
+      case 'GET /shop-browser/ready':
+      case 'POST /shop-browser/action': {
+        const response=await browserWorker(req.method==='POST'?await requestBody(req,8192):undefined);
+        res.writeHead(response.statusCode??502,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});
+        await pipeline(response,res);
+        return;
+      }
       case 'GET /info': {
         await disks().catch(()=>undefined);
         return json(res,200,{id:config.id,roots:await storage.exports(),sync:await replicaStatus()});

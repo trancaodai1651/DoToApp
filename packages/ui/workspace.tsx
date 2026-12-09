@@ -2,6 +2,7 @@ import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
 import { ShopPilot } from './pilots.js';
+import { ShopBrowser } from './shop-browser.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
@@ -321,9 +322,10 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           revision={revision} title="Ánh xạ biến thể" extras={write&&<button onClick={()=>form('Thêm ánh xạ','/mappings',mappingFields)}>+ Ánh xạ</button>}/>
       </>}
       {screen==='Kho & Đơn'&&<>
-        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ',...(write?['Pilot dữ liệu sàn']:[])].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
+        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ',...(admin?['Shop']:[]),...(write?['Pilot dữ liệu sàn']:[])].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
+          stockView==='Shop'?<ShopBrowser/>:
           stockView==='Pilot dữ liệu sàn'?<ShopPilot/>:
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:

@@ -16,6 +16,8 @@ import { HostOps } from './host-ops.js';
 import { FileAccess,grantInput,keyInput,linkInput } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
 import { Pilots } from './pilots.js';
+import { ShopBrowser } from './shop-browser.js';
+import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
@@ -61,7 +63,8 @@ export class Api {
     @Inject(Jobs) private readonly jobs: Jobs, @Inject(Proposals) private readonly proposals: Proposals,
     @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
     @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess,
-    @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs) {}
+    @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs,
+    @Inject(ShopBrowser) private readonly shopBrowser:ShopBrowser) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -77,6 +80,23 @@ export class Api {
   async listPilots(@Req() req:Request) {
     await this.actor(req,operators);
     return this.pilots.list();
+  }
+
+  @Get('shop-browser')
+  async listShopBrowser(@Req() req:Request) {
+    return this.shopBrowser.list((await this.actor(req,admin)).login);
+  }
+
+  @Post('shop-browser')
+  async createShopBrowser(@Req() req:Request,@Body() input:unknown) {
+    const user=await this.actor(req,admin);
+    return this.shopBrowser.create(user.login,z.object({platform:shopPlatform}).strict().parse(input).platform);
+  }
+
+  @Post('shop-browser/action')
+  async actOnShopBrowser(@Req() req:Request,@Body() input:unknown) {
+    const user=await this.actor(req,admin);
+    return this.shopBrowser.action(user.login,browserAction.parse(input));
   }
 
   @Post('pilots/preview')

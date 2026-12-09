@@ -1,5 +1,5 @@
 const commerceRead = {
-  browserLogin: 'not-implemented',
+  browserLogin: 'interactive-pilot',
   identity: 'not-implemented',
   products: 'not-implemented',
   orders: 'manual-export',

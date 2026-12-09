@@ -1,0 +1,48 @@
+import { audit,transaction,type Database } from './db.js';
+import { RuleError } from './fault.js';
+import type { HostOps } from './host-ops.js';
+import type { BrowserAction,ShopBrowserSession,ShopPlatform } from '../../packages/contracts/shop-browser.js';
+
+type Session=ShopBrowserSession & {node:string};
+const columns='id,platform,state,owner_node AS node,expires_at AS "expiresAt"';
+const publicSession=({id,platform,state,expiresAt}:Session):ShopBrowserSession=>({id,platform,state,expiresAt});
+
+export class ShopBrowser {
+  constructor(private readonly db:Database,private readonly hosts:HostOps) {}
+
+  async list(actor:string) {
+    const [nodes,{rows}]=await Promise.all([this.hosts.browserNodes(),this.db.query<Session>(
+      `SELECT ${columns} FROM shop_browser_sessions WHERE actor=$1 AND expires_at>now() ORDER BY created_at`,[actor])]);
+    return {available:nodes.length>0,sessions:rows.map(row=>({...publicSession(row),online:nodes.includes(row.node)}))};
+  }
+
+  async create(actor:string,platform:ShopPlatform) {
+    const {rows:[existing]}=await this.db.query<Session>(`SELECT ${columns} FROM shop_browser_sessions
+      WHERE actor=$1 AND platform=$2 AND expires_at>now()`,[actor,platform]);
+    if (existing) return publicSession(existing);
+    const [node]=await this.hosts.browserNodes();
+    if (!node) throw new RuleError('Worker trình duyệt đang ngoại tuyến.',503);
+    return transaction(this.db,async client=>{
+      await client.query('DELETE FROM shop_browser_sessions WHERE actor=$1 AND platform=$2 AND expires_at<=now()',[actor,platform]);
+      const {rows:[session]}=await client.query<Session>(`INSERT INTO shop_browser_sessions(actor,platform,owner_node)
+        VALUES($1,$2,$3) ON CONFLICT(actor,platform) DO UPDATE SET actor=EXCLUDED.actor RETURNING ${columns}`,[actor,platform,node]);
+      await audit(client,actor,'SHOP_BROWSER_OPEN',session!.id,{platform});
+      return publicSession(session!);
+    });
+  }
+
+  async action(actor:string,action:BrowserAction) {
+    if (action.action==='cancel') {
+      return transaction(this.db,async client=>{
+        const result=await client.query('DELETE FROM shop_browser_sessions WHERE id=$1 AND actor=$2',[action.id,actor]);
+        if (result.rowCount) await audit(client,actor,'SHOP_BROWSER_CANCEL',action.id);
+        return {ok:true};
+      });
+    }
+    const {rows:[session]}=await this.db.query<Session>(`SELECT ${columns} FROM shop_browser_sessions
+      WHERE id=$1 AND actor=$2 AND expires_at>now()`,[action.id,actor]);
+    if (!session) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',404);
+    if (session.state!=='LOGIN') throw new RuleError('Phiên đang chờ xác minh.',409);
+    return this.hosts.json(session.node,'/shop-browser/action',{...action,actor});
+  }
+}

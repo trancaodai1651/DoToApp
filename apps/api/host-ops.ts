@@ -90,6 +90,16 @@ export class HostOps {
     }));
   }
 
+  async browserNodes() {
+    const nodes=await Promise.all(this.targets.map(async ({id})=>{
+      try {
+        const status=await this.json(id,'/shop-browser/ready',undefined,{timeout:2500});
+        return z.object({node:nodeKey}).parse(status).node===id?id:null;
+      } catch {return null;}
+    }));
+    return nodes.filter(node=>node!==null);
+  }
+
   async json(id:string,route:string,payload?:object,options:{limit?:number;signal?:AbortSignal;timeout?:number}={}) {
     const data=payload===undefined?undefined:Buffer.from(JSON.stringify(payload));
     return this.decode(await this.connect(id,route,data===undefined?'GET':'POST',data&&{

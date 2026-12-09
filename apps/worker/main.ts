@@ -17,6 +17,13 @@ function stop() {
 process.on('SIGINT',stop);
 process.on('SIGTERM',stop);
 const folderSyncs=new FolderSyncs(pool,new HostOps());
+let closeShopBrowser:(()=>Promise<void>)|undefined;
+if (process.env.SHOP_BROWSER_NODE) {
+  try {
+    const {startShopBrowser}=await import('./shop-browser.js');
+    closeShopBrowser=await startShopBrowser(pool,process.env.SHOP_BROWSER_NODE);
+  } catch {console.error('Worker trình duyệt chưa sẵn sàng.');}
+}
 const replication=(async ()=>{
   while (!syncShutdown.signal.aborted) {
     try {await folderSyncs.work(syncShutdown.signal);}
@@ -47,6 +54,7 @@ try {
   }
 } finally {
   stop();
+  await closeShopBrowser?.();
   await replication;
   await pool.end();
 }

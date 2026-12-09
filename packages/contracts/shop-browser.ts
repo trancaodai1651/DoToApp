@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+export const shopPlatform=z.enum(['TIKTOK_SHOP','SHOPEE']);
+export type ShopPlatform=z.infer<typeof shopPlatform>;
+export const browserViewport={width:1200,height:800};
+const point={x:z.number().int().min(0).max(browserViewport.width-1),y:z.number().int().min(0).max(browserViewport.height-1)};
+export const browserGesture=z.discriminatedUnion('type',[
+  z.object({type:z.literal('click'),...point}).strict(),
+  z.object({type:z.literal('drag'),...point,to:z.object(point).strict()}).strict(),
+  z.object({type:z.literal('scroll'),...point,delta:z.number().int().min(-900).max(900)}).strict(),
+  z.object({type:z.literal('text'),text:z.string().min(1).max(512)}).strict(),
+  z.object({type:z.literal('key'),key:z.enum(['Tab','Shift+Tab','Enter','Escape','Backspace','Delete','ArrowUp','ArrowDown',
+    'ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Control+a'])}).strict(),
+]);
+export const browserAction=z.discriminatedUnion('action',[
+  z.object({action:z.literal('frame'),id:z.uuid(),controller:z.uuid()}).strict(),
+  z.object({action:z.literal('input'),id:z.uuid(),controller:z.uuid(),gesture:browserGesture}).strict(),
+  z.object({action:z.literal('save'),id:z.uuid(),controller:z.uuid()}).strict(),
+  z.object({action:z.literal('cancel'),id:z.uuid()}).strict(),
+]);
+export type BrowserAction=z.infer<typeof browserAction>;
+export type BrowserGesture=z.infer<typeof browserGesture>;
+export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string};
+export type ShopBrowserFrame={frame:string;host:string};

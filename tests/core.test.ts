@@ -8,6 +8,15 @@ import { setAccount } from '../apps/api/identity.js';
 import { migrate } from '../apps/api/migrate.js';
 import { makeApp } from '../apps/api/server.js';
 import { Jobs } from '../apps/api/jobs.js';
+import { ShopBrowser } from '../apps/api/shop-browser.js';
+import { HostOps } from '../apps/api/host-ops.js';
+
+class BrowserHosts extends HostOps {
+  calls:string[]=[];
+  constructor(private readonly owner:string) {super('');}
+  override async browserNodes() {return [this.owner];}
+  override async json(node:string,route:string) {this.calls.push(node+route);return {ok:true};}
+}
 
 test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng thái và phân quyền', {
   skip:!process.env.TEST_DATABASE_URL,timeout:50_000,
@@ -60,6 +69,19 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
+    assert.equal((await request('/shop-browser',undefined,{cookie:readonly})).status,403);
+    assert.equal((await request('/shop-browser',{platform:'SHOPEE'},{origin:'https://different.invalid'})).status,403);
+    assert.deepEqual(await get('/shop-browser'),{available:false,sessions:[]});
+    const workerA=new BrowserHosts('alpha'),workerB=new BrowserHosts('beta');
+    const firstApi=new ShopBrowser(pool,workerA),secondApi=new ShopBrowser(pool,workerB);
+    const shopSession=await firstApi.create('operator','SHOPEE');
+    assert.equal((await secondApi.create('operator','SHOPEE')).id,shopSession.id);
+    const frame={action:'frame',id:shopSession.id,controller:randomUUID()} as const;
+    await assert.rejects(()=>secondApi.action('reader',frame),{status:404});
+    await secondApi.action('operator',frame);
+    assert.deepEqual(workerB.calls,['alpha/shop-browser/action']);
+    await secondApi.action('operator',{action:'cancel',id:shopSession.id});
+    await assert.rejects(()=>firstApi.action('operator',frame),{status:404});
     const item={name:'Áo',unit:'cái',warehouse:'K1',cost:10000,onHand:20,safety:1,components:[]};
     assert.equal((await request('/stock',{...item,sku:'AO'},{cookie:readonly})).status,403);
     await post('/stock',{...item,sku:'AO'});

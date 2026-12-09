@@ -156,6 +156,11 @@ form label {color:#dce8ff}
 .ops-shared-links label input[type=checkbox]{width:auto;margin-right:.4em}
 .button-link {display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:10px;padding:9px 13px;font-size:.84rem;text-decoration:none;white-space:nowrap;background:#a9c3ff12}
 .button-link:hover {background:#a9c3ff25}
+.shop-browser-bar {display:flex;flex-wrap:wrap;align-items:end;gap:10px;padding:8px 0}
+.shop-browser-bar label {display:grid;gap:6px}
+.shop-seller-window {margin-top:12px;border-top:1px solid var(--line)}
+.shop-browser-frame {display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:10px;margin:10px 0;touch-action:none;user-select:none}
+.shop-browser-frame:focus-visible {outline:2px solid #a6edff;outline-offset:2px}
 @media (max-width:720px) {
   .ops-files {display:block}
   .ops-roots {display:flex;align-items:center;flex-wrap:wrap;gap:7px;border-right:0;border-bottom:1px solid var(--line)}

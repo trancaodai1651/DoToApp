@@ -18,6 +18,7 @@ import { HostOps } from './host-ops.js';
 import { Pilots } from './pilots.js';
 import { FileAccess } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
+import { ShopBrowser } from './shop-browser.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -52,6 +53,7 @@ export async function makeApp(pool: Database) {
       {provide:FileAccess,useValue:new FileAccess(pool,hostOps)},
       {provide:FolderSyncs,useValue:new FolderSyncs(pool,hostOps)},
       {provide:Pilots,useValue:new Pilots(pool)},
+      {provide:ShopBrowser,useValue:new ShopBrowser(pool,hostOps)},
     ],
   })
   class AppModule {}

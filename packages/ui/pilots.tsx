@@ -58,7 +58,8 @@ export function ShopPilot() {
         <tbody>{(Object.keys(commerceLabels) as (keyof typeof commerceLabels)[]).map(key=><tr key={key}>
           <th scope="row">{commerceLabels[key]}</th>
           {(['TIKTOK_SHOP','SHOPEE'] as const).map(platform=><td key={platform}>
-            {support[platform][key]==='manual-export'?'Nhập CSV để đối soát':'Chưa triển khai'}
+            {support[platform][key]==='manual-export'?'Nhập CSV để đối soát':
+              support[platform][key]==='interactive-pilot'?'Đăng nhập thử nghiệm trong tab Shop':'Chưa triển khai'}
           </td>)}
         </tr>)}</tbody>
       </table></div>}
