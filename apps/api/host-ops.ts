@@ -3,7 +3,7 @@ import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
-import { nodeKey,MAX_FILE_BYTES,type Location } from '../../packages/contracts/host-ops.js';
+import { nodeKey,MAX_FILE_BYTES,type Location,type SyncFolderAnchor,type SyncEntry } from '../../packages/contracts/host-ops.js';
 import { RuleError } from './fault.js';
 
 const target=z.object({
@@ -35,7 +35,7 @@ export class HostOps {
     return peers[0]!.id;
   }
 
-  private connect(id:string,route:string,method='GET',body?:{length:number;content:Readable;type:string},signal?:AbortSignal) {
+  private connect(id:string,route:string,method='GET',body?:{length:number;content:Readable;type:string},signal?:AbortSignal,timeout=20_000) {
     const host=this.host(id);
     const url=new URL(route,host.origin);
     const headers:Record<string,string|number>={
@@ -47,7 +47,7 @@ export class HostOps {
     }
     return new Promise<IncomingMessage>((resolve,reject)=>{
       const upstream=request(url,{method,headers,ca:readFileSync(host.certificate),rejectUnauthorized:true,
-        timeout:20_000,...(signal?{signal}:{})},resolve);
+        timeout,...(signal?{signal}:{})},resolve);
       upstream.on('timeout',()=>upstream.destroy());
       upstream.on('error',()=>reject(new RuleError('Máy chủ lưu trữ không phản hồi.',503)));
       if (!body) upstream.end();
@@ -89,20 +89,21 @@ export class HostOps {
     }));
   }
 
-  async json(id:string,route:string,payload?:object,options:{limit?:number;signal?:AbortSignal}={}) {
+  async json(id:string,route:string,payload?:object,options:{limit?:number;signal?:AbortSignal;timeout?:number}={}) {
     const data=payload===undefined?undefined:Buffer.from(JSON.stringify(payload));
     return this.decode(await this.connect(id,route,data===undefined?'GET':'POST',data&&{
       type:'application/json',length:data.length,content:Readable.from([data]),
-    },options.signal),options.limit);
+    },options.signal,options.timeout),options.limit);
   }
 
-  async download(id:string,from:Location,ref?:string,anchor?:{path:string;ref:string},signal?:AbortSignal) {
+  async download(id:string,from:Location,ref?:string,anchor?:{path:string;ref:string},signal?:AbortSignal,seal=false) {
     const search=new URLSearchParams(from);
     if (ref) search.set('ref',ref);
     if (anchor) {
       search.set('anchor',anchor.path);
       search.set('anchorRef',anchor.ref);
     }
+    if (seal) search.set('seal','1');
     const res=await this.connect(id,'/file?'+search,'GET',undefined,signal);
     if (res.statusCode!==200) {
       await this.decode(res);
@@ -144,5 +145,24 @@ export class HostOps {
     } finally {
       content.destroy();
     }
+  }
+
+  async downloadVersion(node:string,folder:SyncFolderAnchor,entry:Extract<SyncEntry,{type:'file'}>,signal:AbortSignal) {
+    const path=[folder.path,entry.path].filter(Boolean).join('/');
+    return this.download(node,{root:folder.root,path},entry.ref,folder,signal,true);
+  }
+
+  async exchange(node:string,target:string,id:string,folder:SyncFolderAnchor,
+    entry:Extract<SyncEntry,{type:'file'}>,expected:string|undefined,signal:AbortSignal) {
+    const content=await this.downloadVersion(node,folder,entry,signal);
+    try {
+      if (Number(content.headers['content-length'])!==entry.size)
+        throw new RuleError('Tệp nguồn đã đổi trong khi đồng bộ.',409);
+      const destination=new URLSearchParams({id,path:entry.path});
+      if (expected) destination.set('expected',expected);
+      return await this.decode(await this.connect(target,'/bidirectional-sync/file?'+destination,'PUT',{
+        type:'application/octet-stream',length:entry.size,content,
+      },signal));
+    } finally {content.destroy();}
   }
 }

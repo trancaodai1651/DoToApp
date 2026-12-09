@@ -1,6 +1,6 @@
 import { createHash,randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { lstat,mkdir,readFile,realpath,rename,statfs,unlink,writeFile } from 'node:fs/promises';
+import { link,lstat,mkdir,readFile,realpath,rename,statfs,unlink,writeFile } from 'node:fs/promises';
 import { dirname,join } from 'node:path';
 import { Transform,type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -131,6 +131,22 @@ export class FolderReplicas {
     const base=await this.job(id);
     const state=entries.flatMap(entry=>entry.type==='file'?[[entry.path,fingerprint(entry)]]:[]);
     await writeReplicaState(join(base,stateName),state);
+    return {ok:true};
+  }
+
+  async snapshot(id:string,name:string,stream:Readable,length:number,verify:()=>Promise<void>) {
+    const base=await this.job(id);
+    const target=join(base,name);
+    const saved=await stat(target);
+    if (saved) {
+      if (!saved.isFile()||saved.nlink!==1||saved.size!==length)
+        throw new HostFault('Bản lưu xung đột có nội dung không hợp lệ.',409);
+      return {ok:true};
+    }
+    await receiveReplica(base,stream,length,async temporary=>{
+      await verify();
+      await link(temporary,target);
+    });
     return {ok:true};
   }
 }

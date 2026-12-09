@@ -224,6 +224,18 @@ export class Api {
     return this.folderSyncs.change(user.login,z.uuid().parse(id),action);
   }
 
+  @Post('files/syncs/:id/mode')
+  async fileSyncMode(@Req() req:Request,@Param('id') id:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.folderSyncs.mode(user.login,z.uuid().parse(id),ops.folderSyncMode.parse(body).direction);
+  }
+
+  @Get('files/syncs/:id/conflicts')
+  async fileSyncConflicts(@Req() req:Request,@Param('id') id:string,@Query('offset') offset:unknown) {
+    await this.actor(req,admin);
+    return this.folderSyncs.conflicts(z.uuid().parse(id),z.coerce.number().int().min(0).max(1_000_000).default(0).parse(offset));
+  }
+
   @Get('files/grants')
   async folderGrants(@Req() req:Request,@Query() query:unknown) {
     await this.actor(req,admin);

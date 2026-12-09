@@ -5,7 +5,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,FOLDER_REPLICA_ROOT,
-  SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,pairedSyncPlan,pairedSyncTransfer,type Location } from '../../packages/contracts/host-ops.js';
+  SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,pairedSyncPlan,pairedSyncTransfer,
+  bidirectionalBind,bidirectionalTransfer,bidirectionalSnapshot,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
 import { diskInventory } from './disks.js';
@@ -116,6 +117,35 @@ const server=createServer({
         return json(res,200,await storage.syncReference(location.parse(query)));
       case 'GET /paired-sync/target':
         return json(res,200,await storage.syncReference(location.parse(query),true));
+      case 'GET /bidirectional-sync/ready':
+        return json(res,200,await storage.syncReference(location.parse(query),true));
+      case 'POST /bidirectional-sync/bind': {
+        const {id,destination,dirs}=bidirectionalBind.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
+        if (destination.root.startsWith('disk-')) await disks();
+        return json(res,200,await pairs.bind(id,destination,dirs));
+      }
+      case 'PUT /bidirectional-sync/file': {
+        const {id,path,expected:targetRef}=bidirectionalTransfer.parse(query);
+        await disks().catch(()=>undefined);
+        if (req.headers['content-type']!=='application/octet-stream')
+          throw new HostFault('Chỉ nhận tải tệp dạng nhị phân.',415);
+        return json(res,200,await pairs.exchange(id,path,targetRef,req,Number(req.headers['content-length'])));
+      }
+      case 'POST /bidirectional-sync/snapshot': {
+        req.socket.setTimeout(130_000);
+        const {id,source,path,ref}=bidirectionalSnapshot.parse(await requestBody(req));
+        if (source.root.startsWith('disk-')) await disks();
+        const file=location.parse({root:source.root,path:[source.path,path].filter(Boolean).join('/')});
+        const anchored={...file,anchor:source.path,anchorRef:source.ref};
+        await verifyAnchor(anchored);
+        const content=await storage.download(file,ref,true);
+        try {
+          return json(res,200,await replicas.snapshot(id,content.name,content.stream,content.size,async()=>{
+            await verifyAnchor(anchored);
+            if ((await storage.object(file)).ref!==ref) throw new HostFault('Phiên bản xung đột đã đổi khi lưu.',409);
+          }));
+        } finally {content.stream.destroy();}
+      }
       case 'POST /paired-sync/plan': {
         const {id,destination,entries}=pairedSyncPlan.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
         if (destination.root.startsWith('disk-')) await disks();
@@ -161,9 +191,9 @@ const server=createServer({
       case 'GET /services': return json(res,200,await services.list());
       case 'GET /object': return json(res,200,await storage.object(location.parse(query)));
       case 'GET /file': {
-        const value=location.extend({...anchors,ref:z.string().max(256).optional()}).parse(query);
+        const value=location.extend({...anchors,ref:z.string().max(256).optional(),seal:z.literal('1').optional()}).parse(query);
         await verifyAnchor(value);
-        const file=await storage.download(value,value.ref);
+        const file=await storage.download(value,value.ref,value.seal==='1');
         try { await verifyAnchor(value); }
         catch (error) {file.stream.destroy();throw error;}
         res.writeHead(200,{'content-type':'application/octet-stream','content-length':file.size,

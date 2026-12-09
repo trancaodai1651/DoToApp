@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { basename, dirname, join, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Transform, type Readable } from 'node:stream';
+import { Transform, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileName,filePath,location,MAX_FILE_BYTES,type FileMutation,type Location,type StorageEntry,type SyncEntry,type SyncFolderAnchor } from '../../packages/contracts/host-ops.js';
 import { diskMounted,diskNavigationBoundary,diskNestedMount,diskPathAllowed,mounts,type DiskVolume } from './disks.js';
@@ -175,14 +175,30 @@ export class Storage {
     return result;
   }
 
-  async download(value:Location,expected?:string) {
+  async download(value:Location,expected?:string,seal=false) {
     const path=await this.resolve(value);
     const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
       const stat=await handle.stat({bigint:true});
       if (!stat.isFile()||stat.nlink!==1n) throw new HostFault('Chỉ tải xuống tệp thường.');
       if (expected&&objectRef(stat)!==expected) throw new HostFault('Tệp trong liên kết đã đổi.',410);
-      return {name:basename(path),size:Number(stat.size),stream:handle.createReadStream()};
+      const stream=handle.createReadStream({autoClose:!seal});
+      if (!seal) return {name:basename(path),size:Number(stat.size),stream};
+      // Withhold the last chunk until the open file still matches the manifest.
+      const verified=Readable.from((async function*(){
+        try {
+          let tail:Buffer|undefined;
+          for await (const chunk of stream) {
+            if (tail) yield tail;
+            tail=chunk;
+          }
+          if (objectRef(await handle.stat({bigint:true}))!==objectRef(stat))
+            throw new HostFault('Tệp nguồn đang thay đổi.',409);
+          if (tail) yield tail;
+        } finally {stream.destroy();await handle.close();}
+      })(),{objectMode:false});
+      verified.once('close',()=>{stream.destroy();void handle.close().catch(()=>undefined);});
+      return {name:basename(path),size:Number(stat.size),stream:verified};
     } catch(error) {
       await handle.close();
       throw error;

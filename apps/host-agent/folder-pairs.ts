@@ -107,4 +107,40 @@ export class FolderPairs {
       return {ok:true};
     });
   }
+
+  async bind(id:string,destination:SyncFolderAnchor,dirs:string[]) {
+    return this.storage.withPairDestination(destination,async scope=>{
+      await replicaSpace(scope.path,0n);
+      for (const dir of dirs) await scope.entry(dir,true);
+      await scope.confirm();
+      const state=await this.replicas.pairState(id);
+      await writeReplicaState(join(state,'two-way.json'),destination);
+      return {ok:true};
+    });
+  }
+
+  async exchange(id:string,path:string,expected:string|undefined,stream:Readable,size:number) {
+    const state=await this.replicas.pairState(id);
+    const destination=syncFolderAnchor.parse(JSON.parse(await readFile(join(state,'two-way.json'),'utf8')));
+    return this.storage.withPairDestination(destination,async scope=>{
+      const target=await scope.entry(path);
+      async function check() {
+        const actual=await currentFile(target,path);
+        if ((actual&&objectRef(actual))!==expected) throw conflict(path);
+      }
+      await check();
+      return receiveReplica(dirname(target),stream,size,async temporary=>{
+        const incoming=await lstat(temporary,{bigint:true});
+        await scope.confirm();
+        if (await scope.entry(path)!==target) throw conflict(path);
+        await check();
+        if (expected) await rename(temporary,target);
+        else {await link(temporary,target);await unlink(temporary);}
+        const installed=await currentFile(target,path);
+        if (!installed||installed.dev!==incoming.dev||installed.ino!==incoming.ino||
+            installed.size!==incoming.size||installed.mtimeNs!==incoming.mtimeNs) throw conflict(path);
+        return {ref:objectRef(installed)};
+      });
+    });
+  }
 }

@@ -22,7 +22,11 @@ export const fileMutation=z.discriminatedUnion('operation',[
 export const serviceAction=z.object({id:nodeKey,action:z.enum(['stop','restart'])}).strict();
 export const mountAction=z.object({root:nodeKey,action:z.enum(['connect','disconnect'])}).strict();
 export const copyRequest=z.object({from:location.extend({node:nodeKey}),to:location.extend({node:nodeKey})}).strict();
-export const folderSyncSource=location.extend({node:nodeKey,destination:location.optional()}).strict();
+export const syncDirection=z.enum(['one-way','two-way']);
+export const folderSyncSource=location.extend({
+  node:nodeKey,destination:location.optional(),direction:syncDirection.optional(),
+}).strict().refine(value=>value.direction!=='two-way'||value.destination!==undefined,'Chọn cả hai thư mục.');
+export const folderSyncMode=z.object({direction:syncDirection}).strict();
 export const folderSyncAction=z.object({action:z.enum(['run','pause','resume','remove'])}).strict();
 export const FOLDER_REPLICA_ROOT='folder-replicas';
 export const SYNC_MANIFEST_LIMIT=32*1024*1024;
@@ -39,14 +43,24 @@ export const syncTransfer=z.object({id:z.uuid(),path:syncPath}).strict();
 export const syncFolderAnchor=location.extend({ref:syncFileRef});
 export const pairedSyncPlan=syncPlan.extend({destination:syncFolderAnchor});
 export const pairedSyncTransfer=syncTransfer.extend({ref:syncFileRef});
+export const bidirectionalBind=z.object({id:z.uuid(),destination:syncFolderAnchor,dirs:z.array(syncPath).max(20_000)}).strict();
+export const bidirectionalTransfer=syncTransfer.extend({expected:syncFileRef.optional()});
+export const bidirectionalSnapshot=z.object({
+  id:z.uuid(),source:syncFolderAnchor,path:syncPath,ref:syncFileRef,
+}).strict();
 export type SyncFolderAnchor=z.infer<typeof syncFolderAnchor>;
 export type SyncEntry=z.infer<typeof syncEntry>;
+export type SyncDirection=z.infer<typeof syncDirection>;
 export type FolderSyncAction=z.infer<typeof folderSyncAction>['action'];
 export type FolderSync={
   id:string;node:string;target:string;targetRoot:string;targetPath:string;root:string;path:string;paired:boolean;
-  state:'pending'|'running'|'ok'|'error'|'paused';
+  direction:SyncDirection;state:'pending'|'running'|'ok'|'conflict'|'error'|'paused';conflicts:number;hasConflictHistory:boolean;
   nextRunAt:string;startedAt:string|null;finishedAt:string|null;lastSuccessAt:string|null;
   lastError:string|null;fileCount:number|null;byteCount:string|null;skippedCount:number|null;
+};
+export type FolderSyncConflict={
+  id:string;path:string;kind:'file'|'type';createdAt:string;resolvedAt:string|null;
+  leftSaved:boolean;rightSaved:boolean;filename:string;
 };
 export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;

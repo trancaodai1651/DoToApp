@@ -11,6 +11,7 @@ import { filePath,type SyncEntry } from '../packages/contracts/host-ops.js';
 import { readPilot } from '../packages/adapters/shop-pilot.js';
 import { contains,effective,type Permission } from '../apps/api/file-access.js';
 import { syncFoldersOverlap } from '../apps/api/folder-syncs.js';
+import { compareSyncVersions } from '../apps/api/bidirectional-sync.js';
 import { diskNavigationBoundary,diskNestedMount,diskPathAllowed,type DiskVolume } from '../apps/host-agent/disks.js';
 
 test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bản xuất trùng',()=>{
@@ -116,6 +117,18 @@ test('lịch cặp nhận diện thư mục lồng nhau qua các vùng lưu tr�
   assert.equal(syncFoldersOverlap(origin,{...child,scope:'/alias/data',ref:'a'}),true);
 });
 
+test('đồng bộ hai chiều nhận thay đổi từ từng máy và tách bản sửa đồng thời để so sánh',()=>{
+  const baseline={leftRef:'a',rightRef:'b'};
+  assert.equal(compareSyncVersions('a','b',baseline,false),'skip');
+  assert.equal(compareSyncVersions('x','b',baseline,false),'left');
+  assert.equal(compareSyncVersions('a','y',baseline,false),'right');
+  assert.equal(compareSyncVersions('x','y',baseline,false),'compare');
+  assert.equal(compareSyncVersions('a','b',undefined,false),'compare');
+  assert.equal(compareSyncVersions('x','b',baseline,true),'compare');
+  assert.equal(compareSyncVersions(undefined,'b',baseline,false),'right');
+  assert.equal(compareSyncVersions('a',undefined,baseline,true),'left');
+});
+
 test('cặp thư mục giữ dữ liệu đích riêng, nhận tệp giống nhau và bảo vệ thay đổi ở đích',
   {skip:process.platform!=='linux'},async context=>{
     const root=await mkdtemp(join(tmpdir(),'doto-paired-test-'));
@@ -157,6 +170,38 @@ test('cặp thư mục giữ dữ liệu đích riêng, nhận tệp giống nha
       await assert.rejects(pairs.plan(id,binding,[]),/Thư mục đích đã đổi/);
     } finally {await rm(root,{recursive:true,force:true});}
   });
+
+test('chép hai chiều xác thực phiên bản đích và lưu nguyên bản xung đột', {skip:process.platform!=='linux'},async context=>{
+  const root=await mkdtemp(join(tmpdir(),'doto-both-test-'));
+  const pairId='60ad1d9b-121a-4fe6-8062-71f880395727',copyId='8f972fc7-be9a-4f77-a5f1-5d34d22673b6';
+  try {
+    const {bsize,bavail}=await statfs(root,{bigint:true});
+    if (bsize*bavail<5n*1024n**3n+32n) {context.skip('Cần dung lượng thử lớn hơn 5 GiB.');return;}
+    const copies=join(root,'replicas'),data=join(root,'data');
+    await mkdir(copies,{mode:0o700});
+    await mkdir(data,{mode:0o700});
+    const storage=new Storage([{id:'data',label:'Test',path:data,writable:true}]);
+    const replicas=new FolderReplicas(copies);
+    const pairs=new FolderPairs(storage,replicas);
+    const dest={root:'data',path:''};
+    const binding={...dest,ref:(await storage.syncReference(dest,true)).ref};
+    await pairs.bind(pairId,binding,['empty']);
+    const asStream=(body:string)=>Readable.from([Buffer.from(body)]);
+    const first=await pairs.exchange(pairId,'note.txt',undefined,asStream('one'),3);
+    await assert.rejects(pairs.exchange(pairId,'note.txt',undefined,asStream('two'),3),/đã được chỉnh sửa/);
+    const file={root:'data',path:'note.txt'};
+    const opened=await storage.download(file,first.ref,true);
+    await replicas.snapshot(copyId,opened.name,opened.stream,opened.size,async()=>{
+      assert.equal((await storage.object(file)).ref,first.ref);
+    });
+    const stale=await storage.download(file,first.ref,true);
+    await pairs.exchange(pairId,'note.txt',first.ref,asStream('two'),3);
+    await assert.rejects(stale.stream.toArray(),/Tệp nguồn đang thay đổi/);
+    await assert.rejects(pairs.exchange(pairId,'note.txt',first.ref,asStream('bad'),3),/đã được chỉnh sửa/);
+    assert.equal(await readFile(join(data,'note.txt'),'utf8'),'two');
+    assert.equal(await readFile(join(copies,copyId,'note.txt'),'utf8'),'one');
+  } finally {await rm(root,{recursive:true,force:true});}
+});
 
 test('nén và khôi phục thư mục lồng nhau trong vùng lưu trữ',{skip:process.platform!=='linux'},async()=>{
   const folder=await mkdtemp(join(tmpdir(),'doto-archive-test-'));
