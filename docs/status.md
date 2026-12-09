@@ -36,3 +36,10 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Lịch native và xác nhận social phát hành, media/pipeline GPU, tích hợp chạy provider AI chính thức và điều phối quota.
 - Chuyển quyền ghi và fencing PostgreSQL khi mất primary, RPO/RTO khi mất toàn bộ host, WAN partition và phép đo tải với hệ thống chỉ còn một máy.
 - Ký và notarize bộ cài, kiểm chạy Intel/Apple Silicon, phát hành và updater ký. Cần thông tin chữ ký nhà phát hành và quyết định môi trường kiểm thử desktop.
+
+## File Station ngày 09/12/2026
+
+- Commit `65e5e3829eb9ef5a995b17125d5095c9865e1b07` chạy trên cả hai IGAM3 M1, cùng archive SHA-256 `941c68668eefb5980f159ec6163c11ef3b3b6d3e09ab895ab7e9060ff5828845`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48285499792) thành công.
+- Trên production đã kiểm danh sách ổ vật lý và phân vùng của cả hai máy, quyền thư mục đọc/ghi/chặn, khách mở và tải bằng liên kết, lọc các vùng con có quyền riêng, thu hồi liên kết và link tệp bị vô hiệu khi tệp đã đổi. Trên Edge đã kiểm tạo và thu hồi link từ giao diện.
+- Lịch 5 phút đã tự chạy cả hai chiều. Đối chiếu SHA-256 cho bản sao trên từng máy, xác minh phiên bản cũ được giữ khi sửa và bản sao vẫn còn khi xóa tệp thử ở nguồn.
+- Đã mount và đọc SMB lẫn WebDAV trên dữ liệu tổng hợp loopback. Đã kiểm unit DotoApp gắn rồi tháo nguồn WebDAV. Production đang dùng các vùng dữ liệu cục bộ, theo ưu tiên ổ cứng gắn trực tiếp. Mô tả cấu hình trong [runbook](runbooks/host-operations.md).
