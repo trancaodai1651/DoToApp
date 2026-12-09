@@ -80,3 +80,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Bản `ae8f661636e437041346bd54524bb879ae23c9ce` chạy trên hai IGAM3 M1 với SHA-256 archive `c44698dde19d2f7e1b0fe476ff2505649af764014119bc4051e713245516952c`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48393038680) đã kiểm kiểu, chạy 16 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
 - Tệp mẫu có ba phiên bản từ lượt đầu và hai lần sửa lần lượt trên hai máy, với 0 xung đột. Lượt không đổi dữ liệu giữ nguyên số phiên bản. Qua Edge production đã mở lịch sử từ máy thứ hai, xem trước và khôi phục phiên bản đầu tiên về tên gốc trên cả hai máy. Lượt đồng bộ bình thường sau đó giữ đúng nội dung đã khôi phục. Đã dọn lịch và dữ liệu mẫu.
+
+### Lịch sử tệp đã xóa
+
+- Bản `759aa403f1c8300d36143e3b8ef94867cb3e7b74` chạy trên hai IGAM3 M1 với SHA-256 archive `c1034885780dd5efa00f65fe64f1fff6f2824b8e9836e65f0a9b2dfb83165826`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48423224908) đã chạy kiểm kiểu, kiểm thử và đóng gói thành công.
+- Qua Edge production đã tìm bản lưu khi tệp và thư mục con đều mất trên hai máy trong lúc lịch tạm dừng. Đã xem trước bản cũ và khôi phục đúng tên, đường dẫn và nội dung trên cả hai máy. Tệp rời danh sách sau khôi phục và lịch sử còn nguyên. Đã kiểm tệp chỉ mất một bên, tìm không phân biệt hoa thường và đường dẫn đang có thư mục. Đã dọn lịch và dữ liệu mẫu.
