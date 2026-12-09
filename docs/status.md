@@ -48,3 +48,9 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Bản `f0b4b5f898dbd1365a0c639e5208ac09da6bdbec` chạy trên cả hai IGAM3 M1. Archive có SHA-256 `8960ea60ee73c8ee7a6eb6f3ef9aada839c067ecc7ee20bee1e8f47b5561c75c`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48288407168) đã chạy kiểm kiểu, kiểm thử với PostgreSQL và đóng gói thành công.
 - Đã kiểm bằng Edge đường dẫn **Tệp → máy chủ → Ổ nvme0n1 → home → trancaodai** trên cả hai máy. Qua HTTPS production, đã tạo thư mục ngoài DotoData rồi tải lên, tải xuống, đổi tên, đưa vào thùng rác và khôi phục tệp thử trên mỗi ổ. Đã xác minh truy cập trực tiếp vào thư mục hệ thống, khóa SSH và đường dẫn đi vòng qua quyền của DotoData bị từ chối. Xem phạm vi và quyền ghi trong [runbook](runbooks/host-operations.md).
+
+### Lịch đồng bộ thư mục được chọn
+
+- Bản `910349a77ecde32f5fa683329585ab76a84f10bf` chạy trên hai IGAM3 M1 với SHA-256 archive `8261f64abafeace6e927f36986cdf98e747d73cf679ba2ef540710884d77ab21`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48299726637) kiểm kiểu, 11 bài kiểm thử gồm PostgreSQL và đóng gói thành công.
+- Đã tạo lịch từ Edge cho thư mục mẫu ngoài DotoData trên mỗi máy, kiểm trạng thái theo thư mục và mở bản sao chỉ đọc ở máy còn lại. Lượt tự động kế tiếp chép tệp đổi nội dung cùng kích thước và giữ bản sao của tệp đã xóa ở nguồn. Đối chiếu SHA-256 của tệp 65 MiB, xác minh bỏ qua tệp ẩn, tạm dừng, báo lỗi khi mất đường dẫn nguồn và chạy lại thành công. Đã bỏ lịch và dọn riêng dữ liệu mẫu sau thử nghiệm.
+- Lượt rsync DotoData cũ ngày 09/12/2026 lúc 19:20 giờ Việt Nam báo thành công trên cả hai máy. Xem [runbook](runbooks/host-operations.md) để biết cách bật lịch cho thư mục và giới hạn của mỗi lượt.
