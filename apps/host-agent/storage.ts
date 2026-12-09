@@ -1,4 +1,4 @@
-import { constants, createWriteStream } from 'node:fs';
+import { constants, createWriteStream,type BigIntStats } from 'node:fs';
 import { chmod, cp, link, lstat, mkdir, mkdtemp, open, opendir, readFile, realpath, rename, rm, statfs, unlink, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,20 +12,34 @@ export class HostFault extends Error {
   constructor(message:string, readonly status=400) { super(message); }
 }
 
-export type ExportedRoot={id:string;label:string;path:string;writable:boolean};
+export type ExportedRoot={id:string;label:string;path:string;writable:boolean;kind?:'local'|'replica'|'smb'|'webdav';mountId?:string};
+export type FileRef={type:'file'|'directory';name:string;ref:string;size:number;rootKind:string};
 const trashName='.dotoapp-trash';
 const missing=(error:unknown)=>error instanceof Error&&'code' in error&&error.code==='ENOENT';
 const exec=promisify(execFile);
+function objectRef(info:BigIntStats) {
+  return [info.dev,info.ino,info.birthtimeNs,...(info.isDirectory()?[]:[info.size,info.ctimeNs,info.mtimeNs])].join(':');
+}
 
 export class Storage {
   private serial:Promise<unknown>=Promise.resolve();
 
   constructor(private readonly roots:ExportedRoot[]) {}
 
+  private async mounted(root:ExportedRoot) {
+    if (root.kind!=='smb'&&root.kind!=='webdav') return true;
+    const {stdout}=await exec('/usr/bin/findmnt',['-rn','--mountpoint',root.path,'-o','FSTYPE'],{timeout:3000})
+      .catch(()=>({stdout:''}));
+    return /^(fuse\.rclone|cifs|smb3|fuse\.davfs|davfs)$/m.test(stdout.trim());
+  }
+
   async exports() {
-    return Promise.all(this.roots.map(async ({id,label,path,writable})=>{
-      const {bsize,bavail,blocks}=await statfs(path).catch(()=>({bsize:0,bavail:0,blocks:0}));
-      return {id,label,writable,capacity:bsize*blocks,available:bsize*bavail};
+    return Promise.all(this.roots.map(async root=>{
+      const {id,label,path,writable,kind='local'}=root;
+      const online=await this.mounted(root);
+      const empty={bsize:0,bavail:0,blocks:0};
+      const {bsize,bavail,blocks}=online?await statfs(path).catch(()=>empty):empty;
+      return {id,label,writable,kind,online,mountable:Boolean(root.mountId),capacity:bsize*blocks,available:bsize*bavail};
     }));
   }
 
@@ -36,8 +50,16 @@ export class Storage {
     return root;
   }
 
+  mountUnit(id:string) {
+    const root=this.root(id);
+    if ((root.kind!=='smb'&&root.kind!=='webdav')||!root.mountId)
+      throw new HostFault('Nguồn này không có cấu hình gắn từ xa.',403);
+    return 'dotoapp-remote@'+root.mountId+'.service';
+  }
+
   private async resolve(value:Location,{newEntry=false,writable=false}={}) {
     const root=this.root(value.root,writable);
+    if (!await this.mounted(root)) throw new HostFault('Nguồn SMB/WebDAV chưa được gắn.',503);
     const base=await realpath(root.path);
     let current=base;
     const parts=value.path?value.path.split('/'):[];
@@ -105,17 +127,28 @@ export class Storage {
     return result;
   }
 
-  async download(value:Location) {
+  async download(value:Location,expected?:string) {
     const path=await this.resolve(value);
     const handle=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
     try {
-      const stat=await handle.stat();
-      if (!stat.isFile()||stat.nlink!==1) throw new HostFault('Chỉ tải xuống tệp thường.');
-      return {name:basename(path),size:stat.size,stream:handle.createReadStream()};
+      const stat=await handle.stat({bigint:true});
+      if (!stat.isFile()||stat.nlink!==1n) throw new HostFault('Chỉ tải xuống tệp thường.');
+      if (expected&&objectRef(stat)!==expected) throw new HostFault('Tệp trong liên kết đã đổi.',410);
+      return {name:basename(path),size:Number(stat.size),stream:handle.createReadStream()};
     } catch(error) {
       await handle.close();
       throw error;
     }
+  }
+
+  async object(value:Location):Promise<FileRef> {
+    const path=await this.resolve(value);
+    const info=await lstat(path,{bigint:true});
+    const directory=info.isDirectory();
+    if (!directory&&(!info.isFile()||info.nlink!==1n)) throw new HostFault('Mục không hỗ trợ chia sẻ.',403);
+    const root=this.root(value.root);
+    return {type:directory?'directory':'file',name:value.path?basename(path):root.label,
+      ref:objectRef(info),size:Number(info.size),rootKind:root.kind??'local'};
   }
 
   upload(value:Location,stream:Readable,length:number) {

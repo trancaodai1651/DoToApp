@@ -7,6 +7,7 @@ import test from 'node:test';
 import { Storage } from '../apps/host-agent/storage.js';
 import { filePath } from '../packages/contracts/host-ops.js';
 import { readPilot } from '../packages/adapters/shop-pilot.js';
+import { contains,effective,type Permission } from '../apps/api/file-access.js';
 
 test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bản xuất trùng',()=>{
   const header='Order ID,SKU ID,Quantity,Order Status,Recipient,Phone #';
@@ -17,6 +18,19 @@ test('lưu dữ liệu tối thiểu từ CSV TikTok Shop và nhận dạng bả
   assert.equal(pilot.fingerprint,readPilot('TIKTOK_SHOP',[header,second,first].join('\n')).fingerprint);
   assert.doesNotMatch(JSON.stringify(pilot.records),/0900000000|Người thử nghiệm/);
   assert.throws(()=>readPilot('SHOPEE',[header,first].join('\n')));
+});
+
+test('quyền thư mục lấy quy tắc gần nhất và chỉ khớp theo thành phần đường dẫn',()=>{
+  const grants:{path:string;permission:Permission}[]=[
+    {path:'Hồ sơ',permission:'WRITE'},
+    {path:'Hồ sơ/Kín',permission:'DENY'},
+    {path:'Hồ sơ/Kín/Chia sẻ',permission:'READ'},
+  ];
+  assert.equal(effective(grants,'Hồ sơ/Ảnh/tệp.jpg'),'WRITE');
+  assert.equal(effective(grants,'Hồ sơ/Kín/tệp.txt'),'DENY');
+  assert.equal(effective(grants,'Hồ sơ/Kín/Chia sẻ/kết quả.txt'),'READ');
+  assert.equal(effective(grants,'Hồ sơ khác/tệp.txt'),'DENY');
+  assert.equal(contains('a/b','a/b2/file'),false);
 });
 
 test('tải lên độc quyền và khôi phục trong vùng chia sẻ, chặn liên kết tượng trưng',async()=>{

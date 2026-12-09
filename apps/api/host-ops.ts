@@ -88,8 +88,14 @@ export class HostOps {
     }));
   }
 
-  async download(id:string,from:Location) {
-    const res=await this.connect(id,'/file?'+new URLSearchParams(from));
+  async download(id:string,from:Location,ref?:string,anchor?:{path:string;ref:string}) {
+    const search=new URLSearchParams(from);
+    if (ref) search.set('ref',ref);
+    if (anchor) {
+      search.set('anchor',anchor.path);
+      search.set('anchorRef',anchor.ref);
+    }
+    const res=await this.connect(id,'/file?'+search);
     if (res.statusCode!==200) {
       await this.decode(res);
       throw new RuleError('Không thể mở tệp.',502);

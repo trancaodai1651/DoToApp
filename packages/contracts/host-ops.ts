@@ -20,6 +20,7 @@ export const fileMutation=z.discriminatedUnion('operation',[
   location.extend({operation:z.literal('chmod'),mode:z.string().regex(/^[0-7][0145][0145]$/)}),
 ]);
 export const serviceAction=z.object({id:nodeKey,action:z.enum(['stop','restart'])}).strict();
+export const mountAction=z.object({root:nodeKey,action:z.enum(['connect','disconnect'])}).strict();
 export const copyRequest=z.object({from:location.extend({node:nodeKey}),to:location.extend({node:nodeKey})}).strict();
 export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;

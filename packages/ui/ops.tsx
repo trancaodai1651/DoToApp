@@ -1,10 +1,14 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import type { ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
+import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
 
-type Root={id:string;label:string;writable:boolean;capacity:number;available:number};
-type Node={id:string;label:string;available:boolean;info:{roots:Root[]}|null};
-type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean};
+type Root={id:string;label:string;writable:boolean;capacity:number;available:number;kind?:string;online?:boolean;mountable?:boolean};
+type Bookmark={root:string;path:string;permission:'READ'|'WRITE'};
+type ReplicaState={state:'ok'|'error';lastSuccess:string|null;finishedAt:string};
+type Node={id:string;label:string;available:boolean;info:{roots:Root[];sync?:ReplicaState|null}|null;bookmarks?:Bookmark[]};
+type Listing={entries:StorageEntry[];nextOffset:number|null;truncated:boolean;writable:boolean};
+type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(string|null)[];fsavail?:number|null;'fsuse%'?:string|null;children?:Disk[]};
 type TrashEntry={ticket:string;path:string;at:string};
 type Prompt={title:string;body:ReactNode};
 
@@ -71,8 +75,8 @@ function Destination({nodes,node,root,path,cross}:{nodes:Node[];node:string;root
   </>;
 }
 
-export function FileStation({revision}:{revision:number}) {
-  const [refresh,setRefresh]=useState(0),[selected,setSelected]=useState(''),[root,setRoot]=useState(''),[path,setPath]=useState('');
+export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
+  const [refresh,setRefresh]=useState(0),[selected,setSelected]=useState(''),[root,setRoot]=useState(''),[chosenPath,setPath]=useState<string|null>(null);
   const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[recursive,setRecursive]=useState(false);
   const [offset,setOffset]=useState(0),[trash,setTrash]=useState(false);
   const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
@@ -80,11 +84,18 @@ export function FileStation({revision}:{revision:number}) {
   const server=nodes.data?.find(node=>node.id===selected)??nodes.data?.find(node=>node.available)??nodes.data?.[0];
   const roots=server?.info?.roots??[];
   const volume=roots.find(item=>item.id===root)??roots[0];
+  const shortcuts=server?.bookmarks?.filter(item=>item.root===volume?.id)??[];
+  const path=chosenPath??shortcuts[0]?.path??'';
+  const visibleBase=admin?'':shortcuts.filter(item=>!item.path||path===item.path||path.startsWith(item.path+'/'))
+    .sort((left,right)=>left.path.length-right.path.length)[0]?.path??path;
   const prefix=server?'/hosts/'+server.id:null;
   const directory=volume?new URLSearchParams({root:volume.id,path,q:search,offset:String(offset),recursive:recursive?'1':'0'}):null;
   const listing=resource<Listing>(prefix&&directory&&!trash?prefix+'/files?'+directory:null,revision+refresh);
   const discarded=resource<TrashEntry[]>(prefix&&volume&&trash?prefix+'/trash?root='+encodeURIComponent(volume.id):null,revision+refresh);
-  function navigate(folder:string) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
+  const disks=resource<{blockdevices:Disk[]}>(prefix&&admin?prefix+'/disks':null,revision+refresh);
+  const writable=Boolean(volume?.writable&&(admin||listing.data?.writable));
+  const manage=admin&&volume?.kind!=='replica';
+  function navigate(folder:string|null) {setPath(folder);setQuery('');setSearch('');setOffset(0);setTrash(false);}
   const saved=(message='Đã cập nhật.')=>{setRefresh(value=>value+1);setNotice(message);setPrompt(null);};
   const address=(entry:string)=>new URLSearchParams({root:volume!.id,path:entry});
   const getFile=(entry:string)=>'/api'+prefix+'/file?'+address(entry);
@@ -141,25 +152,53 @@ export function FileStation({revision}:{revision:number}) {
   if (nodes.error) return <p className="error" role="alert">{nodes.error}</p>;
   if (!server) return <p className="notice">Chưa cấu hình máy chủ lưu trữ.</p>;
   const parts=path?path.split('/'):[];
+  const hidden=visibleBase?visibleBase.split('/').length:0;
+  const diskRows=(disks.data?.blockdevices??[]).flatMap(function rows(disk):Disk[]{return [disk,...(disk.children??[]).flatMap(rows)];});
   return <>
-    <Nodes nodes={nodes.data??[]} active={server.id} pick={id=>{setSelected(id);setRoot('');navigate('');setNotice('');}}/>
+    <Nodes nodes={nodes.data??[]} active={server.id} pick={id=>{setSelected(id);setRoot('');navigate(null);setNotice('');}}/>
+    {admin&&<details className="panel ops-disk-list">
+      <summary>Ổ đĩa và phân vùng · {server.label}</summary>
+      {disks.error&&<p className="error inset" role="alert">{disks.error}</p>}
+      <div className="table-scroll"><table><thead><tr><th>Thiết bị</th><th>Loại</th><th>Dung lượng</th><th>Còn trống</th><th>Hệ tệp</th><th>Điểm gắn</th></tr></thead>
+        <tbody>{diskRows.map(disk=><tr key={disk.name}><td>{disk.name}</td><td>{{disk:'Ổ đĩa',part:'Phân vùng'}[disk.type]??disk.type}</td>
+          <td>{size(disk.size)}</td><td>{disk.fsavail==null?'—':size(disk.fsavail)}</td>
+          <td>{disk.fstype??'—'}</td><td>{disk.mountpoints?.filter(Boolean).join(', ')||'—'}</td></tr>)}
+          {!diskRows.length&&<tr><td colSpan={6} className="empty">{disks.loading?'Đang đọc thông tin ổ đĩa…':'Chưa có dữ liệu ổ đĩa'}</td></tr>}
+        </tbody></table></div>
+    </details>}
+    {admin&&server.info?.sync&&<p className={'notice '+(server.info.sync.state==='error'?'error':'')} role="status">
+      Bản sao tệp {server.info.sync.state==='ok'?'đã đồng bộ':'đang gặp lỗi'}
+      {server.info.sync.lastSuccess?' · Lần thành công '+formatDate.format(new Date(server.info.sync.lastSuccess)):''}
+    </p>}
     {notice&&<p className="notice" role="status">{notice}</p>}
     <section className="panel ops-files">
       <aside className="ops-roots"><h2>Vùng lưu trữ</h2>
-        {roots.map(item=><button key={item.id} aria-pressed={item.id===volume?.id} onClick={()=>{setRoot(item.id);navigate('');}}>
-          <strong>{item.label}</strong><small>{item.capacity?size(item.available)+' khả dụng':(item.writable?'Đọc và ghi':'Chỉ đọc')}</small>
+        {roots.map(item=><button key={item.id} aria-pressed={item.id===volume?.id} onClick={()=>{setRoot(item.id);navigate(null);}}>
+          <strong>{item.label}</strong><small>{item.online===false?'Chưa gắn':item.capacity?size(item.available)+' khả dụng':(item.writable?'Đọc và ghi':'Chỉ đọc')}</small>
         </button>)}
+        {!admin&&shortcuts.map(item=><button key={item.path} aria-pressed={item.path===path} onClick={()=>navigate(item.path)}>
+          {item.path||'Toàn bộ vùng chia sẻ'}</button>)}
         {!roots.length&&<p>Chưa có vùng chia sẻ.</p>}
       </aside>
       <div className="ops-file-content">
         {volume&&<>
           <header className="ops-toolbar">
-            <nav className="ops-crumbs" aria-label="Đường dẫn thư mục"><button onClick={()=>navigate('')}>{volume.label}</button>
-              {parts.map((part,index)=><button key={index} onClick={()=>navigate(parts.slice(0,index+1).join('/'))}>› {part}</button>)}
+            <nav className="ops-crumbs" aria-label="Đường dẫn thư mục"><button onClick={()=>navigate(visibleBase)}>{visibleBase||volume.label}</button>
+              {parts.slice(hidden).map((part,index)=><button key={index} onClick={()=>navigate(parts.slice(0,index+hidden+1).join('/'))}>› {part}</button>)}
             </nav>
             <div className="ops-actions">
-              <button aria-pressed={trash} onClick={()=>{setTrash(!trash);setOffset(0);}}>Thùng rác</button>
-              {!trash&&volume.writable&&<>
+              {admin&&volume.writable&&<button aria-pressed={trash} onClick={()=>{setTrash(!trash);setOffset(0);}}>Thùng rác</button>}
+              {manage&&!trash&&volume.online!==false&&<>
+                <button onClick={()=>setPrompt({title:'Quyền thư mục',body:<FolderPermissions target={{node:server.id,root:volume.id,path}}/>})}>Quyền thư mục</button>
+                <button onClick={()=>setPrompt({title:'Chia sẻ thư mục',body:<CreateFileLink target={{node:server.id,root:volume.id,path}}/>})}>Chia sẻ thư mục</button>
+              </>}
+              {admin&&<button onClick={()=>setPrompt({title:'Liên kết đã tạo',body:<ManageFileLinks/>})}>Liên kết</button>}
+              {admin&&volume.mountable&&<button onClick={()=>setPrompt({
+                title:volume.online?'Ngắt nguồn từ xa':'Kết nối nguồn từ xa',
+                body:<ActionForm label={volume.online?'Ngắt kết nối':'Kết nối'} saved={()=>saved('Đã gửi thao tác. Tải lại để xem trạng thái gắn.')}
+                  run={()=>api(prefix+'/mount',{root:volume.id,action:volume.online?'disconnect':'connect'})}><p>{volume.label}</p></ActionForm>,
+              })}>{volume.online?'Ngắt nguồn':'Gắn nguồn'}</button>}
+              {!trash&&writable&&<>
                 <button onClick={()=>setPrompt({title:'Tạo thư mục',body:<ActionForm label="Tạo thư mục" saved={()=>saved()}
                   run={data=>mutation({operation:'mkdir',path:join(String(data.get('name')))})}>
                   <label>Tên thư mục<input name="name" required/></label></ActionForm>})}>Tạo thư mục</button>
@@ -189,10 +228,12 @@ export function FileStation({revision}:{revision:number}) {
                 <td><code>{entry.mode}</code></td><td><div className="row-actions">
                   {entry.type==='file'&&<a className="button-link" href={getFile(entry.path)} download={entry.name}>Tải</a>}
                   <button onClick={()=>move(entry,'copy')}>Sao chép</button>
-                  {volume.writable&&<><button onClick={()=>move(entry,'move')}>Di chuyển</button>
+                  {manage&&<button onClick={()=>setPrompt({title:'Chia sẻ · '+entry.name,body:
+                    <CreateFileLink target={{node:server.id,root:volume.id,path:entry.path}}/>})}>Chia sẻ</button>}
+                  {writable&&<><button onClick={()=>move(entry,'move')}>Di chuyển</button>
                     <button onClick={()=>archive(entry,entry.type==='file'&&entry.name.endsWith('.tar.gz')?'extract':'archive')}>
                       {entry.type==='file'&&entry.name.endsWith('.tar.gz')?'Giải nén':'Nén'}</button>
-                    <button onClick={()=>permissions(entry)}>Quyền</button>
+                    {admin&&<button onClick={()=>permissions(entry)}>Quyền Unix</button>}
                     <button onClick={()=>setPrompt({title:'Chuyển vào thùng rác',body:<ActionForm label="Chuyển vào thùng rác"
                       run={()=>mutation({operation:'trash',path:entry.path})} saved={()=>saved()}><p>{entry.name}</p></ActionForm>})}>Bỏ vào rác</button></>}
                 </div></td></tr>)}

@@ -16,6 +16,7 @@ import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
 import { HostOps } from './host-ops.js';
 import { Pilots } from './pilots.js';
+import { FileAccess } from './file-access.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -35,6 +36,7 @@ class HttpErrors implements ExceptionFilter {
 }
 
 export async function makeApp(pool: Database) {
+  const hostOps=new HostOps();
   @Module({
     controllers:[Api],
     providers:[
@@ -45,7 +47,8 @@ export async function makeApp(pool: Database) {
       {provide:Jobs,useValue:new Jobs(pool)},
       {provide:Proposals,useValue:new Proposals(pool)},
       {provide:Transfers,useValue:new Transfers(pool)},
-      {provide:HostOps,useValue:new HostOps()},
+      {provide:HostOps,useValue:hostOps},
+      {provide:FileAccess,useValue:new FileAccess(pool,hostOps)},
       {provide:Pilots,useValue:new Pilots(pool)},
     ],
   })

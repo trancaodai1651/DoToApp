@@ -300,7 +300,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.filter(([name])=>name!=='Tệp'||admin).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+      <p>{group.label}</p>{group.items.map(([name,icon])=><button key={name} className={screen===name?'selected':''}
         aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
@@ -344,7 +344,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         <p>{member.login} · {{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</p>
         {!('__TAURI_INTERNALS__' in window)&&<PasswordForm changed={signOut}/>}
         <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
-      {screen==='Tệp'&&admin&&<FileStation revision={revision}/>}
+      {screen==='Tệp'&&<FileStation revision={revision} admin={admin}/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"

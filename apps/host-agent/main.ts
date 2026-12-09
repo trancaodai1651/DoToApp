@@ -2,9 +2,11 @@ import { createServer } from 'node:https';
 import type { IncomingMessage,ServerResponse } from 'node:http';
 import { readFile,realpath,lstat } from 'node:fs/promises';
 import { timingSafeEqual } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
-import { fileMutation,fileQuery,location,nodeKey,serviceAction } from '../../packages/contracts/host-ops.js';
+import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
 
@@ -13,7 +15,9 @@ const config=z.object({
   host:z.string().min(1),port:z.number().int().min(1024).max(65535),id:nodeKey,
   cert:z.string(),key:z.string(),tokenFile:z.string(),
   peers:z.array(z.string()).min(1).max(12),
-  roots:z.array(z.object({id:nodeKey,label:z.string(),path:z.string().startsWith('/'),writable:z.boolean()})).max(20),
+  roots:z.array(z.object({id:nodeKey,label:z.string(),path:z.string().startsWith('/'),writable:z.boolean(),
+    kind:z.enum(['local','replica','smb','webdav']).optional(),mountId:nodeKey.optional()})).max(20),
+  syncStatus:z.string().startsWith('/').optional(),
   services:z.array(z.object({
     id:nodeKey,label:z.string(),scope:z.enum(['system','user','managed']),unit:z.string().regex(/^[a-zA-Z0-9_.@:-]+$/),
     commands:z.object({status:args,stop:args,restart:args}).optional(),
@@ -31,6 +35,34 @@ const services=new Services(config.services);
 const token=(await readFile(config.tokenFile,'utf8')).trim();
 if (!/^[A-Za-z0-9_-]{40,128}$/.test(token)) throw new Error('Token máy chủ không hợp lệ.');
 const expected=Buffer.from('Bearer '+token);
+const exec=promisify(execFile);
+
+async function disks() {
+  const {stdout}=await exec('/usr/bin/lsblk',['-J','-b','-o','NAME,TYPE,SIZE,FSTYPE,MOUNTPOINTS,FSAVAIL,FSUSE%','-e','7'],
+    {timeout:4000,maxBuffer:262_144});
+  return JSON.parse(stdout) as unknown;
+}
+
+const syncSchema=z.object({state:z.enum(['ok','error']),finishedAt:z.iso.datetime(),lastSuccess:z.iso.datetime().nullable()});
+
+async function replicaStatus() {
+  if (!config.syncStatus) return null;
+  try {
+    return syncSchema.parse(JSON.parse(await readFile(config.syncStatus,'utf8')));
+  } catch { return null; }
+}
+
+const anchors={anchor:filePath.optional(),anchorRef:z.string().max(256).optional()};
+async function verifyAnchor(value:Location & {anchor?:string;anchorRef?:string}) {
+  if (value.anchor===undefined&&value.anchorRef===undefined) return;
+  if (!value.anchorRef||value.anchor===undefined||
+      (value.anchor!==''&&value.path!==value.anchor&&!value.path.startsWith(value.anchor+'/'))) {
+    throw new HostFault('Vị trí nằm ngoài thư mục chia sẻ.',403);
+  }
+  const entry=await storage.object({root:value.root,path:value.anchor});
+  if (entry.type!=='directory'||entry.ref!==value.anchorRef)
+    throw new HostFault('Thư mục trong liên kết đã đổi.',410);
+}
 
 function json(res:ServerResponse,status:number,value:unknown) {
   res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff'});
@@ -62,12 +94,24 @@ const server=createServer({
     const query=Object.fromEntries(url.searchParams);
     const route=req.method+' '+url.pathname;
     switch (route) {
-      case 'GET /info': return json(res,200,{id:config.id,roots:await storage.exports()});
-      case 'GET /files': return json(res,200,await storage.list(fileQuery.parse(query)));
+      case 'GET /info': return json(res,200,{id:config.id,roots:await storage.exports(),sync:await replicaStatus()});
+      case 'GET /disks': return json(res,200,await disks());
+      case 'GET /files': {
+        const value=fileQuery.extend(anchors).parse(query);
+        await verifyAnchor(value);
+        const listing=await storage.list(value);
+        await verifyAnchor(value);
+        return json(res,200,listing);
+      }
       case 'GET /trash': return json(res,200,await storage.trashList(nodeKey.parse(query.root)));
       case 'GET /services': return json(res,200,await services.list());
+      case 'GET /object': return json(res,200,await storage.object(location.parse(query)));
       case 'GET /file': {
-        const file=await storage.download(location.parse(query));
+        const value=location.extend({...anchors,ref:z.string().max(256).optional()}).parse(query);
+        await verifyAnchor(value);
+        const file=await storage.download(value,value.ref);
+        try { await verifyAnchor(value); }
+        catch (error) {file.stream.destroy();throw error;}
         res.writeHead(200,{'content-type':'application/octet-stream','content-length':file.size,
           'x-doto-filename':encodeURIComponent(file.name),'cache-control':'no-store','x-content-type-options':'nosniff'});
         await pipeline(file.stream,res);
@@ -82,6 +126,10 @@ const server=createServer({
       case 'POST /service': {
         const choice=serviceAction.parse(await requestBody(req));
         return json(res,200,await services.change(choice.id,choice.action));
+      }
+      case 'POST /mount': {
+        const choice=mountAction.parse(await requestBody(req));
+        return json(res,200,await services.mount(storage.mountUnit(choice.root),choice.action));
       }
       default: return json(res,404,{message:'Không tìm thấy chức năng.'});
     }

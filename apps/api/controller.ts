@@ -13,6 +13,7 @@ import { Jobs } from './jobs.js';
 import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
 import { HostOps } from './host-ops.js';
+import { FileAccess,grantInput,keyInput,linkInput } from './file-access.js';
 import { Pilots } from './pilots.js';
 import * as ops from '../../packages/contracts/host-ops.js';
 import { audit,type Database } from './db.js';
@@ -35,10 +36,12 @@ const review = z.object({ decision:z.enum(['APPROVE','CANCEL']),evidence }).stri
 const settle = z.object({ confirmedUnsold:z.literal(true),evidence }).strict();
 const resolve = z.object({ resolution:z.enum(['RETRY','DISCARD']),evidence }).strict();
 
-function token(req: Request) {
-  const match = (req.headers.cookie ?? '').split(';').map(value=>value.trim()).find(value=>value.startsWith(cookie+'='));
-  return match?.slice(cookie.length+1);
+function cookieValue(req:Request,name:string) {
+  const match=(req.headers.cookie??'').split(';').map(value=>value.trim()).find(value=>value.startsWith(name+'='));
+  return match?.slice(name.length+1);
 }
+const token=(req:Request)=>cookieValue(req,cookie);
+const publicLinkCookie='doto_file_link';
 export function appOrigin() {
   return new URL(process.env.PUBLIC_ORIGIN ?? 'http://127.0.0.1:4300').origin;
 }
@@ -56,7 +59,7 @@ export class Api {
     @Inject(Inventory) private readonly inventory: Inventory, @Inject(Orders) private readonly orders: Orders,
     @Inject(Jobs) private readonly jobs: Jobs, @Inject(Proposals) private readonly proposals: Proposals,
     @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
-    @Inject(Pilots) private readonly pilots: Pilots) {}
+    @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -89,16 +92,45 @@ export class Api {
 
   @Get('hosts')
   async hosts(@Req() req:Request) {
-    await this.actor(req,admin);
-    return this.hostOps.nodes();
+    const user=await this.actor(req);
+    const nodes=await this.hostOps.nodes();
+    if (user.role==='ADMIN') return nodes;
+    const grants=await this.fileAccess.grants(user);
+    const bookmarks=grants.filter(grant=>grant.permission!=='DENY').map(({node,root,path})=>({node,root,path,
+      permission:this.fileAccess.access(user,grants,{node,root,path})}));
+    const rootInfo=z.object({roots:z.array(z.object({id:ops.nodeKey}).passthrough())}).passthrough();
+    return nodes.filter(node=>bookmarks.some(value=>value.node===node.id)).map(node=>{
+      const result=rootInfo.safeParse(node.info);
+      const shared=bookmarks.filter(grant=>grant.node===node.id);
+      return {...node,bookmarks:shared,info:result.success?{roots:result.data.roots.filter(root=>shared.some(grant=>grant.root===root.id))}:null};
+    });
   }
 
   @Get('hosts/:node/files')
   async hostFiles(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
-    await this.actor(req,admin);
+    const user=await this.actor(req);
     const value=ops.fileQuery.parse(query);
+    const target={node:ops.nodeKey.parse(node),root:value.root,path:value.path};
+    const grants=await this.fileAccess.grants(user);
+    this.fileAccess.require(user,grants,target);
     const params=new URLSearchParams({root:value.root,path:value.path,q:value.q??'',offset:String(value.offset??0),recursive:value.recursive??'0'});
-    return this.hostOps.json(ops.nodeKey.parse(node),'/files?'+params);
+    const result=await this.hostOps.json(target.node,'/files?'+params) as unknown as {entries:ops.StorageEntry[];nextOffset:number|null;truncated:boolean};
+    return {...result,entries:this.fileAccess.list(grants,user,target,result.entries),writable:this.fileAccess.access(user,grants,target)==='WRITE'};
+  }
+
+  @Get('hosts/:node/disks')
+  async disks(@Req() req:Request,@Param('node') node:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/disks');
+  }
+
+  @Post('hosts/:node/mount')
+  async mount(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=ops.nodeKey.parse(node);
+    const value=ops.mountAction.parse(body);
+    await audit(this.pool,user.login,'FILE_MOUNT_REQUEST',id,value);
+    return this.hostOps.json(id,'/mount',value);
   }
 
   @Get('hosts/:node/trash')
@@ -109,12 +141,16 @@ export class Api {
 
   @Get('hosts/:node/file')
   async hostDownload(@Req() req:Request,@Res() res:Response,@Param('node') node:string,@Query() query:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req);
     const value=ops.location.parse(query);
     const id=ops.nodeKey.parse(node);
+    this.fileAccess.require(user,await this.fileAccess.grants(user),{node:id,...value});
     await audit(this.pool,user.login,'FILES_DOWNLOAD',id,value);
     const upstream=await this.hostOps.download(id,value);
-    const name=value.path.split('/').at(-1)??'download';
+    await this.fileResponse(res,upstream,value.path.split('/').at(-1)??'download');
+  }
+
+  private async fileResponse(res:Response,upstream:Awaited<ReturnType<HostOps['download']>>,name:string) {
     const encoded=encodeURIComponent(name).replace(/['()*]/g,char=>'%'+char.charCodeAt(0).toString(16));
     res.setHeader('content-type','application/octet-stream');
     res.setHeader('content-disposition',"attachment; filename*=UTF-8''"+encoded);
@@ -126,9 +162,10 @@ export class Api {
   async hostUpload(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
     if (req.headers.origin!==appOrigin()||!req.is('application/octet-stream'))
       throw new RuleError('Nguồn tải lên không hợp lệ.',403);
-    const user=await this.identity.user(token(req),admin);
+    const user=await this.identity.user(token(req));
     const value=ops.location.parse(query);
     const id=ops.nodeKey.parse(node);
+    this.fileAccess.require(user,await this.fileAccess.grants(user),{node:id,...value},true);
     const size=Number(req.headers['content-length']);
     await audit(this.pool,user.login,'FILES_UPLOAD_REQUEST',id,{...value,size});
     return this.hostOps.upload(id,value,req,size);
@@ -136,19 +173,94 @@ export class Api {
 
   @Post('hosts/:node/mutation')
   async hostMutation(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req);
     const value=ops.fileMutation.parse(body);
     const id=ops.nodeKey.parse(node);
-    await audit(this.pool,user.login,'FILES_MUTATION_REQUEST',id,value);
-    return this.hostOps.json(id,'/mutation',value);
+    return this.fileAccess.change(async ()=>{
+      await this.fileAccess.mutate(user,id,value);
+      await audit(this.pool,user.login,'FILES_MUTATION_REQUEST',id,value);
+      return this.hostOps.json(id,'/mutation',value);
+    });
   }
 
   @Post('hosts/copy')
   async hostCopy(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req);
     const value=ops.copyRequest.parse(body);
-    await audit(this.pool,user.login,'FILES_COPY_REQUEST',value.to.node,value);
-    return this.hostOps.copy(value.from,value.to);
+    return this.fileAccess.change(async ()=>{
+      const grants=await this.fileAccess.grants(user);
+      this.fileAccess.require(user,grants,value.from);
+      this.fileAccess.require(user,grants,value.to,true);
+      await audit(this.pool,user.login,'FILES_COPY_REQUEST',value.to.node,value);
+      return this.hostOps.copy(value.from,value.to);
+    });
+  }
+
+  @Get('files/accounts')
+  async fileAccounts(@Req() req:Request) {
+    await this.actor(req,admin);
+    return this.fileAccess.users();
+  }
+
+  @Get('files/grants')
+  async folderGrants(@Req() req:Request,@Query() query:unknown) {
+    await this.actor(req,admin);
+    return this.fileAccess.folderGrants(ops.location.extend({node:ops.nodeKey}).strict().parse(query));
+  }
+
+  @Post('files/grants')
+  async setGrant(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.fileAccess.change(()=>this.fileAccess.setGrant(user,grantInput.parse(body)));
+  }
+
+  @Get('files/links')
+  async fileLinks(@Req() req:Request) {
+    await this.actor(req,admin);
+    return this.fileAccess.links();
+  }
+
+  @Post('files/links')
+  async fileLink(@Req() req:Request,@Body() body:unknown) {
+    return this.fileAccess.createLink(await this.actor(req,admin),linkInput.parse(body));
+  }
+
+  @Post('files/links/:id/revoke')
+  async revokeLink(@Req() req:Request,@Param('id') id:string) {
+    return this.fileAccess.revoke(await this.actor(req,admin),z.uuid().parse(id));
+  }
+
+  @Post('shared/access')
+  @HttpCode(200)
+  async sharedAccess(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() body:unknown) {
+    writeOrigin(req);
+    const {key}=z.object({key:keyInput}).strict().parse(body);
+    const link=await this.fileAccess.findLink(key);
+    res.cookie(publicLinkCookie,key,{
+      ...cookieOptions(),path:'/api/shared/'+link.id,maxAge:Math.max(1,link.expires_at.getTime()-Date.now()),
+    });
+    return {id:link.id,name:link.name,kind:link.kind,expiresAt:link.expires_at};
+  }
+
+  private sharedLink(req:Request,id:string) {
+    const key=keyInput.safeParse(cookieValue(req,publicLinkCookie));
+    if (!key.success) throw new RuleError('Hãy mở liên kết chia sẻ trước.',401);
+    return this.fileAccess.findLink(key.data,z.uuid().parse(id));
+  }
+
+  @Get('shared/:id')
+  async sharedFiles(@Req() req:Request,@Param('id') id:string,@Query() query:unknown) {
+    const value=z.object({path:ops.filePath.default(''),offset:paging.shape.offset}).strict().parse(query);
+    return this.fileAccess.browse(await this.sharedLink(req,id),value.path,value.offset);
+  }
+
+  @Get('shared/:id/download')
+  async sharedDownload(@Req() req:Request,@Res() res:Response,@Param('id') id:string,@Query('path') path?:string) {
+    const link=await this.sharedLink(req,id);
+    const location=await this.fileAccess.downloadPath(link,path??'');
+    const stream=await this.hostOps.download(link.node,{root:link.root,path:location},
+      link.kind==='file'?link.object_ref:undefined,link.kind==='directory'?{path:link.path,ref:link.object_ref}:undefined);
+    await this.fileResponse(res,stream,location.split('/').at(-1)||link.name);
   }
 
   @Get('hosts/:node/services')
@@ -173,7 +285,7 @@ export class Api {
     if (process.env.DRAIN_FILE && existsSync(process.env.DRAIN_FILE)) throw new RuleError('Node tạm ngừng nhận traffic.',503);
     try {
       const { rows } = await this.pool.query(`SELECT NOT pg_is_in_recovery() AS writable,
-        EXISTS(SELECT 1 FROM schema_migrations WHERE name='003_shop_pilots.sql') AS schema_ready`);
+        EXISTS(SELECT 1 FROM schema_migrations WHERE name='004_file_access.sql') AS schema_ready`);
       if (rows[0]?.writable && rows[0]?.schema_ready) return { ...this.live(),status:'ready' };
     } catch {
       // Return a readiness signal without exposing DB topology.

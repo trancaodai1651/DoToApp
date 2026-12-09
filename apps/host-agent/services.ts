@@ -8,9 +8,9 @@ type ConfiguredService={
   id:string;label:string;scope:'system'|'user'|'managed';unit:string;
   commands?:{status:string[];stop:string[];restart:string[]};
 };
-function systemctl(scope:'system'|'user', args:string[]) {
+function systemctl(scope:'system'|'user', args:string[],timeout=6000) {
   return exec('/usr/bin/systemctl',[...(scope==='user'?['--user']:[]),...args],{
-    timeout:6000,maxBuffer:512*1024,env:{...process.env,LANG:'C',SYSTEMD_COLORS:'0',SYSTEMD_PAGER:'cat'},
+    timeout,maxBuffer:512*1024,env:{...process.env,LANG:'C',SYSTEMD_COLORS:'0',SYSTEMD_PAGER:'cat'},
   });
 }
 
@@ -60,6 +60,17 @@ export class Services {
       return {ok:true};
     } catch {
       throw new HostFault('Máy chủ không xác nhận thao tác dịch vụ. Kiểm tra lại trạng thái.',409);
+    }
+  }
+
+  async mount(unit:string,action:'connect'|'disconnect') {
+    if (!/^dotoapp-remote@[a-z0-9-]{1,40}\.service$/.test(unit))
+      throw new HostFault('Nguồn này không có cấu hình gắn từ xa.',403);
+    try {
+      await systemctl('user',[action==='connect'?'start':'stop','--',unit],17_000);
+      return {ok:true};
+    } catch {
+      throw new HostFault('Máy chủ chưa xác nhận thao tác gắn nguồn. Kiểm tra cấu hình từ xa.',409);
     }
   }
 }
