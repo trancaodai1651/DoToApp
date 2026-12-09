@@ -51,6 +51,12 @@ export const bidirectionalTransfer=syncTransfer.extend({expected:syncFileRef.opt
 export const bidirectionalSnapshot=z.object({
   id:z.uuid(),source:syncFolderAnchor,path:syncPath,ref:syncFileRef,
 }).strict();
+export const versionPaths=z.array(syncPath).max(200);
+export const missingVersionPaths=z.object({folder:syncFolderAnchor,paths:versionPaths}).strict();
+export const deletedVersionQuery=z.object({
+  q:z.string().trim().max(180).default(''),
+  offset:z.coerce.number().int().min(0).max(1_000_000).default(0),
+}).strict();
 export type SyncFolderAnchor=z.infer<typeof syncFolderAnchor>;
 export type SyncEntry=z.infer<typeof syncEntry>;
 export type SyncDirection=z.infer<typeof syncDirection>;
@@ -73,6 +79,7 @@ export type FolderSyncConflict={
   resolutionError:string|null;copyPath:string;restore:ConflictRestore|null;
 };
 export type ConflictVersions={replicaRoot:string;leftSize:number|null;rightSize:number|null};
+export type DeletedVersionFile={path:string;versions:number;savedAt:string;missing:'left'|'right'|'both'};
 export const MAX_FILE_BYTES=64*1024*1024;
 export type Location=z.infer<typeof location>;
 export type FileMutation=z.infer<typeof fileMutation>;

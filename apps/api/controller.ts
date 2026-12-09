@@ -243,6 +243,13 @@ export class Api {
       ops.filePath.min(1).parse(path));
   }
 
+  @Get('files/syncs/:id/deleted')
+  async deletedFileVersions(@Req() req:Request,@Param('id') id:string,@Query() query:unknown) {
+    await this.actor(req,admin);
+    const {q,offset}=ops.deletedVersionQuery.parse(query);
+    return this.folderSyncs.deletedVersions(z.uuid().parse(id),q,offset);
+  }
+
   @Get('files/syncs/:id/conflicts/:conflict/versions')
   async fileSyncConflictVersions(@Req() req:Request,@Param('id') id:string,@Param('conflict') conflict:string) {
     await this.actor(req,admin);

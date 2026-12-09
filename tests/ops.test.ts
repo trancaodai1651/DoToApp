@@ -139,6 +139,27 @@ test('giữ hai bản tạo tên tệp ổn định trong cùng thư mục và t
   assert.notEqual(conflictCopyPath('tệp.txt',id),conflictCopyPath('tệp.txt','97aa7d04-b1d8-4146-a862-eadb8515dbff'));
 });
 
+test('tìm tệp đã mất hỗ trợ thư mục con bị xóa và giữ ranh giới của cặp',
+  {skip:process.platform!=='linux'},async()=>{
+    const root=await mkdtemp(join(tmpdir(),'doto-lost-versions-test-'));
+    try {
+      const pair=join(root,'pair');
+      await mkdir(pair);
+      await mkdir(join(pair,'occupied'));
+      await writeFile(join(pair,'live.txt'),'live');
+      await symlink(root,join(pair,'alias'));
+      const storage=new Storage([{id:'data',label:'Test',path:root,writable:true}]);
+      const location={root:'data',path:'pair'};
+      const anchor={...location,ref:(await storage.syncReference(location)).ref};
+      assert.deepEqual(await storage.missingVersionPaths(anchor,
+        ['lost.txt','gone/report.txt','live.txt','live.txt/branch.txt','alias/lost.txt','occupied','credentials.json']),
+      {absent:['lost.txt','gone/report.txt']});
+      await rename(pair,pair+'-old');
+      await mkdir(pair);
+      await assert.rejects(storage.missingVersionPaths(anchor,['lost.txt']),/Thư mục của cặp đã đổi/);
+    } finally {await rm(root,{recursive:true,force:true});}
+  });
+
 test('cặp thư mục giữ dữ liệu đích riêng, nhận tệp giống nhau và bảo vệ thay đổi ở đích',
   {skip:process.platform!=='linux'},async context=>{
     const root=await mkdtemp(join(tmpdir(),'doto-paired-test-'));

@@ -1,5 +1,5 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
-import type { ConflictChoice,ConflictVersions,FolderSync,FolderSyncAction,FolderSyncConflict,RestoreSide,SyncDirection,
+import type { ConflictChoice,ConflictVersions,DeletedVersionFile,FolderSync,FolderSyncAction,FolderSyncConflict,RestoreSide,SyncDirection,
   ManagedService,StorageEntry } from '../contracts/host-ops.js';
 import { api } from './api.js';
 import { CreateFileLink,FolderPermissions,ManageFileLinks } from './file-sharing.js';
@@ -13,6 +13,7 @@ type Disk={name:string;type:string;size:number;fstype:string|null;mountpoints?:(
   volumes?:{id:string;mount:string;system:boolean}[];children?:Disk[]};
 type TrashEntry={ticket:string;path:string;at:string};
 type Prompt={title:string;body:ReactNode;wide?:boolean};
+type DeletedSearch={id:string;q:string;offset:number};
 
 const formatDate=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const syncLabels:Record<FolderSync['state'],string>={
@@ -89,7 +90,9 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
   const [prompt,setPrompt]=useState<Prompt|null>(null),[notice,setNotice]=useState('');
   const [syncs,setSyncs]=useState<FolderSync[]>([]),[syncError,setSyncError]=useState('');
   const [syncOpen,setSyncOpen]=useState(false),[syncRev,setSyncRev]=useState(0);
-  const [fileHistory,setFileHistory]=useState<{id:string;path:string}|null>(null);
+  const [fileHistory,setFileHistory]=useState<{id:string;path:string;fromDeleted?:boolean}|null>(null);
+  const [deletedOpen,setDeletedOpen]=useState(false);
+  const [lastDeletedSearch,setLastDeletedSearch]=useState<DeletedSearch|null>(null);
   useEffect(()=>{
     if (!admin||'__TAURI_INTERNALS__' in window) return;
     const abort=new AbortController();
@@ -152,6 +155,10 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
         return {id:item.id,path:anchor?file.slice(anchor.length+1):file};
     }
     return null;
+  }
+  function closeFileHistory() {
+    if (fileHistory?.fromDeleted) setDeletedOpen(true);
+    setFileHistory(null);
   }
 
   function startSync() {
@@ -274,6 +281,9 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
               </>}
               {admin&&<button onClick={()=>setPrompt({title:'Liên kết đã tạo',body:<ManageFileLinks/>})}>Liên kết</button>}
               {admin&&<button onClick={()=>setSyncOpen(true)}>Lịch đồng bộ</button>}
+              {admin&&syncs.some(item=>item.direction==='two-way')&&<button onClick={()=>{
+                setLastDeletedSearch(null);setDeletedOpen(true);
+              }}>Tệp đã xóa</button>}
               {admin&&!trash&&listing.data?.syncable&&peer&&
                 <button onClick={twoWay?()=>setSyncOpen(true):startSync}>
                   {twoWay?syncLabels[twoWay.state]:currentSyncs.length?'Thêm cặp đồng bộ':'Đồng bộ thư mục này'}</button>}
@@ -345,8 +355,58 @@ export function FileStation({revision,admin}:{revision:number;admin:boolean}) {
       nodes={nodes.data??[]} openFolder={openPairFolder} refresh={()=>setSyncRev(value=>value+1)}/>}}
       close={()=>setSyncOpen(false)}/>}
     {fileHistory&&historyJob&&<Dialog prompt={{title:'Lịch sử phiên bản',wide:true,body:<SyncConflicts job={historyJob}
-      file={fileHistory.path} label={id=>nodes.data?.find(item=>item.id===id)?.label??id} back={()=>setFileHistory(null)}/>}}
+      file={fileHistory.path} fromDeleted={fileHistory.fromDeleted} label={id=>nodes.data?.find(item=>item.id===id)?.label??id}
+      back={closeFileHistory}/>}}
       close={()=>setFileHistory(null)}/>}
+    {deletedOpen&&<Dialog prompt={{title:'Tệp đã xóa',wide:true,body:<DeletedFiles
+      jobs={syncs.filter(item=>item.direction==='two-way')} nodes={nodes.data??[]} initialPair={twoWay?.id}
+      resume={lastDeletedSearch} open={(search,path)=>{
+        setLastDeletedSearch(search);setDeletedOpen(false);setFileHistory({id:search.id,path,fromDeleted:true});
+      }}/>}} close={()=>setDeletedOpen(false)}/>}
+  </>;
+}
+
+function DeletedFiles({jobs,nodes,initialPair,resume,open}:{jobs:FolderSync[];nodes:Node[];initialPair?:string;
+  resume:DeletedSearch|null;open:(search:DeletedSearch,path:string)=>void}) {
+  const [id,setId]=useState(resume?.id??initialPair??jobs[0]?.id??'');
+  const [draft,setDraft]=useState(resume?.q??''),[q,setQuery]=useState(resume?.q??'');
+  const [offset,setOffset]=useState(resume?.offset??0),[revision,setRevision]=useState(0);
+  const label=(node:string)=>nodes.find(item=>item.id===node)?.label??node;
+  const selected=jobs.find(item=>item.id===id)??jobs[0];
+  const query=new URLSearchParams({q,offset:String(offset)});
+  const result=resource<{items:DeletedVersionFile[];nextOffset:number|null}>(
+    selected?'/files/syncs/'+selected.id+'/deleted?'+query:null,revision);
+  return <>
+    <label>Cặp đồng bộ hai chiều<select aria-label="Cặp đồng bộ hai chiều" value={selected?.id??''}
+      onChange={event=>{setId(event.target.value);setOffset(0);}}>
+      {jobs.map(item=><option key={item.id} value={item.id}>
+        {label(item.node)} · {item.path||item.root} ↔ {label(item.target)} · {item.targetPath||item.targetRoot}
+      </option>)}
+    </select></label>
+    <form className="ops-search" onSubmit={event=>{event.preventDefault();setQuery(draft.trim());setOffset(0);setRevision(value=>value+1);}}>
+      <input aria-label="Tìm tệp đã xóa" placeholder="Tên tệp hoặc đường dẫn cũ" maxLength={180}
+        value={draft} onChange={event=>setDraft(event.target.value)}/>
+      <button type="submit">Tìm</button>
+      <button type="button" onClick={()=>setRevision(value=>value+1)}>Kiểm tra lại</button>
+    </form>
+    {result.loading&&<p role="status">Đang kiểm tra trên cả hai máy…</p>}
+    {result.error&&<p className="error" role="alert">{result.error}</p>}
+    {result.data?.items.map(item=><section key={item.path} className="ops-sync-job">
+      <strong>{item.path}</strong>
+      <small className="ops-row-sub">{item.missing==='both'?'Đã mất trên cả hai máy':
+        'Đã mất trên '+label(item.missing==='left'?selected!.node:selected!.target)}</small>
+      <small className="ops-row-sub">{item.versions} bản lưu · Lần lưu gần nhất {formatDate.format(new Date(item.savedAt))}</small>
+      <div className="row-actions">
+        <button onClick={()=>open({id:selected!.id,q,offset},item.path)}>Xem lịch sử phiên bản</button>
+      </div>
+    </section>)}
+    {result.data?.items.length===0&&<p>{result.data.nextOffset==null
+      ?'Chưa thấy tệp đã xóa có bản lưu trong kết quả này.'
+      :'Chưa thấy tệp đã xóa trong phần vừa kiểm tra. Bấm Sau hoặc tìm theo tên tệp.'}</p>}
+    {(offset>0||result.data?.nextOffset!=null)&&<div className="row-actions">
+      <button disabled={result.loading||!offset} onClick={()=>setOffset(Math.max(0,offset-200))}>Trước</button>
+      <button disabled={result.loading||result.data?.nextOffset==null} onClick={()=>setOffset(result.data!.nextOffset!)}>Sau</button>
+    </div>}
   </>;
 }
 
@@ -460,7 +520,8 @@ function SyncSchedule({jobs,error,nodes,openFolder,refresh}:{jobs:FolderSync[];e
   </>;
 }
 
-function SyncConflicts({job,label,back,file}:{job:FolderSync;label:(id:string)=>string;back:()=>void;file?:string}) {
+function SyncConflicts({job,label,back,file,fromDeleted=false}:{job:FolderSync;label:(id:string)=>string;back:()=>void;
+  file?:string;fromDeleted?:boolean}) {
   const [offset,setOffset]=useState(0);
   const [opened,setOpened]=useState<{item:FolderSyncConflict;side?:RestoreSide}|null>(null);
   const [refresh,setRefresh]=useState(0);
@@ -478,6 +539,7 @@ function SyncConflicts({job,label,back,file}:{job:FolderSync;label:(id:string)=>
   }
   return <>
     {file===undefined&&<button onClick={back}>Quay lại lịch đồng bộ</button>}
+    {fromDeleted&&<button onClick={back}>Quay lại tệp đã xóa</button>}
     <h3>{file??('Xung đột · '+label(job.node)+' ↔ '+label(job.target))}</h3>
     {events.error&&<p className="error" role="alert">{events.error}</p>}
     {events.loading&&<p>{file===undefined?'Đang tải xung đột…':'Đang tải phiên bản…'}</p>}

@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { fileMutation,filePath,fileQuery,location,mountAction,nodeKey,serviceAction,FOLDER_REPLICA_ROOT,
   SYNC_MANIFEST_LIMIT,syncFileRef,syncPlan,syncTransfer,pairedSyncPlan,pairedSyncTransfer,
-  bidirectionalBind,bidirectionalTransfer,bidirectionalSnapshot,type Location } from '../../packages/contracts/host-ops.js';
+  bidirectionalBind,bidirectionalTransfer,bidirectionalSnapshot,missingVersionPaths,type Location } from '../../packages/contracts/host-ops.js';
 import { HostFault,Storage } from './storage.js';
 import { Services } from './services.js';
 import { diskInventory } from './disks.js';
@@ -125,6 +125,11 @@ const server=createServer({
         return json(res,200,{ok:true});
       case 'GET /sync-versions/ready':
         return json(res,200,{ok:true});
+      case 'POST /sync-versions/missing': {
+        const {folder,paths}=missingVersionPaths.parse(await requestBody(req,2*1024*1024));
+        if (folder.root.startsWith('disk-')) await disks();
+        return json(res,200,await storage.missingVersionPaths(folder,paths));
+      }
       case 'POST /bidirectional-sync/bind': {
         const {id,destination,dirs}=bidirectionalBind.parse(await requestBody(req,SYNC_MANIFEST_LIMIT));
         if (destination.root.startsWith('disk-')) await disks();

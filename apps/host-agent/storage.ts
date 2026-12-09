@@ -241,6 +241,37 @@ export class Storage {
     return {ref,scope:path};
   }
 
+  async missingVersionPaths(value:SyncFolderAnchor,paths:string[]) {
+    const selected=async()=>{
+      const folder=await this.syncFolder({root:value.root,path:value.path});
+      if (folder.ref!==value.ref) throw new HostFault('Thư mục của cặp đã đổi. Chưa thể kiểm tra tệp đã xóa.',409);
+      return folder;
+    };
+    const folder=await selected();
+    const absent:string[]=[];
+    for (const path of paths) {
+      const full=[value.path,path].filter(Boolean).join('/');
+      if (!filePath.safeParse(full).success||!this.syncPathAllowed(folder.root,join(folder.path,path),folder.points)) continue;
+      let current=folder.path;
+      const parts=path.split('/');
+      for (const [index,part] of parts.entries()) {
+        current=join(current,part);
+        if (!this.syncPathAllowed(folder.root,current,folder.points)) break;
+        const info=await lstat(current).catch(error=>{
+          if (missing(error)) return undefined;
+          throw error;
+        });
+        if (!info) {
+          absent.push(path);
+          break;
+        }
+        if (index<parts.length-1&&!info.isDirectory()) break;
+      }
+    }
+    await selected();
+    return {absent};
+  }
+
   withPairDestination<T>(value:SyncFolderAnchor,operation:(target:PairDestination)=>Promise<T>) {
     return this.locked(async ()=>{
       const selected=async()=>{

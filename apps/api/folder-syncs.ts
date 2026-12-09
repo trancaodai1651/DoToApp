@@ -1,8 +1,8 @@
 import { createHash,randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
-import { FOLDER_REPLICA_ROOT,SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,type FolderSync,type FolderSyncAction,type Location,
-  type SyncFolderAnchor,type FolderSyncConflict,type SyncDirection } from '../../packages/contracts/host-ops.js';
+import { FOLDER_REPLICA_ROOT,SYNC_MANIFEST_LIMIT,syncFileRef,syncManifest,versionPaths,type DeletedVersionFile,
+  type FolderSync,type FolderSyncAction,type Location,type SyncFolderAnchor,type FolderSyncConflict,type SyncDirection } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { HostOps } from './host-ops.js';
@@ -14,6 +14,8 @@ type Endpoint=Location & {node:string;scope:string|null;ref:string|null};
 type Pair={id:string;source:Endpoint;destination:Endpoint|null;direction:SyncDirection};
 const selection=z.object({ref:syncFileRef,scope:z.string().startsWith('/').max(4096).optional()});
 const plan=z.object({missing:z.array(z.number().int().min(0).max(19_999)).max(20_000)});
+const missingPaths=z.object({absent:versionPaths});
+const deletedPageSize=200;
 
 export function syncFoldersOverlap(left:Endpoint,right:Endpoint) {
   if (left.node!==right.node) return false;
@@ -122,6 +124,34 @@ export class FolderSyncs {
       LIMIT 51 OFFSET $2`,[id,offset,key]);
     return {replicaRoot:FOLDER_REPLICA_ROOT,items:rows.slice(0,50).map(item=>({...item,copyPath:conflictCopyPath(item.path,item.id)})),
       nextOffset:rows.length>50?offset+50:null};
+  }
+
+  async deletedVersions(id:string,q:string,offset:number) {
+    const pair=(await this.pairs(this.pool)).find(item=>item.id===id);
+    if (!pair) throw new RuleError('Không tìm thấy cặp đồng bộ.',404);
+    const {source,destination}=pair;
+    if (pair.direction!=='two-way'||!source.ref||!destination?.ref)
+      throw new RuleError('Chọn một cặp đồng bộ hai chiều.',409);
+    const {rows}=await this.pool.query<Omit<DeletedVersionFile,'missing'>>(`SELECT path,COUNT(*)::int AS versions,MAX(created_at) AS "savedAt"
+      FROM file_sync_conflicts WHERE sync_id=$1 AND (left_saved OR right_saved)
+        AND ($2='' OR strpos(lower(path),lower($2))>0)
+      GROUP BY path ORDER BY MAX(created_at) DESC,path
+      LIMIT $3 OFFSET $4`,[id,q,deletedPageSize+1,offset]);
+    const candidates=rows.slice(0,deletedPageSize);
+    if (!candidates.length) return {items:[],nextOffset:null};
+    const paths=candidates.map(item=>item.path);
+    const absent=async(side:Endpoint)=>{
+      const folder={root:side.root,path:side.path,ref:side.ref};
+      const reply=missingPaths.parse(await this.host.json(side.node,'/sync-versions/missing',{folder,paths}));
+      return new Set(reply.absent);
+    };
+    const [left,right]=await Promise.all([absent(source),absent(destination)]);
+    const items=candidates.flatMap<DeletedVersionFile>(item=>{
+      const missingLeft=left.has(item.path),missingRight=right.has(item.path);
+      return missingLeft||missingRight?[{...item,missing:missingLeft&&missingRight?'both':missingLeft?'left':'right'}]:[];
+    });
+    return {items,
+      nextOffset:rows.length>deletedPageSize?offset+deletedPageSize:null};
   }
 
   async mode(actor:string,id:string,direction:SyncDirection) {
