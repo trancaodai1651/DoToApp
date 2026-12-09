@@ -30,9 +30,26 @@ jobs:
       - run: pnpm --dir apps/desktop tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
       - run: git diff --exit-code -- apps/desktop/src-tauri/Cargo.lock
       - if: runner.os == 'macOS'
+        shell: bash
         run: |
-          binary=apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/DotoApp.app/Contents/MacOS/dotoapp
-          lipo "$binary" -verify_arch arm64 x86_64
+          set -euo pipefail
+          shopt -s nullglob
+          images=(apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          [[ "${#images[@]}" -eq 1 ]]
+          mount="$(mktemp -d)"
+          hdiutil attach "${images[0]}" -readonly -nobrowse -mountpoint "$mount"
+          trap 'hdiutil detach "$mount"; rmdir "$mount"' EXIT
+          app="$(find "$mount" -maxdepth 2 -type d -name 'DotoApp.app' -print -quit)"
+          [[ -n "$app" ]]
+          name="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+          executable="$app/Contents/MacOS/$name"
+          lipo "$executable" -verify_arch arm64 x86_64
+          lipo -archs "$executable"
+          while IFS= read -r -d '' file; do
+            if [[ "$(file -b "$file")" == *Mach-O* ]]; then
+              lipo "$file" -verify_arch arm64 x86_64
+            fi
+          done < <(find "$app/Contents" -type f -print0)
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
