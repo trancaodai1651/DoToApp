@@ -50,6 +50,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     try {checkpoint=openShopState(key,binding,claim.sealed_state);}
     catch {throw new ShopViewError('NEEDS_LOGIN');}
     identity=checkpoint.identity;
+    if (pinned&&identity&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
     profile=await open(platform,checkpoint.storage);
     const profilePage=profile.context.pages()[0]??await profile.context.newPage();
     if (platform==='SHOPEE') {
