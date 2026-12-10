@@ -3,7 +3,9 @@
 use reqwest::{Client, Url, header};
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::Mutex;
 use std::time::Duration;
+use sysinfo::{Disks, System};
 use tauri::Manager;
 
 const ORIGIN: &str = "https://doto.cloud09.id.vn";
@@ -31,6 +33,9 @@ fn allowed(path: &str, write: bool) -> bool {
         return true;
     }
     if write && matches!(path, "/usb-screens/master/trial" | "/usb-screens/backup/trial" | "/usb-screens/master/render" | "/usb-screens/backup/render") {
+        return true;
+    }
+    if write && matches!(path, "/usb-screens/master/device" | "/usb-screens/backup/device") {
         return true;
     }
     if matches!(path, "/usb-screens/master" | "/usb-screens/backup" | "/usb-screens/master/assets" | "/usb-screens/backup/assets") {
@@ -222,6 +227,52 @@ async fn api_request(
     })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeviceReading {
+    cores: usize,
+    width: Option<u32>,
+    height: Option<u32>,
+    cpu: Option<f32>,
+    ram: Option<f64>,
+    ram_total: Option<f64>,
+    disk: Option<f64>,
+}
+
+#[tauri::command(async)]
+fn device_reading(
+    window: tauri::WebviewWindow,
+    metrics: tauri::State<'_, Mutex<Option<System>>>,
+) -> Result<DeviceReading, String> {
+    let mut sample = metrics.lock().map_err(|_| "Không đọc được thông số thiết bị.")?;
+    let system = sample.get_or_insert_with(|| {
+        let mut initial = System::new();
+        initial.refresh_cpu_usage();
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+        initial
+    });
+    system.refresh_cpu_usage();
+    system.refresh_memory();
+    let monitor = window.current_monitor().ok().flatten();
+    let mount_info = Disks::new_with_refreshed_list();
+    let disk = std::env::current_exe().ok().and_then(|path| {
+        mount_info.iter()
+            .filter(|disk| path.starts_with(disk.mount_point()) && disk.total_space() > 0)
+            .max_by_key(|disk| disk.mount_point().components().count())
+    });
+    let total = system.total_memory() as f64;
+    let cores = system.cpus().len();
+    Ok(DeviceReading {
+        cores,
+        width: monitor.as_ref().map(|screen| screen.size().width),
+        height: monitor.as_ref().map(|screen| screen.size().height),
+        cpu: (cores > 0).then(|| system.global_cpu_usage().clamp(0.0, 100.0)),
+        ram: (total > 0.0).then(|| (100.0 * system.used_memory() as f64 / total).clamp(0.0, 100.0)),
+        ram_total: (total > 0.0).then(|| total / 1_073_741_824.0),
+        disk: disk.map(|disk| (100.0 * (1.0 - disk.available_space() as f64 / disk.total_space() as f64)).clamp(0.0, 100.0)),
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -233,7 +284,8 @@ fn main() {
             app.manage(client);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![api_request])
+        .manage(Mutex::<Option<System>>::new(None))
+        .invoke_handler(tauri::generate_handler![api_request, device_reading])
         .run(tauri::generate_context!())
         .expect("start DotoApp");
 }

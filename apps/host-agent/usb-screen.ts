@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash,randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { screenAppFeed,screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenApp,type ScreenRender,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
+import { clientDisplayStored,clientDisplayTtlMs,screenAppFeed,screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ClientDisplayRequest,type ScreenApp,type ScreenRender,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
 import { HostFault } from './storage.js';
 
 const root=join(homedir(),'.local','share','doto-usb-screen','state');
@@ -14,6 +14,9 @@ const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
 const exec=promisify(execFile);
 let uploading=false;
 let rendering=false;
+const deviceFile='client-device.json';
+let displayQueue=Promise.resolve<unknown>(undefined);
+let expiryTimer:ReturnType<typeof setTimeout>|undefined;
 
 export async function readAppFeed() {
   const data=await readFile(join(root,'app-feed.json'),'utf8').catch(error=>{if (!missing(error)) throw error;return null;});
@@ -56,6 +59,43 @@ async function storeScreen(file:string,data:unknown) {
   } finally {
     await unlink(tmp).catch(()=>undefined);
   }
+}
+
+async function removeDeviceDisplay() {
+  await unlink(join(root,deviceFile)).catch(error=>{if (!missing(error)) throw error;});
+}
+
+export function updateDeviceDisplay(value:ClientDisplayRequest) {
+  const task=displayQueue.catch(()=>undefined).then(async()=>{
+    const now=Date.now();
+    const data=await readFile(join(root,deviceFile),'utf8').catch(error=>{if (!missing(error)) throw error;return null;});
+    const checked=data?clientDisplayStored.safeParse(JSON.parse(data)):null;
+    const saved=checked?.success&&checked.data.expires>now?checked.data:null;
+    if (value.action==='stop') {
+      if (saved?.id===value.id) {clearTimeout(expiryTimer);await removeDeviceDisplay();}
+      return {expires:null};
+    }
+    if ((saved&&saved.id!==value.id)||(value.action==='sample'&&!saved)) {
+      throw new HostFault(saved?'Màn hình này đang nhận thông số từ thiết bị khác.':'Phiên chia sẻ đã hết hạn. Hãy bật lại.',409);
+    }
+    if (value.action==='start'&&!(await readScreen()).settings.enabled) {
+      throw new HostFault('Hãy bật màn hình USB trước khi chia sẻ thông số.',409);
+    }
+    const expires=Date.now()+clientDisplayTtlMs;
+    await storeScreen(deviceFile,{id:value.id,expires,sample:value.sample});
+    clearTimeout(expiryTimer);
+    expiryTimer=setTimeout(()=>{
+      displayQueue=displayQueue.catch(()=>undefined).then(async()=>{
+        const entry=await readFile(join(root,deviceFile),'utf8').catch(error=>{if (!missing(error)) throw error;return null;});
+        if (entry&&clientDisplayStored.parse(JSON.parse(entry)).expires<=Date.now()) await removeDeviceDisplay();
+      });
+      void displayQueue.catch(()=>undefined);
+    },clientDisplayTtlMs+50);
+    expiryTimer.unref();
+    return {expires};
+  });
+  displayQueue=task;
+  return task;
 }
 
 export async function writeScreen(settings:ScreenSettings) {

@@ -11,6 +11,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "json"] }
+sysinfo = { version = "0.39.6", default-features = false, features = ["system", "disk"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 keyring = "4.2"

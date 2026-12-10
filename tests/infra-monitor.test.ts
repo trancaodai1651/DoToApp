@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareBackup } from '../apps/api/backup-monitor.js';
 import { mediaLink } from '../packages/contracts/media-player.js';
+import { clientDisplayRequest,clientDisplaySample } from '../packages/contracts/usb-screen.js';
 import type { BackupSource } from '../packages/contracts/backup.js';
 
 test('WAL phân biệt tệp còn chờ, mất, lệch và kho không đọc được',()=>{
@@ -27,4 +28,14 @@ test('trình phát chuẩn hóa liên kết hợp lệ và chặn máy chủ ngo
   assert.equal(mediaLink('https://soundcloud.com/artist/sets/album?secret_token=fixture')?.publicUrl,'https://soundcloud.com/artist/sets/album');
   for (const link of ['https://www.youtube.com.invalid/watch?v=M7lc1UVf-VE','http://10.0.0.1/','https://user@youtube.com/watch?v=M7lc1UVf-VE',
     'https://open.spotify.com:8888/track/11dFghVXANMlKmJXsNCbNl','https://soundcloud.com/a/b/../../../c']) assert.equal(mediaLink(link),null);
+});
+
+test('màn hình thiết bị giới hạn số liệu của web và chỉ nhận trường được phép hiển thị',()=>{
+  const web={mode:'web',os:'Windows',width:1920,height:1080,cores:8,ramTotal:8,cpu:null,ram:null,disk:null};
+  const id='605c1abe-9bf4-435d-87a3-dfc31f80b175';
+  assert.ok(clientDisplayRequest.safeParse({action:'start',id,sample:web}).success);
+  assert.ok(clientDisplaySample.safeParse({...web,mode:'desktop',cpu:21,ram:53,disk:42}).success);
+  assert.ok(!clientDisplaySample.safeParse({...web,cpu:30}).success);
+  assert.ok(!clientDisplaySample.safeParse({...web,hostname:'device-fixture'}).success);
+  assert.ok(!clientDisplayRequest.safeParse({action:'sample',id}).success);
 });

@@ -5,6 +5,11 @@ import { mediaLink,mediaViewport,type MediaAction,type MediaSnapshot } from '../
 
 const providers={youtube:'YouTube',spotify:'Spotify',soundcloud:'SoundCloud'};
 const outputLabels={usb:'USB / cổng âm thanh',analog:'Cổng analog',bluetooth:'Bluetooth',hdmi:'HDMI',other:'Âm thanh'};
+const issueLabels={
+  youtubePlayback:'YouTube gặp lỗi phát video trên máy này. Bạn có thể tải lại trình phát hoặc mở video trên thiết bị đang dùng.',
+  youtubeSignIn:'YouTube yêu cầu xác thực cho video này. Hãy mở video trên YouTube để đăng nhập bằng thiết bị đang dùng.',
+  soundcloudRecommendations:'Widget SoundCloud đang hiện phần đề xuất. Mở trang bài hát trên máy chủ để tiếp tục.',
+};
 
 export function HostMedia() {
   const [node,setNode]=useState<Igam3Id>(igam3Hosts[0].id);
@@ -90,18 +95,23 @@ function Player({node}:{node:Igam3Id}) {
               {player.frame?<img src={'data:image/jpeg;base64,'+player.frame} alt={'Trình phát '+providers[player.provider]}/>:<span>Đang tải trình phát…</span>}
             </button>
             <div className="row-actions">
-              <button disabled={busy} onClick={()=>void change({action:'play'})}>Phát</button>
-              <button disabled={busy} onClick={()=>void change({action:'pause'})}>Tạm dừng</button>
+              <button disabled={busy||!!player.issue} onClick={()=>void change({action:'play'})}>Phát</button>
+              <button disabled={busy||!!player.issue} onClick={()=>void change({action:'pause'})}>Tạm dừng</button>
+              {player.provider==='soundcloud'&&!player.view&&<button disabled={busy}
+                onClick={()=>void change({action:'open',link:player.url,view:'soundcloudPage'})}>Trang SoundCloud trên máy chủ</button>}
+              <button disabled={busy} onClick={()=>void change({action:'retry'})}>Tải lại</button>
               <button disabled={busy} onClick={()=>void change({action:'stop'})}>Đóng trình phát</button>
               <a href={player.url} target="_blank" rel="noreferrer">Mở trên {providers[player.provider]}</a>
             </div>
+            {player.issue&&<p className="notice" role="status">{issueLabels[player.issue]}</p>}
             {player.provider==='spotify'&&<p>Trình phát nhúng có thể chỉ phát bản nghe thử. Chọn máy IGAM3 M1 trong Spotify Connect để phát đầy đủ sau khi cấp quyền.</p>}
           </>}
           <div className="media-connect"><strong>Spotify Connect</strong>
             {data?.spotifyConnect?<div className="row-actions">
               {([['spotifyPrevious','Bài trước'],['spotifyPlay','Phát'],['spotifyPause','Tạm dừng'],['spotifyNext','Bài tiếp']] as const)
                 .map(([action,label])=><button disabled={busy} key={action} onClick={()=>void change({action})}>{label}</button>)}
-            </div>:<p>Máy này chưa có phiên Spotify Connect.</p>}
+            </div>:data?.spotifyService?<p>Mở Spotify trên cùng mạng với máy đã chọn, vào Thiết bị khả dụng rồi chọn IGAM3 M1 A hoặc B. <a href="https://open.spotify.com/" target="_blank" rel="noreferrer">Mở Spotify</a></p>:
+              <button disabled={busy||!data} onClick={()=>void change({action:'spotifyStart'})}>Bật Spotify Connect</button>}
           </div>
         </div>
       </section>

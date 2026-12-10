@@ -20,7 +20,7 @@ import { Pilots } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
-import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { clientDisplayRequest,screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
 import { switchWriter } from '../../packages/contracts/infrastructure.js';
 import { postgresBackup } from './backup-monitor.js';
@@ -475,7 +475,7 @@ export class Api {
     const user=await this.actor(req,admin);
     const id=wirelessNode.parse(node), value=mediaAction.parse(body);
     if (value.action==='open'&&!mediaLink(value.link)) throw new RuleError('Chỉ hỗ trợ liên kết YouTube, Spotify và SoundCloud công khai.',400);
-    if (value.action==='open'||value.action==='output'||value.action==='stop') {
+    if (value.action==='open'||value.action==='output'||value.action==='stop'||value.action==='spotifyStart') {
       await audit(this.pool,user.login,'HOST_MEDIA_ACTION',id,{action:value.action,
         ...(value.action==='open'?{provider:mediaLink(value.link)?.provider}:{})});
     }
@@ -521,6 +521,15 @@ export class Api {
     const settings=screenSettings.parse(body);
     const result=await this.hostOps.json(id,'/usb-screen',settings);
     await audit(this.pool,user.login,'USB_SCREEN_UPDATED',id,{layout:settings.layout,enabled:settings.enabled});
+    return result;
+  }
+
+  @Post('usb-screens/:node/device')
+  async shareDeviceDisplay(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=wirelessNode.parse(node),value=clientDisplayRequest.parse(body);
+    const result=await this.hostOps.json(id,'/usb-screen/device',value,{timeout:4500});
+    if (value.action==='start') await audit(this.pool,user.login,'USB_DEVICE_SHARE_STARTED',id,{mode:value.sample.mode});
     return result;
   }
 

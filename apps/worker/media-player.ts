@@ -3,13 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { access,chmod,mkdir,unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium,type Browser,type BrowserContext,type Page } from 'playwright';
-import { mediaAction,mediaLink,mediaViewport,type MediaAction,type MediaProvider } from '../../packages/contracts/media-player.js';
+import { mediaAction,mediaLink,mediaViewport,type MediaAction,type MediaIssue,type MediaProvider } from '../../packages/contracts/media-player.js';
 
 const path=join(process.env.XDG_RUNTIME_DIR??'/run/user/'+process.getuid?.(),'dotoapp-media.sock');
 const configured=process.env.SHOP_BROWSER_CHROMIUM_PATH;
 const serviceHosts:Record<MediaProvider,string[]>={
-  youtube:['youtube.com','youtube-nocookie.com','ytimg.com','googlevideo.com','google.com','gstatic.com','ggpht.com','googleapis.com'],
-  soundcloud:['soundcloud.com','sndcdn.com','soundcloud-analytics.com','cookielaw.org','onetrust.com'],
+  youtube:['youtube.com','youtube-nocookie.com','ytimg.com','googlevideo.com','google.com','google.com.vn','gstatic.com','ggpht.com',
+    'googleapis.com','googleadservices.com','doubleclick.net','googlesyndication.com'],
+  soundcloud:['soundcloud.com','sndcdn.com','soundcloud-analytics.com','cookielaw.org','onetrust.com','gstatic.com',
+    'adswizz.com','doubleclick.net','googlesyndication.com'],
   spotify:['spotify.com','spotifycdn.com','scdn.co','spotifycdn.net','spotify.net','pscdn.co'],
 };
 const visibleHosts:Record<MediaProvider,string[]>={
@@ -18,7 +20,7 @@ const visibleHosts:Record<MediaProvider,string[]>={
   spotify:['open.spotify.com'],
 };
 type Player={page:Page;context:BrowserContext;entry:NonNullable<ReturnType<typeof mediaLink>>;generation:string;
-  frame?:string;frameAt:number;playing:boolean|null};
+  frame?:string;frameAt:number;playing:boolean|null;issue?:MediaIssue;view?:'soundcloudPage'};
 let engine:Browser|undefined,player:Player|undefined,busy=false,drawing=false;
 
 function reply(res:ServerResponse,status:number,data:unknown) {
@@ -38,7 +40,7 @@ function allowed(value:URL,hosts:string[]) {
   return value.protocol==='https:'&&!value.port&&hosts.some(host=>value.hostname===host||value.hostname.endsWith('.'+host));
 }
 
-async function start(entry:NonNullable<ReturnType<typeof mediaLink>>) {
+async function start(entry:NonNullable<ReturnType<typeof mediaLink>>,view?:'soundcloudPage') {
   await player?.context.close().catch(()=>undefined);
   player=undefined;
   if (!engine?.isConnected()) engine=await chromium.launch({headless:false,chromiumSandbox:true,timeout:9000,
@@ -62,16 +64,19 @@ async function start(entry:NonNullable<ReturnType<typeof mediaLink>>) {
     const page=await context.newPage();
     page.on('popup',popup=>void popup.close().catch(()=>undefined));
     page.on('dialog',dialog=>void dialog.dismiss().catch(()=>undefined));
-    await page.goto(entry.url,{waitUntil:'commit',timeout:9500});
-    player={page,context,entry,generation:randomUUID(),frameAt:0,playing:null};
+    await page.goto(view?entry.publicUrl:entry.url,{waitUntil:'commit',timeout:9500});
+    player={page,context,entry,generation:randomUUID(),frameAt:0,playing:null,view};
   } catch (error) {await context.close().catch(()=>undefined);throw error;}
 }
 
 function playbackButtons(page:Page,action:'play'|'pause') {
   const label=action==='play'?/^(play|phát)(?:$|\s)/i:/^(pause|tạm dừng)(?:$|\s)/i;
+  const trackButton=action==='play'?'.soundTitle__playButton.sc-button-play:not(.playing)':
+    '.soundTitle__playButton.sc-button-pause, .soundTitle__playButton.playing';
   return page.frames().flatMap(frame=>[
     frame.getByRole('button',{name:label}).first(),
     frame.getByTitle(label).and(frame.locator('button')).first(),
+    frame.locator(trackButton).filter({visible:true}).first(),
   ]);
 }
 
@@ -89,11 +94,26 @@ async function playbackState(page:Page) {
   return null;
 }
 
+async function playbackIssue(active:Player):Promise<MediaIssue|undefined> {
+  if (active.entry.provider==='youtube') {
+    const message=active.page.locator('.ytp-error-content-wrap, ytd-player-error-message-renderer').filter({visible:true}).first();
+    const text=await message.textContent({timeout:350}).catch(()=> '');
+    if (text?.trim()) {
+      return /sign in|đăng nhập/i.test(text)?'youtubeSignIn':'youtubePlayback';
+    }
+  }
+  if (active.entry.provider==='soundcloud'&&!active.view) {
+    const overlay=active.page.getByText(/hear more on soundcloud|explore more music & audio|nghe thêm trên soundcloud/i).first();
+    if (await overlay.isVisible().catch(()=>false)) return 'soundcloudRecommendations';
+  }
+}
+
 async function controls(value:MediaAction) {
   if (value.action==='open') {
     const entry=mediaLink(value.link);
     if (!entry) return 'Liên kết phát nhạc không hợp lệ.';
-    await start(entry);
+    if (value.view&&entry.provider!=='soundcloud') return 'Chế độ trang đầy đủ chỉ áp dụng cho SoundCloud.';
+    await start(entry,value.view);
     return;
   }
   if (value.action==='stop') {
@@ -104,12 +124,19 @@ async function controls(value:MediaAction) {
     return;
   }
   if (!player||player.page.isClosed()) return 'Chưa mở trình phát.';
+  if (value.action==='retry') {
+    await player.page.reload({waitUntil:'commit',timeout:8500});
+    player={...player,frame:undefined,frameAt:0,playing:null,issue:undefined,generation:randomUUID()};
+    return;
+  }
   if (value.action==='click') {
     if (player.generation!==value.generation) return 'Khung phát đã đổi. Hãy bấm lại trên khung mới.';
     await player.page.mouse.click(value.x,value.y);
     return;
   }
   if (value.action!=='play'&&value.action!=='pause') return 'Thao tác trình phát không hợp lệ.';
+  player.issue=await playbackIssue(player);
+  if (player.issue) return 'Trình phát của dịch vụ đang báo lỗi hoặc đã hết nội dung. Hãy dùng tùy chọn trên DotoApp.';
   if (await playbackState(player.page)===(value.action==='play')) return;
   for (const button of playbackButtons(player.page,value.action)) {
     if (await button.isVisible().catch(()=>false)) {
@@ -128,11 +155,12 @@ async function state(withFrame:boolean) {
       const frame=await active.page.screenshot({type:'jpeg',quality:64,timeout:2400,animations:'allow'});
       if (frame.length<=450*1024) active.frame=frame.toString('base64');
       active.frameAt=Date.now();
-      active.playing=await playbackState(active.page);
+      active.issue=await playbackIssue(active);
+      active.playing=active.issue?false:await playbackState(active.page);
     } catch {} finally {drawing=false;}
   }
   return {ready:true,player:active&&!active.page.isClosed()?{provider:active.entry.provider,url:active.entry.publicUrl,
-    generation:active.generation,playing:active.playing,...(withFrame?{frame:active.frame}:{})}:null};
+    generation:active.generation,playing:active.playing,issue:active.issue,view:active.view,...(withFrame?{frame:active.frame}:{})}:null};
 }
 
 if (configured) await access(configured);

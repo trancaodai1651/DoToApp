@@ -8,6 +8,10 @@ Thư viện nhận PNG, JPEG, WebP và GIF, tối đa 1,4 MB và 40 tệp cho m�
 
 ## Màn hình ứng dụng
 
+Trong **Màn hình USB**, chọn Máy A hoặc B rồi bấm **Chiếu thông số** để dùng số liệu của thiết bị đang mở DotoApp. Ứng dụng desktop Windows và macOS lấy tải CPU, RAM, mức dùng ổ chứa ứng dụng và độ phân giải màn hình. Trình duyệt chia sẻ hệ điều hành, số luồng, kích thước màn hình theo CSS và RAM ước tính nếu thiết bị cung cấp. Mẫu mới được gửi sau mỗi 5 giây khi đang chia sẻ. Mỗi màn hình nhận một thiết bị tại một thời điểm. Chế độ **Xem thử** có ưu tiên trong thời gian xem.
+
+Bấm **Dừng chia sẻ** để quay về nội dung đang phát theo cấu hình. Sau tối đa khoảng 20 giây thiếu dữ liệu, màn hình tự trở về nội dung đó. Chỉ mẫu mới nhất được gửi tới máy đã chọn. Hệ thống không thu tên thiết bị, số sê-ri hoặc danh sách tệp.
+
 Trong **Màn hình USB**, chọn A hoặc B, mở **Màn hình ứng dụng**, bật các nguồn và lưu. **Xem thử** gửi khung tới USB trong 60 giây. **Tự chuyển** mặc định tắt. Khi bật, thời lượng mặc định là 15 giây cho theme và 10 giây cho mỗi ứng dụng có dữ liệu gần đây. Màn hình ứng dụng theo màu và font của theme đang phát.
 
 - Claude Code đọc số token từ phần cuối phiên JSONL của tài khoản chạy daemon. Để có chi phí ước tính và hạn mức do Claude cung cấp, đặt lệnh status line thành `python3 ~/.local/share/doto-usb-screen/app_usage.py claude` trong cấu hình Claude Code. Giữ hoặc ghép vào script hiện có nếu đã cấu hình status line.

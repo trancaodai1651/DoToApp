@@ -5,8 +5,8 @@ export type MediaProvider=typeof mediaProviders[number];
 export const mediaViewport={width:880,height:495};
 const device=z.string().regex(/^[a-zA-Z0-9_.:-]{1,140}$/);
 export const mediaAction=z.discriminatedUnion('action',[
-  z.object({action:z.literal('open'),link:z.string().url().max(500)}).strict(),
-  z.object({action:z.enum(['play','pause','stop','spotifyPlay','spotifyPause','spotifyNext','spotifyPrevious'])}).strict(),
+  z.object({action:z.literal('open'),link:z.string().url().max(500),view:z.literal('soundcloudPage').optional()}).strict(),
+  z.object({action:z.enum(['play','pause','stop','retry','spotifyStart','spotifyPlay','spotifyPause','spotifyNext','spotifyPrevious'])}).strict(),
   z.object({action:z.literal('click'),generation:z.uuid(),x:z.number().int().min(0).max(mediaViewport.width-1),
     y:z.number().int().min(0).max(mediaViewport.height-1)}).strict(),
   z.object({action:z.literal('output'),sink:device,port:device.optional()}).strict(),
@@ -44,5 +44,8 @@ export function mediaLink(input:string):{provider:MediaProvider;url:string;publi
 
 export type AudioOutput={id:string;label:string;kind:'usb'|'analog'|'bluetooth'|'hdmi'|'other';
   ports:{id:string;label:string;unavailable:boolean}[];port:string|null;volume:number;default:boolean};
+export type MediaIssue='youtubePlayback'|'youtubeSignIn'|'soundcloudRecommendations';
 export type MediaSnapshot={audioReady:boolean;outputs:AudioOutput[];spotifyConnect:boolean;browserReady:boolean;
-  player:null|{provider:MediaProvider;url:string;generation:string;frame?:string;playing:boolean|null}};
+  spotifyService?:boolean;
+  player:null|{provider:MediaProvider;url:string;generation:string;frame?:string;playing:boolean|null;
+    issue?:MediaIssue;view?:'soundcloudPage'}};

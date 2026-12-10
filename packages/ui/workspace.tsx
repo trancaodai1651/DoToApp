@@ -2,6 +2,7 @@ import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
 import { UsbScreens } from './usb-screens.js';
+import { useDeviceSharing } from './device-display.js';
 import { Wireless } from './wireless.js';
 import { DatabaseTopology,HostHardware } from './infrastructure.js';
 import { PostgresBackup,usePostgresBackup } from './postgres-backup.js';
@@ -405,6 +406,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const [orderInbox,setOrderInbox]=useState<OrderInbox>({unread:0,items:[]});
   const [inboxOpen,setInboxOpen]=useState(false);
   const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
+  const deviceSharing=useDeviceSharing(admin);
   const backup=usePostgresBackup(admin,revision);
   const backupCount=backup.data?.alerts.length??0;
   const refresh=()=>bump(x=>x+1);
@@ -573,7 +575,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         {!('__TAURI_INTERNALS__' in window)&&<PasswordForm changed={signOut}/>}
         <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
       {screen==='Tệp'&&<FileStation revision={revision} admin={admin}/>}
-      {screen==='Màn hình USB'&&admin&&<UsbScreens/>}
+      {screen==='Màn hình USB'&&admin&&<UsbScreens sharing={deviceSharing}/>}
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Phát nhạc'&&admin&&<HostMedia/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>

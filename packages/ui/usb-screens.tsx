@@ -1,5 +1,6 @@
 import { useEffect,useRef,useState,type ChangeEvent,type DragEvent,type PointerEvent } from 'react';
 import { api } from './api.js';
+import type { DeviceSharing } from './device-display.js';
 import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 import { emberThemes,screenAppDefaults,screenApps,screenAssetBytes,screenDefaults,type ScreenApp,type ScreenAsset,type ScreenOverlay,type ScreenRender,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
 import studio from '../../infra/usb-screen/themes/studio.json' with {type:'json'};
@@ -90,7 +91,7 @@ function widgetBox(w:Widget) {
   return {left,width,height:w.h??size+5};
 }
 
-export function UsbScreens() {
+export function UsbScreens({sharing}:{sharing:DeviceSharing}) {
   const [node,setNode]=useState<Igam3Id>(igam3Hosts[0].id);
   const [live,setLive]=useState(false);
   return <section className="screen-studio">
@@ -101,6 +102,20 @@ export function UsbScreens() {
           <button key={id} title={hostname} aria-pressed={node===id} onClick={()=>setNode(id)}>{label}</button>)}
       </div>
     </header>
+    <section className="studio-card">
+      <div className="studio-card-head">
+        <div><h3>Thiết bị đang dùng DotoApp</h3>
+          <small>{sharing.desktop?'CPU, RAM, ổ đĩa và màn hình của thiết bị này.':
+            'Trình duyệt chia sẻ hệ điều hành, kích thước màn hình, số luồng CPU và RAM ước tính nếu có.'}</small>
+          {sharing.node&&<p role="status">Đang chia sẻ tới {igam3Hosts.find(host=>host.id===sharing.node)?.label}.</p>}
+          {sharing.error&&<p className="error" role="alert">{sharing.error}</p>}
+        </div>
+        <button className="primary" disabled={sharing.busy} onClick={()=>{
+          if (sharing.node!==node) setLive(true);
+          void sharing.change(node);
+        }}>{sharing.node===node?'Dừng chia sẻ':'Chiếu thông số lên '+igam3Hosts.find(host=>host.id===node)?.label}</button>
+      </div>
+    </section>
     {igam3Hosts.map(({id,label})=><div key={id} hidden={node!==id}>
       <UsbScreen node={id} name={label} active={node===id} live={live} setLive={setLive}/>
     </div>)}
@@ -135,14 +150,14 @@ function UsbScreen({node,name,active,live,setLive}:{node:Igam3Id;name:string;act
   const pending=!trial&&status?.applied&&JSON.stringify(status.applied)!==JSON.stringify(current?.settings);
   const defaultSeconds=settings.defaultSeconds??60;
   const overlay=scene?.kind==='media'&&layer!==undefined?scene.overlays?.[layer]:undefined;
-  const exact=!!current?.preview&&status?.state==='DISPLAYING'&&!status.app&&!draft&&!pending&&!trial&&
+  const exact=!!current?.preview&&status?.state==='DISPLAYING'&&!status.app&&!status.deviceActive&&!draft&&!pending&&!trial&&
     (status.scene??undefined)===scene?.id;
   const renderKey=!active||!current||live||exact?'':JSON.stringify({
     scene,settings:{enabled:true,layout:settings.layout,theme:settings.theme,title:settings.title,message:settings.message,
       brightness:settings.brightness,flipped:settings.flipped},
   } satisfies ScreenRender);
   const canvasFrame=exact?current?.preview:canvas&&canvas.scene===scene?.id?canvas.preview:
-    status&&!status.app&&(status.scene??undefined)===scene?.id?current?.preview:undefined;
+    status&&!status.app&&!status.deviceActive&&(status.scene??undefined)===scene?.id?current?.preview:undefined;
   useEffect(()=>{
     if (!active) return;
     let running=true,polling=false;

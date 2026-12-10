@@ -15,6 +15,10 @@ const pulse=(...args:string[])=>exec('/usr/bin/pactl',args,{env:env(),timeout:26
 const userBus=(...args:string[])=>exec('/usr/bin/busctl',['--user','--timeout=2',...args],{
   env:env(),timeout:3000,maxBuffer:90*1024,
 }).then(x=>x.stdout.trim());
+const spotifyUnit='doto-spotify.service';
+const userService=(...args:string[])=>exec('/usr/bin/systemctl',['--user',...args,spotifyUnit],{
+  env:env(),timeout:4000,maxBuffer:16*1024,
+}).then(x=>x.stdout.trim());
 
 type PulsePort={name?:string;description?:string;availability?:string};
 type Sink={name:string;description:string;active_port?:string;ports?:PulsePort[]|Record<string,PulsePort>;
@@ -83,8 +87,10 @@ async function spotifyPlayer() {
 }
 
 export async function mediaState(frame=false):Promise<MediaSnapshot> {
-  const [outputs,session,spotify]=await Promise.all([audio().catch(()=>null),browser(undefined,frame).catch(()=>null),spotifyPlayer()]);
-  return {audioReady:outputs!==null,outputs:outputs??[],spotifyConnect:!!spotify,browserReady:!!session?.ready,player:session?.player??null};
+  const [outputs,session,spotify,service]=await Promise.all([audio().catch(()=>null),browser(undefined,frame).catch(()=>null),
+    spotifyPlayer(),userService('is-active').catch(()=> '')]);
+  return {audioReady:outputs!==null,outputs:outputs??[],spotifyConnect:!!spotify,spotifyService:service==='active',
+    browserReady:!!session?.ready,player:session?.player??null};
 }
 
 export async function updateMedia(value:MediaAction) {
@@ -103,6 +109,8 @@ export async function updateMedia(value:MediaAction) {
       await Promise.all(inputs.filter((_,index)=>managed[index])
         .map(input=>pulse('move-sink-input',String(input.index),value.sink).catch(()=>undefined)));
     }
+  } else if (value.action==='spotifyStart') {
+    await userService('start').catch(()=>{throw new HostFault('Máy chưa khởi động được dịch vụ Spotify Connect.',503);});
   } else if (value.action==='spotifyPlay'||value.action==='spotifyPause'||value.action==='spotifyNext'||value.action==='spotifyPrevious') {
     const service=await spotifyPlayer();
     if (!service) throw new HostFault('Spotify Connect chưa đăng nhập hoặc chưa sẵn sàng.',409);

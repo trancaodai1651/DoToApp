@@ -13,8 +13,8 @@ import { diskInventory } from './disks.js';
 import { FolderReplicas } from './folder-replicas.js';
 import { FolderPairs } from './folder-pairs.js';
 import { browserWorker } from './shop-browser.js';
-import { listScreenAssets,readAppFeed,readScreen,renderScreen,tryScreen,uploadScreenAsset,writeScreen } from './usb-screen.js';
-import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { listScreenAssets,readAppFeed,readScreen,renderScreen,tryScreen,updateDeviceDisplay,uploadScreenAsset,writeScreen } from './usb-screen.js';
+import { clientDisplayRequest,screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction } from '../../packages/contracts/wireless.js';
 import { changeWireless,wirelessState } from './wireless.js';
 import { hardware } from './hardware.js';
@@ -141,6 +141,7 @@ const server=createServer({
         return json(res,200,await changeWireless(value.value,value.actor));
       }
       case 'GET /usb-screen': return json(res,200,await readScreen());
+      case 'POST /usb-screen/device': return json(res,200,await updateDeviceDisplay(clientDisplayRequest.parse(await requestBody(req,2048))));
       case 'GET /usb-screen/app-feed': return json(res,200,await readAppFeed());
       case 'POST /usb-screen/render': return json(res,200,await renderScreen(screenRender.parse(await requestBody(req,16*1024))));
       case 'POST /usb-screen': return json(res,200,await writeScreen(screenSettings.parse(await requestBody(req,64*1024))));

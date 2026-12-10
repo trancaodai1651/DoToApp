@@ -71,6 +71,25 @@ def paint_app(app, data, theme_name, now):
             filled=max(1,round((end-x)*min(100,value)/100))
             draw.rounded_rectangle((x,y,x+filled,bottom),radius=3,fill=color)
 
+    if app=='device' and data:
+        desktop=data['mode']=='desktop'
+        label(16,16,'Thiết bị DotoApp',23,650,accent)
+        label(16,49,data['os']+' · '+('Ứng dụng desktop' if desktop else 'Trình duyệt'),14,500,muted)
+        for x,y,title,value,usage in (
+            (12,78,'CPU',f"{data['cores']} luồng" if data['cores'] else '—',data['cpu']),
+            (246,78,'RAM' if desktop else 'RAM ước tính',f"{data['ramTotal']:.1f} GiB" if data['ramTotal'] else '—',data['ram']),
+            (12,193,'Màn hình',f"{data['width']} × {data['height']}",None),
+            (246,193,'Ổ cài ứng dụng' if desktop else 'Phiên',now.strftime('%H:%M') if not desktop else
+             'Đang cập nhật' if data['disk'] is not None else '—',data['disk']),
+        ):
+            box((x,y,x+222,y+105))
+            label(x+14,y+13,title,14,600,muted,194)
+            label(x+14,y+37,value,23,640,text,194)
+            if usage is not None:
+                label(x+14,y+71,f'{usage:.0f}% đã dùng',12,500,accent)
+                bar((x+114,y+73,x+207,y+79),usage)
+        return image
+
     if not data or data.get('error'):
         box((12,12,468,306))
         label(30,38,LABELS[app],30,650,accent)

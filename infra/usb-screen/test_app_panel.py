@@ -10,7 +10,7 @@ from app_panel import paint_app
 from app_usage import attach_peer, claude, collect, fresh, music, safe_summary, status_line, write_summary
 from configure_usage import install
 from ember_render import THEMES
-from panel import app_cycle
+from panel import app_cycle, read_client_device
 
 
 class AppScreens(unittest.TestCase):
@@ -88,6 +88,19 @@ class AppScreens(unittest.TestCase):
         self.assertEqual(app_cycle(26,apps,15,10),('codex',15,1))
         self.assertLess(app_cycle(25.1,apps,15,10)[2],1)
         self.assertEqual(app_cycle(57,apps,15,10),(None,17,1))
+
+    def test_client_device_rendering_and_expiry(self):
+        now=time.time()
+        sample=dict(mode='desktop',os='Windows',cores=8,width=1920,height=1080,cpu=10,ram=37,ramTotal=16,disk=55)
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            write_summary(state,'client-device',{'expires':int((now+20)*1000),'sample':sample})
+            active=read_client_device(state,now)
+            self.assertEqual(active,sample)
+            self.assertIsNone(read_client_device(state,now+21))
+            image=paint_app('device',active,'ember',datetime.fromtimestamp(now))
+            self.assertEqual(image.size,(480,320))
+            self.assertNotEqual(image.tobytes(),paint_app('device',{**active,'cpu':92},'ember',datetime.fromtimestamp(now)).tobytes())
 
     def test_all_app_screens_follow_each_theme(self):
         now=datetime.now()
