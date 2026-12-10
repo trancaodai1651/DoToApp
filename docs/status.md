@@ -5,6 +5,8 @@
 - Màn hình Sản phẩm thêm chi tiết quan sát, các gian hàng đã liên kết, bộ lọc hai sàn và gợi ý theo tiêu đề trùng. Chỉ liên kết sau khi quản trị xác nhận. Hẹn lịch đọc theo phiên shop như trước.
 - Quản trị có thể tạo bản nháp từ một sản phẩm đã đọc hoặc tạo mới, sửa, xóa khỏi danh sách và xem trước gợi ý SEO dựa trên dữ kiện nhập. API lưu theo chủ bản nháp, kiểm phiên bản khi sửa/xóa, giữ nguyên dữ liệu quan sát và sổ tồn. Migration `020` chỉ thay đổi bảng bản nháp. Đồng bộ nội dung, thao tác ghi trực tiếp lên sàn và đối chiếu biến thể vẫn cần nghiệm thu riêng.
 - Shopee có thể trả trang “Trang không khả dụng” ngay trên tuyến xác minh. Worker phân loại theo nội dung thực, giữ phiên và không tự mở lại Kênh Người Bán từ trang lỗi xác minh. Fixture Chromium kiểm trường hợp này và xác minh OTP với kết quả riêng. Cần phiên thật được Shopee cho phép để ghi 5 sản phẩm vào PostgreSQL.
+- Release `0be81db81a73846c289142097e37b9b36273b020` đã chạy trên A, B và domain. Kết nối worker trình duyệt B trả readiness. Sau triển khai, PostgreSQL có 31 quan sát sản phẩm TikTok Shop, chưa có quan sát Shopee và chưa có nhóm đã liên kết cả hai sàn. API chi tiết yêu cầu xác thực.
+- `pnpm check`, `pnpm build` và `pnpm test` chạy với PostgreSQL kiểm thử riêng. Linux CI đạt 25/25. Edge kiểm fixture chi tiết, liên kết, tạo bản nháp từ quan sát, xem trước SEO, sửa và xóa. Hai bộ cài thử nghiệm chưa ký đã build và khớp SHA-256, gồm Windows x64 và macOS Universal. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48481824655) · [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48481855936)
 
 ## Lưu phiên Shopee và đọc bố cục thật ngày 10/12/2026
 

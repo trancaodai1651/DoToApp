@@ -5,10 +5,10 @@
 | Nhóm | TikTok Shop | Shopee |
 | --- | --- | --- |
 | Đăng nhập trình duyệt | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu |
-| Ngữ cảnh shop và vai trò | Worker kiểm mã cửa hàng từ Hồ sơ người bán. Đã kiểm bằng fixture và tài khoản thật | Worker chờ chuỗi chuyển hướng SPA dừng, phân loại đăng nhập lại, OTP/CAPTCHA, trang lỗi, thiếu quyền và sai shop, trở về Kênh Người Bán tối đa một lần rồi kiểm mã shop từ Hồ sơ Shop. Đã kiểm bằng fixture, chưa có phiên thật đã xác minh |
-| Đơn hàng | Pilot DOM đã đọc 460 đơn trong 23 trang của tab Tất cả. Có trình đọc riêng cho yêu cầu hậu mãi. Còn chi tiết dòng hàng | CSV và reader đơn của trang hiện tại đã kiểm bằng fixture. Còn chờ pilot thật, phân trang và hậu mãi |
-| Sản phẩm | Pilot DOM đọc 31 mã và nối kết quả vào trang Sản phẩm. Có cột tồn hiển thị và giá nếu bảng cung cấp | Đọc mã và tên đã kiểm bằng fixture. Còn chờ shop thật |
-| Flash Sale và voucher | Có nghiệp vụ nội bộ. Chưa xác minh đọc dữ liệu UI | Reader voucher kiểm bằng fixture. Còn chờ pilot thật và các chương trình khác |
+| Ngữ cảnh shop và vai trò | Worker kiểm mã cửa hàng từ Hồ sơ người bán. Đã kiểm bằng fixture và tài khoản thật | Đã xác minh một phiên thật từ liên kết trên Hồ sơ Shop. Lượt đăng nhập lại dừng tại trang lỗi xác minh của Shopee. Có fixture tách riêng lỗi này và yêu cầu OTP/CAPTCHA |
+| Đơn hàng | Pilot DOM đã đọc 460 đơn trong 23 trang của tab Tất cả. Có trình đọc riêng cho yêu cầu hậu mãi. Còn chi tiết dòng hàng | CSV và reader đơn kiểm bằng fixture. Trang thật đã báo 0 trong tab Tất cả. Còn phân trang và hậu mãi |
+| Sản phẩm | Pilot DOM lưu 31 mã trong trang Sản phẩm. Có cột tồn hiển thị và giá nếu bảng cung cấp | Đã thấy 5 sản phẩm thật trong một trang. Lượt lưu quan sát đang chờ xác minh Shopee |
+| Flash Sale và voucher | Có nghiệp vụ nội bộ. Chưa xác minh đọc dữ liệu UI | Reader voucher kiểm bằng fixture. Trang thật báo chưa có voucher. Còn các chương trình khác |
 | Ads, affiliate, hiệu suất, chăm sóc khách hàng và logistics | Chưa nghiệm thu dữ liệu hay quyền | Chưa nghiệm thu dữ liệu hay quyền |
 
 API `/capabilities` và màn hình đối soát công bố phạm vi hiện có. Pipeline CSV lưu ảnh chụp đối soát với dấu vân tay theo sàn và shop. Sổ tồn đi qua luồng nhập đơn đã xác thực độc lập. Pilot CSV và benchmark PostgreSQL chưa đo công suất UI/export.
