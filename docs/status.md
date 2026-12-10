@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## URL riêng, chỉnh sửa sản phẩm và đối chiếu đối thủ ngày 11/12/2026
+
+- Mỗi mục điều hướng, tab Sản phẩm và Kho & Đơn, chi tiết sản phẩm và trang so sánh đều có đường dẫn riêng. Trang trực tiếp và tải lại dùng cùng phiên đăng nhập. Các đường dẫn API và tệp thiếu giữ mã 404.
+- Quản trị có thể mở sản phẩm đã đọc từ shop hoặc tạo bản nháp, sửa ảnh chính và ảnh từng phân loại, SKU, giá và số lượng dự kiến, thông tin trách nhiệm, hạng mục, kích thước và trọng lượng kiện hàng, cài đặt đơn và ghi chú. Điểm SEO cập nhật theo nội dung đang sửa và có nút áp dụng gợi ý từ khóa, tiêu đề, mô tả. Đánh giá khách hàng và số liệu đối thủ được nhập theo nguồn công khai.
+- Migration `021` tương thích với bản nháp cũ. Ghi bản nháp có kiểm phiên bản và audit. Số lượng là giá trị dự kiến cho bản nháp. Quy trình ghi tồn yêu cầu chứng cứ và thao tác riêng theo quy định hiện hành. [Runbook danh mục](runbooks/catalog-editor.md)
+- `pnpm check` và `pnpm build` đạt. `pnpm test` với PostgreSQL riêng và Edge đạt 29/36, bảy bài dành cho môi trường Linux bỏ qua trên Windows. Edge kiểm mở trực tiếp, tải lại, tải ảnh, lưu phân loại, áp dụng SEO, tạo đối thủ, lọc theo hạng mục và sản phẩm, xem chênh lệch giá, quay lại và bố cục 390 px bằng dữ liệu tổng hợp.
+
 ## Chiếu thông số desktop, YouTube và Spotify Connect
 
 - Release `244776d` chạy trên A/B và domain. Chiếu thông số chỉ hiện trong app desktop. API trả 403 với phiên web. Đã dùng mẫu tổng hợp qua đường xác thực desktop để kiểm khung USB trên cả hai máy, xác nhận dùng đúng scene Ember đang phát và nút dừng trả màn hình về cấu hình đã lưu. Kiểm bộ vẽ cũng bao gồm scene Latte có vị trí widget tùy chỉnh.

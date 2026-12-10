@@ -22,9 +22,9 @@ button.primary:hover { background:#235741 }
 .sidebar .brand { padding:0 8px 26px }
 .sidebar nav { margin-bottom:20px }
 .sidebar nav p { padding:0 9px 8px; color:#a8bcae; font-size:.63rem; font-weight:700; letter-spacing:.085em }
-.sidebar nav button { width:100%; display:flex; align-items:center; gap:11px; padding:9px 10px; margin:1px 0; border:1px solid transparent; text-align:left; background:transparent; color:#ccd9cf }
-.sidebar nav button:hover { background:#233c30 }
-.sidebar nav button.selected { color:#e7f8b9; background:#2a4434; border-color:#365742 }
+.sidebar nav a { width:100%; display:flex; align-items:center; gap:11px; padding:9px 10px; margin:1px 0; border:1px solid transparent; border-radius:8px; text-align:left; text-decoration:none; background:transparent; color:#ccd9cf }
+.sidebar nav a:hover { background:#233c30 }
+.sidebar nav a.selected { color:#e7f8b9; background:#2a4434; border-color:#365742 }
 .sidebar-footer { margin-top:auto; border-top:1px solid #355143; padding:13px 0 0; display:flex; align-items:center; gap:9px; min-width:0 }
 .sidebar-footer>div { display:grid; flex:1; min-width:0 }
 .sidebar-footer strong { overflow:hidden; text-overflow:ellipsis; font-size:.83rem }
@@ -76,7 +76,7 @@ td.empty { text-align:center; color:#637367; padding:32px 12px }
 .pagination { padding:10px 14px; display:flex; justify-content:flex-end; align-items:center; gap:7px; font-size:.8rem; color:var(--muted) }
 .pagination button { padding:5px 9px }
 .tabs,.row-actions { display:flex; gap:8px }
-.tabs { margin-bottom:12px }
+.tabs { margin-bottom:12px; flex-wrap:wrap }
 .tabs .active { border-color:#49795e; color:#235740; background:#eaf2e3 }
 .notice,.error { border-radius:8px; padding:9px 12px; margin-bottom:14px; background:#e7f2df; color:#294d36 }
 .error { background:#fcece8; color:#893520 }
@@ -113,7 +113,7 @@ form label.check input { width:auto }
 @media (max-width:640px) {
  .shell,.signin { display:block } .sidebar { position:static; height:auto; padding:12px; }
  .sidebar .brand { padding:0 6px 10px } .sidebar nav { display:flex; white-space:nowrap; overflow:auto; margin:0; }
- .sidebar nav p { display:none } .sidebar nav button { width:auto; flex:none; }
+ .sidebar nav p { display:none } .sidebar nav a { width:auto; flex:none; }
  .sidebar-footer { display:none } .topbar { min-height:48px } .container { padding-top:18px }
  .page-title,.hero { align-items:start; flex-direction:column } .hero { padding:18px } .signin-brand { padding:28px; gap:23px }
  .signin-panel { padding:30px 20px } .form-grid { grid-template-columns:1fr }

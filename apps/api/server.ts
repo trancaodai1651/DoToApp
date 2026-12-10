@@ -20,6 +20,7 @@ import { FileAccess } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
 import { ShopBrowser } from './shop-browser.js';
 import { Commerce } from './commerce.js';
+import { isPagePath } from '../../packages/ui/routes.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -66,13 +67,19 @@ export async function makeApp(pool: Database) {
       'Cache-Control':'private, no-store',
       'X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
     });
     next();
   });
   app.use(express.json({limit:'2mb'}));
   const frontend=fileURLToPath(new URL('../../web/',import.meta.url));
-  if (existsSync(frontend+'index.html')) app.use(express.static(frontend,{cacheControl:false,dotfiles:'deny'}));
+  if (existsSync(frontend+'index.html')) {
+    app.use(express.static(frontend,{cacheControl:false,dotfiles:'deny'}));
+    app.use((req:express.Request,res:Response,next:express.NextFunction)=>{
+      if ((req.method==='GET'||req.method==='HEAD')&&isPagePath(req.path)) res.sendFile(frontend+'index.html',{cacheControl:false});
+      else next();
+    });
+  }
   app.useGlobalFilters(new HttpErrors());
   await app.init();
   return app;

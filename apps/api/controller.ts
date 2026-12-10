@@ -28,7 +28,7 @@ import { mediaAction,mediaLink } from '../../packages/contracts/media-player.js'
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
-import { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,readOrderNotices } from '../../packages/contracts/commerce.js';
+import { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,readOrderNotices,saveCompetitor,removeCompetitor } from '../../packages/contracts/commerce.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
 const operators: contracts.Role[] = ['ADMIN','OPERATOR'];
@@ -117,8 +117,8 @@ export class Api {
 
   @Get('marketplace/product-detail')
   async marketplaceProductDetail(@Req() req:Request,@Query() query:unknown) {
-    await this.actor(req);
-    return this.commerce.productDetail(marketplaceListing.parse(query));
+    const user=await this.actor(req);
+    return this.commerce.productDetail(marketplaceListing.parse(query),user.role==='ADMIN'?user.login:null);
   }
 
   @Get('marketplace/draft-shops')
@@ -144,6 +144,25 @@ export class Api {
   async createMarketplaceDraft(@Req() req:Request,@Body() body:unknown) {
     const user=await this.actor(req,admin);
     return this.commerce.draft(user.login,createMarketplaceDraft.parse(body));
+  }
+
+  @Get('marketplace/product-draft')
+  async marketplaceDraftDetail(@Req() req:Request,@Query('id') id:unknown) {
+    const user=await this.actor(req,admin);
+    return this.commerce.draftDetail(user.login,z.uuid().parse(id));
+  }
+
+  @Post('marketplace/competitor')
+  async marketplaceCompetitor(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.commerce.saveCompetitor(user.login,saveCompetitor.parse(body));
+  }
+
+  @Post('marketplace/competitor/remove')
+  async removeMarketplaceCompetitor(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const {draftId,id}=removeCompetitor.parse(body);
+    return this.commerce.removeCompetitor(user.login,draftId,id);
   }
 
   @Post('marketplace/product-drafts/edit')

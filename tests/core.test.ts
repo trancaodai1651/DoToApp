@@ -10,6 +10,16 @@ import { makeApp } from '../apps/api/server.js';
 import { Jobs } from '../apps/api/jobs.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
+import { draftPath,isPagePath,listingPath,productPage } from '../packages/ui/routes.js';
+
+test('URL sản phẩm có thể mở trực tiếp và không bắt nhầm tuyến API hoặc tài nguyên',()=>{
+  const draft=randomUUID();
+  const path=listingPath({platform:'TIKTOK_SHOP',shop:'Cửa hàng & A',product:'Mẫu/123'});
+  assert.deepEqual(productPage(path+'/doi-thu'),{kind:'listing',listing:{platform:'TIKTOK_SHOP',shop:'Cửa hàng & A',product:'Mẫu/123'},compare:true});
+  assert.deepEqual(productPage(draftPath(draft)),{kind:'draft',id:draft,compare:false});
+  for(const page of ['/kho-don/tu-san/','/san-pham/sku',path,draftPath(draft)+'/doi-thu']) assert.ok(isPagePath(page));
+  for(const page of ['/api/san-pham','/assets/san-pham.js','/san-pham/shop/SHOPEE/%99/1','/san-pham/khong-ton-tai']) assert.ok(!isPagePath(page));
+});
 
 class BrowserHosts extends HostOps {
   calls:string[]=[];
@@ -96,6 +106,30 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
+    const draftId=randomUUID(),variantId=randomUUID(),competitorId=randomUUID();
+    const product={id:draftId,title:'Ly gốm mẫu',description:'Ly gốm 300 ml dùng thử trong bộ kiểm tra.',priceVnd:48_000,quantity:12,
+      images:['https://example.test/ly.jpg'],details:{category:'Nhà cửa / Ly',brand:'Mẫu',origin:'Việt Nam',organization:'Hợp tác xã mẫu',
+        organizationAddress:'Địa chỉ tổng hợp',weightGrams:400,maxPerOrder:4,variants:[{id:variantId,name:'Đỏ / 300 ml',sku:'LY-DO',
+          quantity:12,image:'https://example.test/ly-do.jpg'}]},targets:[]};
+    await post('/marketplace/product-drafts',{...product,quantity:11},400);
+    await post('/marketplace/product-drafts',product);
+    assert.equal((await request('/marketplace/product-draft?id='+draftId,undefined,{cookie:readonly})).status,403);
+    const draft=await get('/marketplace/product-draft?id='+draftId);
+    assert.deepEqual(draft.details,product.details);
+    const competitor={draftId,id:competitorId,platform:'SHOPEE',shopName:'Gian hàng mẫu',title:'Ly gốm cùng loại',category:'Nhà cửa / Ly',
+      sameProduct:true,url:'https://shopee.vn/example-i.1.2',observedDate:'2026-12-10',priceVnd:50_000,shippingVnd:0,rating:4.8,sales:20};
+    assert.equal((await request('/marketplace/competitor',competitor,{cookie:readonly})).status,403);
+    await post('/marketplace/competitor',competitor);
+    assert.equal((await get('/marketplace/product-draft?id='+draftId)).competitors[0].priceVnd,50_000);
+    const {targets,...editable}=product;
+    await post('/marketplace/product-drafts/edit',{...editable,version:1,details:{...product.details,brand:'Mẫu mới'}});
+    await post('/marketplace/product-drafts/edit',{...editable,version:1},409);
+    const {details,...legacy}=editable;
+    await post('/marketplace/product-drafts/edit',{...legacy,version:2,quantity:10},409);
+    await post('/marketplace/product-drafts/edit',{...legacy,version:2,title:'Ly gốm đã chỉnh'});
+    assert.equal((await get('/marketplace/product-draft?id='+draftId)).details.brand,'Mẫu mới');
+    await post('/marketplace/competitor/remove',{draftId,id:competitorId});
+    assert.deepEqual((await get('/marketplace/product-draft?id='+draftId)).competitors,[]);
     assert.equal((await request('/shop-browser',undefined,{cookie:readonly})).status,403);
     assert.equal((await request('/shop-browser',{platform:'SHOPEE'},{origin:'https://different.invalid'})).status,403);
     assert.deepEqual(await get('/shop-browser'),{available:false,sessions:[]});

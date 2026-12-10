@@ -8,7 +8,7 @@
     "windows": [{ "label": "main", "title": "DotoApp", "width": 1220, "height": 800, "minWidth": 360, "minHeight": 600 }],
     "withGlobalTauri": false,
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'",
       "capabilities": ["main"]
     }
   },
