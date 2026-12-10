@@ -4,6 +4,9 @@
 
 - Mục Sao lưu PostgreSQL đối chiếu WAL theo biên nhận SHA-256 và hiển thị bản sao nền gần nhất. Có cảnh báo trong DotoApp và thông báo trình duyệt khi trang đang mở. [Runbook PITR](runbooks/postgres-pitr.md)
 - Phát nhạc trên A/B dùng Chromium riêng, đường âm thanh PipeWire, danh sách loa/tai nghe và Spotify Connect khi đã cấp quyền. [Runbook phát nhạc](runbooks/host-media.md)
+- Release `5b4c63c` chạy trên A/B và domain. Đăng nhập và dashboard qua HTTPS đạt. Máy A đang ghi PostgreSQL, Máy B là standby. Ở lần đối chiếu 21:43 ngày 10/12/2026, B đã nhận 10/10 tệp WAL và bản sao nền lúc 21:00. Kiểm lại SHA-256 trực tiếp trên B đạt 11/11 tệp. Cảnh báo WAL thiếu hiện trong mục sao lưu và trên thanh điều hướng khi mô phỏng bằng dữ liệu tổng hợp trong tab kiểm thử.
+- Đã đo tín hiệu YouTube trên USB Audio Máy A và kiểm đổi luồng đang phát giữa Bluetooth và USB trên Máy B. Đo được tín hiệu SoundCloud và bản nghe thử Spotify trong Chromium kiểm chứng trên B. Kết quả Spotify thay đổi theo nội dung, Spotify Connect còn chờ cấp quyền. Ubuntu nhận loa XDOBO qua Bluetooth trên B. Chưa nghe trực tiếp trên loa/tai nghe.
+- Linux CI đạt 29/29 với PostgreSQL riêng. Hai bộ cài thử nghiệm Windows x64 và macOS Universal ở `821fc5a` đã build và khớp SHA-256. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48570587333) · [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48568561751)
 
 ## Sao lưu WAL/PITR và nhãn hai máy
 
