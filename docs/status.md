@@ -117,3 +117,6 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 ### Đăng nhập Seller Center bằng tài khoản và mật khẩu
 
 - Các nút chọn ô tài khoản và mật khẩu hoạt động trực tiếp trên biểu mẫu chính thức. Worker kiểm origin và ô đang hiển thị. Chromium Ubuntu xác nhận đặt con trỏ đúng trên cả hai trang thật, chưa gửi biểu mẫu. Edge kiểm thử phím tắt bằng biểu mẫu tổng hợp, và PostgreSQL kiểm thử hồi quy luồng shop.
+- Đã kiểm cả đường dẫn mật khẩu số điện thoại và đường dẫn email/tên người dùng của tài khoản TikTok cá nhân. Edge gửi đủ ký tự tổng hợp theo thứ tự qua giao diện DotoApp.
+- Hai Ubuntu và domain trả readiness cho `4f288cfa668f9c85ce119dba198fb1345ad6ef61`. SHA-256 archive `35b2577d507a940d01b7b7bfd7866a9503fd4d5351728c645b167ffc3f26fd1e`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48456310162) và kiểm kiểu, build, Chromium/Edge cùng PostgreSQL riêng đều đạt.
+- [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48455844639) đóng gói cùng giao diện cho Windows x64 và macOS Universal. Đã đối chiếu SHA-256 hai bộ cài thử chưa ký. Nghiệm thu liên kết tài khoản thật cần thao tác của chủ tài khoản trên Seller Center.
