@@ -5,6 +5,7 @@
 - Máy A là dotoaicloud01, Máy B là dotoaicloud02. Giao diện Hạ tầng, USB, Kết nối không dây và Tệp dùng nhãn này. Mã nội bộ vẫn định tuyến theo phần cứng ban đầu.
 - Lịch WAL chạy trên A mỗi phút, sao lưu nền lúc 02:30 giờ Việt Nam. PostgreSQL archive theo tải hoặc sau 15 phút. Đã kiểm SHA-256 kho WAL timeline 2 và `pg_verifybackup` của bản sao nền đã truyền tới B. Lịch cũ trên B đã tắt.
 - Diễn tập tổng hợp khôi phục trên B vào 21:00:30.183427 +07 ngày 10/12/2026 từ bản sao nền và WAL được gửi bởi A. PostgreSQL dừng ở trạng thái paused. Hai bản ghi trước mốc, tổng 30 đơn vị, đã đọc được. Giao dịch sau mốc vắng mặt. [Runbook](runbooks/postgres-pitr.md)
+- Release `32649a0` chạy trên hai origin và domain. Lượt timer tiếp theo tự chuyển thêm WAL, checksum trên B khớp. Kiểm thật đăng nhập, dashboard, sản phẩm, Hạ tầng và thứ tự nhãn hai máy. A ghi qua TLS, B streaming và lệch 0 byte tại lần đo cuối. Linux CI đạt 27/27, hai kiểm thử nhận backup đạt trên B. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48563022405)
 
 ## Chuyển quyền ghi PostgreSQL production và phần cứng
 
