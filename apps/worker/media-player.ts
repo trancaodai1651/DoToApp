@@ -105,9 +105,9 @@ async function playbackIssue(active:Player):Promise<MediaIssue|undefined> {
   if (active.entry.provider==='soundcloud') {
     if (active.view) {
       if (await active.page.locator('#onetrust-reject-all-handler').isVisible().catch(()=>false)) return 'soundcloudConsent';
-      if (await active.page.getByText('Create an account or sign in',{exact:true}).first().isVisible().catch(()=>false)) {
-        return 'soundcloudSignIn';
-      }
+      const signIn=await Promise.all(active.page.frames().map(frame=>
+        frame.getByText('Create an account or sign in',{exact:true}).first().isVisible().catch(()=>false)));
+      if (signIn.some(Boolean)) return 'soundcloudSignIn';
     } else {
       const overlay=active.page.getByText(/hear more on soundcloud|explore more music & audio|nghe thêm trên soundcloud/i).first();
       if (await overlay.isVisible().catch(()=>false)) return 'soundcloudRecommendations';
