@@ -9,6 +9,6 @@ export type ScreenSettings=z.infer<typeof screenSettings>;
 export const screenDefaults:ScreenSettings={enabled:true,layout:'metrics',theme:'ember',title:'IGAM3 M1',message:'',
   brightness:65,flipped:false};
 export const screenStatus=z.object({
-  state:z.enum(['DISPLAYING','OFF','DISCONNECTED','ERROR']), at:z.iso.datetime(), applied:screenSettings.nullable(),
+  state:z.enum(['DISPLAYING','OFF','DISCONNECTED','ERROR']), at:z.iso.datetime({offset:true}), applied:screenSettings.nullable(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};
