@@ -9,7 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import serial
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+from ember_render import paint_media, paint_theme, sensors
 
 WIDTH, HEIGHT = 480, 320
 DEVICE = '/dev/serial/by-id/usb-Turing_UsbMonitor_USB35INCHIPSV2-if00'
@@ -36,7 +37,7 @@ def orientation(flipped):
 def pixels(image):
     r, g, b = image.split()
     rgb = zip(r.tobytes(), g.tobytes(), b.tobytes())
-    data = bytearray(WIDTH * HEIGHT * 2)
+    data = bytearray(image.width * image.height * 2)
     for offset, (red, green, blue) in enumerate(rgb):
         data[offset * 2] = (green & 28) << 3 | blue >> 3
         data[offset * 2 + 1] = red & 248 | green >> 5
@@ -113,18 +114,36 @@ def open_device():
     return port
 
 
-def draw_frame(port, image):
-    port.write(command(197, ex=WIDTH - 1, ey=HEIGHT - 1))
-    data = pixels(image)
+def draw_frame(port, image, previous):
+    area = ImageChops.difference(image,previous).getbbox() if previous else (0,0,WIDTH,HEIGHT)
+    if area is None:
+        return
+    x, y, right, bottom = area
+    port.write(command(197, x, y, right-1, bottom-1))
+    data = pixels(image.crop(area))
     for offset in range(0, len(data), 16384):
         port.write(data[offset:offset + 16384])
     port.flush()
 
+def pick_scene(settings, elapsed):
+    scenes = settings.get('playlist',[])
+    if not scenes:
+        return None, elapsed
+    if not settings.get('rotate') or len(scenes)==1:
+        return next((item for item in scenes if item['id']==settings.get('defaultScene')),scenes[0]), elapsed
+    position = elapsed % sum(item['seconds'] for item in scenes)
+    for item in scenes:
+        if position < item['seconds']:
+            return item, position
+        position -= item['seconds']
+    return scenes[0], 0
 
 def run(state):
     with (state / 'device.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        port, applied, last = None, None, 0
+        port, applied, previous = None, None, None
+        last = started = heartbeat = 0
+        active_id = None
         while True:
             result = 'ERROR'
             try:
@@ -134,28 +153,40 @@ def run(state):
                     raise FileNotFoundError(DEVICE)
                 if not port:
                     port = open_device()
-                if settings != applied or time.monotonic() - last >= 8:
-                    image = render(settings)
-                    if settings != applied:
+                now = time.monotonic()
+                changed = settings != applied
+                if changed:
+                    started = now
+                scene, elapsed = pick_scene(settings, now-started)
+                scene_id = scene['id'] if scene else None
+                interval = .38 if scene and scene['kind']=='media' else 1 if scene else 8
+                if changed or scene_id != active_id or now - last >= interval:
+                    if changed:
                         port.write(orientation(settings['flipped']))
                         port.write(command(110, 255 - settings['brightness'] * 255 // 100))
                         port.write(command(109 if settings['enabled'] else 108))
-                    if settings['enabled']:
-                        draw_frame(port, image)
+                    if settings['enabled'] and scene:
+                        image = paint_media(state,scene,elapsed) if scene['kind']=='media' else paint_theme(scene,sensors())
                     else:
-                        port.flush()
-                    preview = io.BytesIO()
-                    image.save(preview, format='PNG')
-                    store(state / 'preview.png', preview.getvalue())
-                    applied, last = settings, time.monotonic()
+                        image = render(settings)
+                    if settings['enabled']:
+                        draw_frame(port,image,None if changed else previous)
+                    if changed or scene_id != active_id or now - heartbeat >= 2:
+                        preview = io.BytesIO()
+                        image.save(preview, format='PNG')
+                        store(state / 'preview.png', preview.getvalue())
+                    previous, applied, last = image, settings, time.monotonic()
                 result = 'DISPLAYING' if applied['enabled'] else 'OFF'
             except (OSError, ValueError, KeyError) as error:
                 if port:
                     port.close()
-                port, applied = None, None
+                port, applied, previous, scene_id = None, None, None, None
                 print(f'{result}: {type(error).__name__}', flush=True)
-            save_json(state / 'status.json', dict(state=result, at=datetime.now(timezone.utc).isoformat(), applied=applied))
-            time.sleep(2)
+            if scene_id != active_id or time.monotonic() - heartbeat >= 2:
+                save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),applied=applied,scene=scene_id))
+                heartbeat=time.monotonic()
+            active_id = scene_id
+            time.sleep(.18 if applied and applied['enabled'] else 1)
 
 
 if __name__ == '__main__':

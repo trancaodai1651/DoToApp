@@ -1,12 +1,18 @@
-import { readFile,rename,unlink,writeFile } from 'node:fs/promises';
+import { mkdir,readFile,readdir,rename,rm,unlink,writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { screenDefaults,screenSettings,screenStatus,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
 import { HostFault } from './storage.js';
 
 const root=join(homedir(),'.local','share','doto-usb-screen','state');
+const assets=join(root,'assets');
+const runtime=join(root,'..');
 const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
+const exec=promisify(execFile);
+let uploading=false;
 
 export async function readScreen():Promise<ScreenSnapshot> {
   const [config,result,frame]=await Promise.all([
@@ -22,6 +28,14 @@ export async function readScreen():Promise<ScreenSnapshot> {
 }
 
 export async function writeScreen(settings:ScreenSettings) {
+  for (const scene of settings.playlist??[]) {
+    if (scene.kind==='media') {
+      await readFile(join(assets,scene.asset,'info.json')).catch(error=>{
+        if (missing(error)) throw new HostFault('Nội dung không có trong thư viện của máy này.',400);
+        throw error;
+      });
+    }
+  }
   const tmp=join(root,'settings-'+randomUUID()+'.tmp');
   try {
     await writeFile(tmp,JSON.stringify(settings),{flag:'wx',mode:0o600});
@@ -33,4 +47,37 @@ export async function writeScreen(settings:ScreenSettings) {
     await unlink(tmp).catch(()=>undefined);
   }
   return {settings};
+}
+
+export async function listScreenAssets() {
+  const entries=await readdir(assets,{withFileTypes:true}).catch(error=>{if (!missing(error)) throw error;return [];});
+  return Promise.all(entries.filter(entry=>entry.isDirectory()&&/^[a-f0-9-]{36}$/.test(entry.name)).sort((a,b)=>a.name.localeCompare(b.name))
+    .map(async entry=>screenAsset.parse(JSON.parse(await readFile(join(assets,entry.name,'info.json'),'utf8')))));
+}
+
+export async function uploadScreenAsset(input:{name:string;data:string}) {
+  if (uploading) throw new HostFault('Máy này đang xử lý một lượt tải lên.',409);
+  const bytes=Buffer.from(input.data,'base64');
+  if (!bytes.length||bytes.length>screenAssetBytes) throw new HostFault('Ảnh phải nhỏ hơn 1,4 MB.',413);
+  uploading=true;
+  const id=randomUUID(), staged=join(assets,'.'+id);
+  try {
+    await mkdir(assets,{mode:0o700}).catch(error=>{if ((error as NodeJS.ErrnoException).code!=='EEXIST') throw error;});
+    if ((await listScreenAssets()).length>=40) throw new HostFault('Thư viện máy này đã đủ 40 tệp.',409);
+    await mkdir(staged,{mode:0o700});
+    await writeFile(join(staged,'image'),bytes,{flag:'wx',mode:0o600});
+    let result;
+    try {
+      result=await exec(join(runtime,'venv','bin','python'),[join(runtime,'media.py'),staged,id,input.name],
+        {timeout:8000,maxBuffer:45000});
+    } catch {
+      throw new HostFault('Không đọc được ảnh hoặc GIF vượt giới hạn 80 khung và 2.048 pixel mỗi chiều.',422);
+    }
+    const asset=screenAsset.parse(JSON.parse(result.stdout));
+    await rename(staged,join(assets,id));
+    return asset;
+  } finally {
+    uploading=false;
+    await rm(staged,{recursive:true,force:true});
+  }
 }

@@ -1,14 +1,35 @@
 import { z } from 'zod';
 
 const text=z.string().trim().max(80).regex(/^[^\p{Cc}\p{Cf}]*$/u);
+export const emberThemes=['studio','ember','aurora','clock','cores','latte','mono','neon','terminal'] as const;
+const sceneBase={id:z.uuid(),seconds:z.number().int().min(5).max(3600)};
+const box={x:z.number().int().min(-480).max(480),y:z.number().int().min(-320).max(320)};
+export const screenScene=z.discriminatedUnion('kind',[
+  z.object({...sceneBase,kind:z.literal('theme'),theme:z.enum(emberThemes),
+    positions:z.record(z.string().regex(/^\d{1,2}$/),z.object(box).strict()).refine(items=>Object.keys(items).length<=70)}).strict(),
+  z.object({...sceneBase,kind:z.literal('media'),asset:z.uuid(),...box,
+    width:z.number().int().min(20).max(480),height:z.number().int().min(20).max(320),
+    fit:z.enum(['contain','cover'])}).strict(),
+]);
+export type ScreenScene=z.infer<typeof screenScene>;
+export const screenAsset=z.object({id:z.uuid(),name:z.string().max(160),format:z.enum(['PNG','JPEG','GIF','WEBP']),
+  frames:z.number().int().positive(),thumb:z.string().max(38000)}).strict();
+export type ScreenAsset=z.infer<typeof screenAsset>;
+export const screenAssetBytes=1_400_000;
+export const screenUpload=z.object({name:z.string().trim().min(1).max(160),
+  data:z.base64().max(Math.ceil(screenAssetBytes/3)*4)}).strict();
 export const screenSettings=z.object({
   enabled:z.boolean(), layout:z.enum(['metrics','clock','message']), theme:z.enum(['ember','aurora','mono']),
   title:text, message:text, brightness:z.number().int().min(5).max(100), flipped:z.boolean(),
+  playlist:z.array(screenScene).max(20).refine(list=>new Set(list.map(scene=>scene.id)).size===list.length).optional(),
+  rotate:z.boolean().optional(),
+  defaultScene:z.uuid().optional(),
 }).strict();
 export type ScreenSettings=z.infer<typeof screenSettings>;
 export const screenDefaults:ScreenSettings={enabled:true,layout:'metrics',theme:'ember',title:'IGAM3 M1',message:'',
   brightness:65,flipped:false};
 export const screenStatus=z.object({
   state:z.enum(['DISPLAYING','OFF','DISCONNECTED','ERROR']), at:z.iso.datetime({offset:true}), applied:screenSettings.nullable(),
+  scene:z.uuid().nullable().optional(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};

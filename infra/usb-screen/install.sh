@@ -27,6 +27,9 @@ case "$mode" in
     umask 077
     install -d -m 0700 "$base/state" "$base/legacy"
     install -m 0600 "$(dirname "$0")/panel.py" "$base/panel.py"
+    install -m 0600 "$(dirname "$0")/ember_render.py" "$(dirname "$0")/media.py" "$base/"
+    install -d -m 0700 "$base/themes"
+    install -m 0600 "$(dirname "$0")"/themes/*.json "$base/themes/"
     install -m 0600 "$(dirname "$0")/EMBER-LICENSE" "$base/EMBER-LICENSE"
     python3 -m venv --without-pip "$base/venv"
     if ! "$base/venv/bin/python" -c 'import PIL, serial; assert PIL.__version__ == "12.2.0" and serial.__version__ == "3.5"'; then

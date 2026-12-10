@@ -2,6 +2,8 @@
 
 ## Màn hình USB IGAM3 M1
 
+- Trình chỉnh mới có canvas kéo thả, thư viện 9 theme JSON gốc Ember và ảnh/GIF theo từng máy, danh sách phát có thời lượng và bản xem USB. Hai máy render được cả 9 theme, giải mã GIF nhiều khung và kiểm vị trí ảnh bằng dữ liệu tổng hợp. Thiết lập cũ vẫn đọc được.
+
 - Hai máy nhận Turing Rev A `1a86:5722`. Chuyển giao thức serial từ Ember sang daemon Ubuntu. Trang **Màn hình USB** cho quản trị viên xem khung gần nhất, đổi bố cục, màu, nội dung, độ sáng, xoay và bật/tắt độc lập mỗi máy. [Runbook màn hình USB](runbooks/usb-screen.md)
 - Release `6802288` đã chạy trên hai máy và domain. Kiểm thật qua host-agent xác thực đã đổi riêng nội dung và bố cục trên từng máy, nhận PNG hợp lệ và khôi phục cấu hình ban đầu. API trên domain từ chối yêu cầu thiếu phiên. Ba unit màn hình cũ đã được gỡ khỏi systemd và lưu bản khôi phục. Linux CI đạt 26/26. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48499997975)
 
