@@ -2,7 +2,8 @@
 
 ## Màn hình USB IGAM3 M1
 
-- Đối chiếu chín theme với `Theme.cs`, dữ liệu theme và PNG tham chiếu của Ember. Thêm đúng họ JetBrains Mono cho Terminal, Inter và Barlow cho nhóm font Windows, khoảng cách chữ và căn theo độ rộng. Bộ vẽ mô phỏng đầu tròn/phẳng, vạch và chấm của gauge, dải màu, hiệu ứng sáng, đồ thị quét, nhịp chớp và chuyển động giữa các lần lấy mẫu. USB gửi theo vùng thay đổi và dither ổn định để hạn chế băng thông.
+- Chỉnh cả chín theme theo `Theme.cs` và PNG tham chiếu của Ember. Terminal dùng JetBrains Mono, các theme còn lại dùng Inter hoặc Barlow thay font Windows. Bộ vẽ chỉnh khoảng cách chữ, đầu vòng đo, vạch chia, dải màu, điểm sáng và quét đồ thị giữa các lần lấy mẫu. Terminal dùng viền tối và lấy đồ thị CPU/GPU từ từng cảm biến. USB cập nhật theo vùng thay đổi và dùng dither ổn định.
+- Release `dead6ef` đã chạy trên A/B. Trước và sau khi sửa, mỗi máy gửi hai khung khác nhau cho từng theme qua USB và trở về cấu hình đã lưu sau xem thử. Bảng ảnh so sánh lấy từ khung daemon đã gửi, chưa kiểm màu và độ sáng trực tiếp trên tấm nền bằng camera. Các mục GPU bỏ trống khi Ubuntu thiếu dữ liệu. Bốn kiểm thử bộ vẽ đạt trên từng máy, Linux CI đạt 26/26 bài. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48507567946)
 
 - Thêm tay nắm kéo góc, lớp chữ/đồng hồ cho ảnh và GIF, xem thử USB có thời hạn và danh sách phát bật theo yêu cầu. Mặc định xoay 180°, bật màn hình và 60 giây mỗi cảnh. Bộ vẽ sửa gradient bo góc, chữ thiếu glyph, nét gauge và biểu tượng tốc độ mạng. Các hiệu ứng động và font Windows của Ember có thể hiển thị khác trên Linux.
 - Release `c9ffd65` chạy trên hai máy và domain. Đã kiểm thật Latte và GIF có chữ tiếng Việt cùng đồng hồ, hủy xem thử trên B và đợi hết 60 giây trên A. Hai máy trả về cấu hình đã lưu. Systemd đã bật khởi động ở cả hai máy, A có linger. Playlist đã bật trên A được giữ lại. Linux CI đạt 26/26 bài. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48504805381)
