@@ -13,10 +13,70 @@ const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
 const signInPath=/\/(?:login|signin|register)(?:\/|$)/i;
 const sellerUnavailable=/^(?:trang không khả dụng|page unavailable|this page is unavailable)$/i;
+const shopeeErrorText=/^(?:trang không khả dụng|page unavailable|this page is unavailable|không tìm thấy trang|page not found)$/i;
+const shopeeChallengeText=/^(?:xác minh bảo mật|xác minh 2 bước|xác minh để tiếp tục|security verification|nhập mã xác minh|nhập mã otp|xác minh danh tính|verify (?:your )?(?:identity|account)|kéo thanh trượt để hoàn thành|slide to complete the puzzle)$/i;
+const shopeeHosts=['banhang.shopee.vn','accounts.shopee.vn','shopee.vn'] as const;
+
+export type ShopeeView='LOGIN'|'CHALLENGE'|'SELLER'|'SELLER_ERROR'|'BUYER'|'OTHER';
+/** Fixed labels only: no query string, shop or order number leaves the worker. */
+export type ViewDetail={view:ShopeeView;host:typeof shopeeHosts[number]|'OTHER';route:string;hops?:number;recoveries?:number};
+export type ShopViewState='NEEDS_LOGIN'|'NEEDS_PROFILE'|'WRONG_SHOP'|'UI_CHANGED'|'DENIED'|'RETRY'|'VERIFY'|'SELLER_ERROR';
 
 export class ShopViewError extends Error {
-  constructor(readonly state:'NEEDS_LOGIN'|'NEEDS_PROFILE'|'WRONG_SHOP'|'UI_CHANGED'|'DENIED'|'RETRY') {super(state);}
+  constructor(readonly state:ShopViewState,readonly detail?:ViewDetail) {super(state);}
 }
+
+// Optional per-worker pin, e.g. SHOP_BROWSER_EXPECTED_SHOPS=SHOPEE:123456. It only rejects other shops.
+export function pinnedShop(platform:ShopPlatform,value=process.env.SHOP_BROWSER_EXPECTED_SHOPS) {
+  const format=new RegExp('^'+identityFormat[platform]+'$');
+  for (const entry of (value??'').split(',')) {
+    const [name,code]=entry.trim().split(':');
+    if (name===platform&&code&&format.test(code)) return code;
+  }
+}
+
+function shopeeRoute(url:URL) {
+  const path=url.pathname.replace(/\/$/,'')||'/';
+  if (url.hostname==='banhang.shopee.vn') {
+    const known:Record<string,string>={'/':'ROOT',[shopeeProfile]:'PROFILE',[routes.SHOPEE.PRODUCTS]:'PRODUCTS',
+      [routes.SHOPEE.ORDERS]:'ORDERS',[routes.SHOPEE.VOUCHERS]:'VOUCHERS'};
+    return known[path]??(path.startsWith('/portal/')?'PORTAL_OTHER':signInPath.test(path)?'LOGIN':'OTHER');
+  }
+  if (/^\/verify(?:\/|$)/i.test(path)) return 'VERIFY';
+  if (url.hostname==='accounts.shopee.vn') return path==='/seller/login'?'LOGIN':signInPath.test(path)?'LOGIN':'OTHER';
+  if (url.hostname==='shopee.vn') return path==='/'?'HOME':/^\/shop\/\d+$/.test(path)?'STOREFRONT':'OTHER';
+  return 'OTHER';
+}
+
+export async function shopeeView(page:Page):Promise<ViewDetail> {
+  let url:URL;
+  try {url=new URL(page.url());} catch {return {view:'OTHER',host:'OTHER',route:'OTHER'};}
+  const host=shopeeHosts.find(name=>name===url.hostname)??'OTHER';
+  const route=url.protocol==='https:'&&host!=='OTHER'?shopeeRoute(url):'OTHER';
+  const visible=(pattern:RegExp)=>page.getByText(pattern).filter({visible:true}).count().catch(()=>0);
+  let view:ShopeeView;
+  if (route==='VERIFY'||await visible(shopeeChallengeText)) view='CHALLENGE';
+  else if (host==='accounts.shopee.vn'||route==='LOGIN'||
+    await page.locator('input[type="password"]:visible').count().catch(()=>0)) view='LOGIN';
+  else if (await visible(shopeeErrorText)) view='SELLER_ERROR';
+  else view=host==='banhang.shopee.vn'&&route!=='OTHER'?'SELLER':host==='shopee.vn'?'BUYER':'OTHER';
+  return {view,host,route};
+}
+
+/** Wait until a Seller Center SPA stops changing its main-frame URL, bounded in time. Returns the hop count. */
+export async function settle(page:Page,max=5000,quiet=800) {
+  const started=Date.now();
+  let last=started,hops=0;
+  const moved=(frame:import('playwright').Frame)=>{if (frame===page.mainFrame()) {last=Date.now();hops++;}};
+  page.on('framenavigated',moved);
+  try {
+    while (!page.isClosed()&&Date.now()-started<max&&Date.now()-last<quiet) await page.waitForTimeout(120);
+    await page.waitForLoadState('domcontentloaded',{timeout:Math.max(200,max-(Date.now()-started))}).catch(()=>undefined);
+  } finally {page.off('framenavigated',moved);}
+  return hops;
+}
+
+const viewState={CHALLENGE:'VERIFY',LOGIN:'NEEDS_LOGIN',SELLER_ERROR:'SELLER_ERROR',BUYER:'SELLER_ERROR',OTHER:'SELLER_ERROR'} as const;
 
 export async function readShopIdentity(page:Page,platform:ShopPlatform) {
   const url=new URL(page.url());
@@ -42,17 +102,28 @@ export async function readShopIdentity(page:Page,platform:ShopPlatform) {
 }
 
 export async function verifyShopeeLogin(page:Page) {
-  const current=new URL(page.url());
-  if (signInPath.test(current.pathname)||await page.locator('input[type="password"]:visible').count()||
-      await page.getByText(/^(?:xác minh bảo mật|xác minh 2 bước|xác minh để tiếp tục|security verification)$/i).filter({visible:true}).count())
-    throw new ShopViewError('NEEDS_LOGIN');
-  if (current.origin!==origins.SHOPEE||await page.getByText(sellerUnavailable).filter({visible:true}).count()) {
-    await visit(page,'SHOPEE',origins.SHOPEE+'/');
+  // The page may still be inside a multi-step SPA redirect after login.
+  const hops=await settle(page);
+  const start=await shopeeView(page);
+  if (start.view==='CHALLENGE'||start.view==='LOGIN') throw new ShopViewError(viewState[start.view],{...start,hops});
+  // At most one return to the Seller Center root: after an error page, the buyer home or a blank tab.
+  let recoveries=0;
+  const recover=async()=>{recoveries++;await visit(page,'SHOPEE',origins.SHOPEE+'/');};
+  try {
+    if (start.view!=='SELLER') await recover();
+    if (new URL(page.url()).pathname.replace(/\/$/,'')!==shopeeProfile) {
+      try {await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);}
+      catch (error) {
+        if (!(error instanceof ShopViewError)||error.state!=='SELLER_ERROR'||recoveries) throw error;
+        await recover();
+        await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);
+      }
+    }
+    return await waitShopIdentity(page,'SHOPEE');
+  } catch (error) {
+    if (error instanceof ShopViewError&&error.detail) error.detail.recoveries=recoveries;
+    throw error;
   }
-  if (new URL(page.url()).pathname.replace(/\/$/,'')!==shopeeProfile) {
-    await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);
-  }
-  return await waitShopIdentity(page,'SHOPEE');
 }
 
 export async function isShopeeProfileReady(page:Page) {
@@ -66,6 +137,16 @@ async function visit(page:Page,platform:ShopPlatform,target:string) {
   const response=await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:8500}).catch(()=>{
     throw new ShopViewError('RETRY');
   });
+  if (platform==='SHOPEE') {
+    // Classify where Shopee settles, not the first document of a client-side redirect chain.
+    const hops=await settle(page);
+    const seen={...await shopeeView(page),hops};
+    if (seen.view!=='SELLER') throw new ShopViewError(viewState[seen.view],seen);
+    if (response?.status()===403||await page.getByText(/^(không có quyền truy cập|access denied|permission denied)$/i).filter({visible:true}).count())
+      throw new ShopViewError('DENIED',seen);
+    if (response&&response.status()>=500) throw new ShopViewError('SELLER_ERROR',seen);
+    return;
+  }
   const current=new URL(page.url());
   if (await page.getByText(sellerUnavailable).filter({visible:true}).count()) throw new ShopViewError('RETRY');
   if (signInPath.test(current.pathname)||current.origin!==origins[platform]||
@@ -97,14 +178,14 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
     const code=await codeFromShopeeSellerCatalog(page);
     if (code) observed={code,url};
   }
-  if (!observed) throw new ShopViewError('NEEDS_PROFILE');
+  if (!observed) throw new ShopViewError('NEEDS_PROFILE',platform==='SHOPEE'?await shopeeView(page):undefined);
   return observed;
 }
 
 async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:string}) {
   await visit(page,platform,identity.url);
   const observed=await waitShopIdentity(page,platform);
-  if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP');
+  if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP',platform==='SHOPEE'?await shopeeView(page):undefined);
 }
 
 export type ListingRead={records:Observation[];scope:'VISIBLE_PAGE'|'ALL_ORDERS_FIRST_PAGE'|'ALL_ORDERS_PARTIAL'|'ALL_ORDERS_TAB'|
@@ -130,13 +211,19 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
     const records=await readShopeeRows(page,module);
     if (!records) throw new ShopViewError('UI_CHANGED');
     await verify(page,platform,identity);
-    return {records,scope:'VISIBLE_PAGE'};
+    return {records,scope:'VISIBLE_PAGE',pages:1};
   }
   if (module!=='PRODUCTS') throw new ShopViewError('UI_CHANGED');
   const tables=page.getByRole('table').filter({visible:true});
-  await tables.first().waitFor({timeout:4500}).catch(()=>undefined);
+  const emptyCatalog=page.getByText(emptyListing).filter({visible:true}).first();
+  await (platform==='SHOPEE'?tables.first().or(emptyCatalog).first():tables.first()).waitFor({timeout:4500}).catch(()=>undefined);
   const count=await tables.count();
   if (count>12) throw new ShopViewError('UI_CHANGED');
+  if (!count&&platform==='SHOPEE'&&await emptyCatalog.count()) {
+    // Shopee can replace the whole catalog table with an empty-state panel. Only that explicit signal counts as empty.
+    await verify(page,platform,identity);
+    return {records:[],scope:'VISIBLE_PAGE',pages:1};
+  }
   const results=[];
   for (let index=0;index<count;index++) {
     const table=tables.nth(index);
@@ -170,7 +257,7 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   try {records=parseObservations(module,results[0]!,platform==='SHOPEE'?4:8);}
   catch {throw new ShopViewError('UI_CHANGED');}
   await verify(page,platform,identity);
-  return {records,scope:'VISIBLE_PAGE'};
+  return {records,scope:'VISIBLE_PAGE',...(platform==='SHOPEE'?{pages:1}:{})};
 }
 
 async function selectAllOrders(page:Page) {

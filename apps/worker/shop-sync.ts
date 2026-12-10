@@ -5,10 +5,12 @@ import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
 import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
-import { readShopListing,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule } from './shop-reader.js';
+import { pinnedShop,readShopListing,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule,type ViewDetail } from './shop-reader.js';
 
-type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;pages?:number;caseCount?:number;successfulAt?:string;
+type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;stored?:number;pages?:number;caseCount?:number;successfulAt?:string;
   sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
+type Diagnostic={state:string;stage:'IDENTITY'|ShopModule}&Partial<ViewDetail>;
+const ownerStates=new Set(['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP','VERIFY']);
 type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ShopModule,Prior>>};
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
 type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
@@ -40,6 +42,9 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   let status='RETRY';
   let identity:ReturnType<typeof openShopState>['identity'];
   let refreshed:Buffer|undefined;
+  const diagnostics:Diagnostic[]=[];
+  const pinned=pinnedShop(platform);
+  let stage:Diagnostic['stage']='IDENTITY';
   try {
     let checkpoint;
     try {checkpoint=openShopState(key,binding,claim.sealed_state);}
@@ -49,33 +54,40 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     const page=profile.context.pages()[0]??await profile.context.newPage();
     if (!identity&&platform==='SHOPEE') identity=await verifyShopeeLogin(page);
     if (!identity) throw new ShopViewError('NEEDS_PROFILE');
+    if (pinned&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
       if (module==='AFTER_SALES'&&!readAfterSales) continue;
       if (module==='VOUCHERS'&&!readVouchers) continue;
+      stage=module;
       try {
         const result=await readShopListing(page,platform,identity,module,scanOrders);
         reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
           sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       } catch (error) {
         const state=error instanceof ShopViewError?error.state:'RETRY';
-        if (state==='NEEDS_LOGIN'||state==='NEEDS_PROFILE'||state==='WRONG_SHOP') throw error;
+        if (ownerStates.has(state)) throw error;
+        diagnostics.push({state,stage:module,...(error instanceof ShopViewError?error.detail:{})});
         reads.push({module,state,sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       }
     }
-    status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
-      reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
+    const failedReads=(state:string)=>reads.every(read=>read.state===state);
+    status=reads.some(read=>read.records)?'PARTIAL':
+      reads.every(read=>read.state==='RETRY'||read.state==='SELLER_ERROR')?(failedReads('RETRY')?'RETRY':'SELLER_ERROR'):
+      failedReads('DENIED')?'DENIED':'UI_CHANGED';
     if (status==='PARTIAL'&&(!checkpoint.identity||readProducts||platform==='TIKTOK_SHOP'&&scanOrders)) {
       try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
       catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}
     }
   } catch (error) {
     status=error instanceof ShopViewError?error.state:'RETRY';
+    diagnostics.push({state:status,stage,...(error instanceof ShopViewError?error.detail:{})});
     reads.length=0;
   } finally {
     await profile?.dispose();
   }
-  const paused=['NEEDS_LOGIN','WRONG_SHOP'].includes(status)||(status==='NEEDS_PROFILE'&&platform!=='SHOPEE');
+  // Owner action is needed for login, OTP/CAPTCHA and a changed shop. Shopee error pages are retried later.
+  const paused=['NEEDS_LOGIN','WRONG_SHOP','VERIFY'].includes(status)||(status==='NEEDS_PROFILE'&&platform!=='SHOPEE');
   await transaction(db,async client=>{
     // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
     const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ShopModule,Prior>>}>(`SELECT s.pilot_modules
@@ -87,26 +99,30 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     const table=observationTables[platform];
     for (const {module,state,records,observedAt,scope,pages,caseCount,sweep} of reads) {
       const attemptedAt=new Date().toISOString();
-      modules[module]={...modules[module],state,attemptedAt,
-        ...(records?{count:records.length,successfulAt:observedAt,scope,pages,caseCount}:{}),
-        ...(sweep?{sweepAttemptedAt:attemptedAt,...(records&&scope&&observedAt?{sweep:{scope,count:records.length,pages,successfulAt:observedAt}}:{})}:{})};
-      if (!records?.length||!identity||!observedAt) continue;
-      await client.query(`INSERT INTO ${table}(shop,module,remote_id,data,observed_at)
-        SELECT $1,$2,item->>'remoteId',item-'remoteId',$4 FROM jsonb_array_elements($3::jsonb) AS item
-        ORDER BY item->>'remoteId'
-        ON CONFLICT(shop,module,remote_id) DO UPDATE SET data=${table}.data||EXCLUDED.data,observed_at=EXCLUDED.observed_at
-        WHERE ${table}.observed_at<=EXCLUDED.observed_at AND ($2<>'AFTER_SALES' OR $5='AFTER_SALES_TAB')`,
-        [identity.code,module,JSON.stringify(records),observedAt,scope]);
-      if (module==='ORDERS') for (const order of records) {
-        if (order.orderState==='PENDING_SHIPMENT'||order.orderState==='PENDING') await recordOrderNotice(client,platform,identity.code,order.remoteId);
+      // A module only reports success with the rows written in this same transaction.
+      let stored=0;
+      if (records?.length&&identity&&observedAt) {
+        stored=(await client.query(`INSERT INTO ${table}(shop,module,remote_id,data,observed_at)
+          SELECT $1,$2,item->>'remoteId',item-'remoteId',$4 FROM jsonb_array_elements($3::jsonb) AS item
+          ORDER BY item->>'remoteId'
+          ON CONFLICT(shop,module,remote_id) DO UPDATE SET data=${table}.data||EXCLUDED.data,observed_at=EXCLUDED.observed_at
+          WHERE ${table}.observed_at<=EXCLUDED.observed_at AND ($2<>'AFTER_SALES' OR $5='AFTER_SALES_TAB')`,
+          [identity.code,module,JSON.stringify(records),observedAt,scope])).rowCount??0;
+        if (module==='ORDERS') for (const order of records) {
+          if (order.orderState==='PENDING_SHIPMENT'||order.orderState==='PENDING') await recordOrderNotice(client,platform,identity.code,order.remoteId);
+        }
       }
+      modules[module]={...modules[module],state,attemptedAt,
+        ...(records?{count:records.length,stored,successfulAt:observedAt,scope,pages,caseCount}:{}),
+        ...(sweep?{sweepAttemptedAt:attemptedAt,...(records&&scope&&observedAt?{sweep:{scope,count:records.length,pages,successfulAt:observedAt}}:{})}:{})};
     }
+    const diagnostic=diagnostics.length?{status,steps:diagnostics.slice(0,6)}:null;
     await client.query(`UPDATE shop_browser_sessions SET pilot_status=$2,pilot_lease_until=NULL,
       pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+CASE WHEN platform='TIKTOK_SHOP' AND $2='PARTIAL'
         THEN interval '1 minute' WHEN platform='SHOPEE' AND $2='PARTIAL' THEN interval '2 minutes' ELSE interval '15 minutes' END END,
-      pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,
+      pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,pilot_diagnostic=$7,
       sealed_state=COALESCE($6,sealed_state),expires_at=CASE WHEN $6::bytea IS NULL THEN expires_at ELSE now()+interval '7 days' END
-      WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null]);
-    await audit(client,claim.actor,platform+'_BROWSER_PILOT',job,{status,modules});
+      WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null,diagnostic]);
+    await audit(client,claim.actor,platform+'_BROWSER_PILOT',job,{status,modules,...(diagnostic?{diagnostic}:{})});
   });
 }

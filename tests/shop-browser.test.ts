@@ -3,14 +3,15 @@ import test from 'node:test';
 import { randomBytes,randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { chromium } from 'playwright';
-import { browserAction } from '../packages/contracts/shop-browser.js';
+import { browserAction,type ShopPilot } from '../packages/contracts/shop-browser.js';
 import { sellerDestination } from '../apps/worker/shop-egress.js';
 import { database } from '../apps/api/db.js';
 import { migrate } from '../apps/api/migrate.js';
 import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealBrowserCheckpoint,sealShopState } from '../apps/worker/shop-state.js';
 import { runShopPilot } from '../apps/worker/shop-sync.js';
-import { verifyShopeeLogin } from '../apps/worker/shop-reader.js';
+import { pinnedShop,shopeeView,ShopViewError,verifyShopeeLogin } from '../apps/worker/shop-reader.js';
+import { trackPages } from '../apps/worker/shop-browser.js';
 import { createMarketplaceDraft } from '../packages/contracts/commerce.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { Commerce } from '../apps/api/commerce.js';
@@ -32,6 +33,12 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password'}}).success,true);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password',password:'fixture'}}).success,false);
   assert.equal(browserAction.safeParse({action:'credentials',id:action.id,controller:action.controller,account:'fixture',password:'fixture'}).success,true);
+  assert.equal(browserAction.safeParse({...action,gesture:{type:'seller'}}).success,true);
+  assert.equal(browserAction.safeParse({...action,gesture:{type:'seller',url:'https://banhang.shopee.vn/'}}).success,false);
+  assert.equal(pinnedShop('SHOPEE','TIKTOK_SHOP:VN123ABC, SHOPEE:123456'),'123456');
+  assert.equal(pinnedShop('TIKTOK_SHOP','TIKTOK_SHOP:VN123ABC,SHOPEE:123456'),'VN123ABC');
+  assert.equal(pinnedShop('SHOPEE','SHOPEE:12ab'),undefined);
+  assert.equal(pinnedShop('SHOPEE',''),undefined);
   assert.equal(shopLoginFields('SHOPEE',new URL('https://accounts.shopee.vn/seller/login'))?.password,'input[name="password"][type="password"]');
   assert.equal(shopLoginFields('SHOPEE',new URL('https://seller-vn.tiktok.com/account/login')),undefined);
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com.account.test/account/login')),undefined);
@@ -104,6 +111,106 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
   } finally {await browser.close();}
 });
 
+test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục hồi một lần và cửa sổ theo đúng tab',{
+  skip:!process.env.TEST_BROWSER_CHANNEL,timeout:90_000,
+},async()=>{
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
+  try {
+    const context=await browser.newContext();
+    type Mode='ok'|'error-once'|'error-always'|'expired'|'challenge';
+    let mode:Mode='ok',roots=0,profiles=0;
+    // The redirect starts after domcontentloaded, like the Seller Center SPA. The fixture store code is synthetic.
+    const later=(target:string)=>`<p>Đang tải</p><script>setTimeout(()=>location.replace(${JSON.stringify(target)}),250)</script>`;
+    await context.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      let body:string|undefined;
+      if (url.origin==='https://banhang.shopee.vn') {
+        if (url.pathname==='/') {roots++;body='<h1>Kênh Người Bán</h1>';}
+        else if (url.pathname==='/portal/settings/shop/profile') {
+          profiles++;
+          const store='<h2>Hồ sơ Shop</h2><a href="https://shopee.vn/shop/123456">Xem Shop</a>'+
+            '<button onclick="window.open(\'https://shopee.vn/shop/123456\')">Mở tab</button>';
+          body=mode==='ok'||(mode==='error-once'&&profiles>1)?store:
+            mode==='expired'?later('https://accounts.shopee.vn/seller/login?next=fixture-next'):
+            mode==='challenge'?later('https://shopee.vn/verify/traffic?fixture=1'):later('https://banhang.shopee.vn/portal/fixture-error');
+        }
+        else if (url.pathname==='/portal/fixture-error') body='<h1>Trang không khả dụng</h1><button>Trang chủ</button>';
+      } else if (url.origin==='https://accounts.shopee.vn'&&url.pathname==='/seller/login') {
+        body='<form><input name="loginKey"><input name="password" type="password"><button>Đăng nhập</button></form>';
+      } else if (url.origin==='https://shopee.vn') {
+        body={'/':'<h1>Shopee</h1>','/shop/123456':'<h1>Trang không khả dụng</h1>','/verify/traffic':'<h1>Xác minh bảo mật</h1>'}[url.pathname];
+      }
+      if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8">'+body});
+      else await route.abort();
+    });
+    const page=await context.newPage();
+    const fail=async (expected:string)=>{
+      const error=await verifyShopeeLogin(page).then(()=>undefined,(caught:unknown)=>caught);
+      assert.ok(error instanceof ShopViewError,'Phải trả trạng thái phân loại');
+      assert.equal(error.state,expected);
+      // Diagnostic labels never carry query strings or the shop code.
+      assert.doesNotMatch(JSON.stringify(error.detail),/fixture|123456|next/);
+      return error.detail!;
+    };
+
+    // Seller Center sends the profile to an error page after load. One root recovery then reaches the profile.
+    await page.goto('https://banhang.shopee.vn/');
+    mode='error-once';roots=0;profiles=0;
+    assert.equal((await verifyShopeeLogin(page)).code,'123456');
+    assert.deepEqual({roots,profiles},{roots:1,profiles:2});
+
+    // A persistent error page stops after the single recovery instead of looping.
+    await page.goto('https://banhang.shopee.vn/');
+    mode='error-always';roots=0;profiles=0;
+    const error=await fail('SELLER_ERROR');
+    assert.deepEqual({roots,profiles},{roots:1,profiles:2});
+    assert.deepEqual({view:error.view,host:error.host,route:error.route,recoveries:error.recoveries},
+      {view:'SELLER_ERROR',host:'banhang.shopee.vn',route:'PORTAL_OTHER',recoveries:1});
+
+    // Expired login and OTP/CAPTCHA are told apart from a missing profile.
+    await page.goto('https://banhang.shopee.vn/');
+    mode='expired';
+    assert.deepEqual(await fail('NEEDS_LOGIN').then(({host,route})=>({host,route})),{host:'accounts.shopee.vn',route:'LOGIN'});
+    await page.goto('https://banhang.shopee.vn/');
+    mode='challenge';
+    assert.equal((await fail('VERIFY')).route,'VERIFY');
+
+    // Landing on the buyer home after login: one return to Seller Center.
+    mode='ok';roots=0;
+    await page.goto('https://shopee.vn/');
+    assert.equal((await shopeeView(page)).view,'BUYER');
+    assert.equal((await verifyShopeeLogin(page)).code,'123456');
+    assert.equal(roots,1);
+
+    // The live window follows the "Xem Shop" popup and can return to the Seller Center tab without reloading it.
+    const tabs=trackPages(context,page);
+    const popup=context.waitForEvent('page');
+    await page.getByRole('button',{name:'Mở tab'}).click();
+    const opened=await popup;
+    await opened.getByRole('heading',{name:'Trang không khả dụng'}).waitFor();
+    assert.equal(tabs.current,opened);
+    assert.equal((await shopeeView(opened)).view,'SELLER_ERROR');
+    profiles=0;
+    assert.equal(await tabs.returnToSeller('SHOPEE'),page);
+    assert.equal(opened.isClosed(),true);
+    assert.equal(tabs.current,page);
+    assert.equal(new URL(page.url()).pathname,'/portal/settings/shop/profile');
+    assert.equal(profiles,0);
+    // Closing a popup falls back to the previous tab.
+    const second=context.waitForEvent('page');
+    await page.getByRole('button',{name:'Mở tab'}).click();
+    await (await second).close();
+    assert.equal(tabs.current,page);
+    // An error page in the Seller Center tab is replaced by the fixed entry.
+    await page.goto('https://banhang.shopee.vn/portal/fixture-error');
+    roots=0;
+    await tabs.returnToSeller('SHOPEE');
+    await page.waitForLoadState('domcontentloaded');
+    assert.equal(page.url(),'https://banhang.shopee.vn/');
+    assert.equal(roots,1);
+  } finally {await browser.close();}
+});
+
 test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{
   const key=randomBytes(32);
   const binding=[randomUUID(),'fixture','master','TIKTOK_SHOP'];
@@ -115,7 +222,7 @@ test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{
 });
 
 test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và lưu bản nháp nhiều sàn',{
-  skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:70_000,
+  skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:150_000,
 },async()=>{
   const url=new URL(process.env.TEST_DATABASE_URL!);
   const admin=new pg.Pool({connectionString:url.href});
@@ -136,7 +243,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
       VALUES($1,'fixture','master','TIKTOK_SHOP','REVIEW',$2)`,[id,sealed]);
     browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
     const commerce=new Commerce(db);
-    let code='VN123ABC',orderState='Đang chờ lấy hàng';
+    let code='VN123ABC',orderState='Đang chờ lấy hàng',shopeeCatalogError=false;
     const open=async()=>{
       const context=await browser!.newContext();
       const documents:Record<string,string>={
@@ -167,7 +274,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         const shopee:Record<string,string>={
           '/':'<h1>Kênh Người Bán</h1>',
           '/portal/settings/shop/profile':`<button onclick="window.open('https://shopee.vn/shop/123456')">Xem Shop</button>`,
-          '/portal/product/list/live/all':`<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
+          '/portal/product/list/live/all':shopeeCatalogError?'<h1>Trang không khả dụng</h1>':`<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
             <tr><td><a href="/portal/product/edit/20000000">Sản phẩm mẫu</a><br>SKU: SP-MAU</td><td>15</td></tr></table>`,
           '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
             <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
@@ -252,6 +359,13 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     assert.equal(report?.pilot?.modules?.VOUCHERS?.count,1);
     assert.equal((await commerce.observedOrders('','IN_TRANSIT',25,0))[0]?.order_id,'261005KT7V4HM2');
     assert.equal((await commerce.vouchers(25,0))[0]?.name,'Voucher mẫu');
+    // Success reports scope, rows read and rows written. One visible page counts as one page.
+    for (const module of ['ORDERS','PRODUCTS','VOUCHERS'] as const) {
+      const read:NonNullable<ShopPilot['modules'][typeof module]>|undefined=report?.pilot?.modules?.[module];
+      assert.deepEqual({state:read?.state,scope:read?.scope,pages:read?.pages,count:read?.count,stored:read?.stored},
+        {state:'OBSERVED',scope:'VISIBLE_PAGE',pages:1,count:1,stored:1},module);
+    }
+    assert.equal(report?.pilot?.diagnostic,null);
     code='VN123ABC';
     await ready();
     await runShopPilot(db,'master',key,open);
@@ -273,6 +387,38 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     assert.deepEqual((await commerce.products('','',25,0)).map(item=>item.group_id),[groupId,groupId]);
     await assert.rejects(commerce.group('fixture',{name:'Nhóm trùng',products:[...products]}),/đã thuộc một nhóm khác/);
     assert.equal((await db.query('SELECT count(*)::int AS total FROM catalog_groups')).rows[0].total,1);
+
+    // A Shopee error page on one listing keeps the other reads and the last successful count of that listing.
+    const shopeeReady=(drop:string)=>db.query(`UPDATE shop_browser_sessions SET pilot_due_at=now(),
+      pilot_modules=pilot_modules #- $2::text[] WHERE id=$1`,[shopeeSession.id,[drop,'attemptedAt']]);
+    const shopeeRows=async()=>(await db.query('SELECT module,remote_id,observed_at FROM shop_shopee_observations ORDER BY module,remote_id')).rows;
+    const before=await shopeeRows();
+    shopeeCatalogError=true;
+    await shopeeReady('PRODUCTS');
+    await runShopPilot(db,'backup',key,open);
+    let shopee=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE')?.pilot;
+    assert.equal(shopee?.state,'PARTIAL');
+    assert.equal(shopee?.modules.PRODUCTS?.state,'SELLER_ERROR');
+    assert.equal(shopee?.modules.PRODUCTS?.count,1);
+    assert.equal(shopee?.modules.PRODUCTS?.successfulAt,report?.pilot?.modules?.PRODUCTS?.successfulAt);
+    assert.deepEqual(shopee?.diagnostic?.steps.map(({stage,state,host,route})=>({stage,state,host,route})),
+      [{stage:'PRODUCTS',state:'SELLER_ERROR',host:'banhang.shopee.vn',route:'PRODUCTS'}]);
+    assert.deepEqual((await shopeeRows()).map(({module,remote_id})=>[module,remote_id]),before.map(({module,remote_id})=>[module,remote_id]));
+    shopeeCatalogError=false;
+
+    // The optional worker pin blocks a different shop before any read and pauses for the owner.
+    process.env.SHOP_BROWSER_EXPECTED_SHOPS='SHOPEE:654321';
+    try {
+      await shopeeReady('ORDERS');
+      const rowsBefore=await shopeeRows();
+      await runShopPilot(db,'backup',key,open);
+      const {rows:[blocked]}=await db.query('SELECT pilot_status,pilot_due_at,pilot_shop FROM shop_browser_sessions WHERE id=$1',[shopeeSession.id]);
+      assert.deepEqual(blocked,{pilot_status:'WRONG_SHOP',pilot_due_at:null,pilot_shop:'123456'});
+      assert.deepEqual(await shopeeRows(),rowsBefore);
+      shopee=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE')?.pilot;
+      assert.equal(shopee?.modules.ORDERS?.count,1);
+      assert.equal(shopee?.diagnostic?.steps[0]?.stage,'IDENTITY');
+    } finally {delete process.env.SHOP_BROWSER_EXPECTED_SHOPS;}
   } finally {
     await browser?.close();
     await db.end();

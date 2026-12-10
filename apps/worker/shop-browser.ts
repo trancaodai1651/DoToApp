@@ -10,12 +10,47 @@ import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
-import { isShopeeProfileReady,readShopIdentity,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
+import { isShopeeProfileReady,pinnedShop,readShopIdentity,shopeeView,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
 import { sealBrowserCheckpoint,ShopStateLimitError,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
-type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;dispose:()=>Promise<void>};
+type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;lastHome?:number;
+  tabs:ReturnType<typeof trackPages>;dispose:()=>Promise<void>};
+
+/**
+ * The live window follows the tab the owner is using. A popup (QR, "Xem Shop") becomes the selected tab,
+ * and closing it returns to the previous one instead of whichever page Chromium lists last.
+ */
+export function trackPages(context:BrowserContext,initial?:Page) {
+  let selected=initial;
+  const watch=(page:Page)=>{
+    page.once('close',()=>{
+      if (selected===page) selected=context.pages().filter(other=>other!==page&&!other.isClosed()).at(-1);
+    });
+  };
+  context.pages().forEach(watch);
+  context.on('page',page=>{selected=page;watch(page);});
+  return {
+    get current() {
+      if (!selected||selected.isClosed()) selected=context.pages().filter(page=>!page.isClosed()).at(-1);
+      return selected;
+    },
+    // Close extra tabs, keep the first Seller Center tab and only navigate when it is not usable.
+    async returnToSeller(platform:ShopPlatform) {
+      const pages=context.pages().filter(page=>!page.isClosed());
+      const sellerOrigin=new URL(sellerEntry[platform]).origin;
+      const home=pages.find(page=>{try {return new URL(page.url()).origin===sellerOrigin;} catch {return false;}})??pages[0]??await context.newPage();
+      for (const page of pages) if (page!==home) await page.close().catch(()=>undefined);
+      selected=home;
+      const view=platform==='SHOPEE'?(await shopeeView(home)).view:undefined;
+      let origin='';
+      try {origin=new URL(home.url()).origin;} catch {/* about:blank */}
+      if (origin!==sellerOrigin||view==='SELLER_ERROR') await home.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
+      return home;
+    },
+  };
+}
 const limit=2;
 const interactionLease=20_000;
 const configuredChromium=process.env.SHOP_BROWSER_CHROMIUM_PATH;
@@ -58,7 +93,7 @@ async function launch(platform:ShopPlatform,storage?:StorageState):Promise<Profi
     const page=context.pages()[0]??await context.newPage();
     if (storage) await context.setStorageState(storage);
     else await page.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
-    const profile={context,closed:false,lease:0,lastFrame:0,dispose};
+    const profile:Profile={context,closed:false,lease:0,lastFrame:0,tabs:trackPages(context,page),dispose};
     context.on('close',()=>{profile.closed=true;});
     return profile;
   } catch {
@@ -133,24 +168,35 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       if (profile.controller!==controller&&value.action!=='frame') throw new RuleError('Mở lại cửa sổ đăng nhập để tiếp tục.',409);
       profile.controller=controller;
       profile.lease=now+interactionLease;
-      const page=profile.context.pages().at(-1);
+      const page=profile.tabs.current;
       if (!page) {await closeProfile(id);throw new RuleError('Cửa sổ đã đóng. Hãy kết nối lại.',409);}
+      if (value.action==='input'&&value.gesture.type==='seller') {
+        // Fixed official entry only. Bounded so a looping Shopee error page cannot be hammered from the UI.
+        if (now-(profile.lastHome??0)<4000) throw new RuleError('Đang mở lại Kênh Người Bán. Chờ vài giây.',429);
+        profile.lastHome=now;
+        try {await profile.tabs.returnToSeller(platform);}
+        catch {throw new RuleError('Chưa mở lại được Kênh Người Bán. Kiểm tra trang của sàn rồi thử lại.',503);}
+        return {ok:true};
+      }
       const url=new URL(page.url());
       const allowed=url.protocol==='https:'&&sellerDestination(platform,url.hostname+':443');
       if (value.action==='frame') {
         if (now-profile.lastFrame<400) throw new RuleError('Vui lòng chờ khung hình tiếp theo.',429);
         profile.lastFrame=now;
-        if (!allowed) return {frame:'',host:''};
+        const tabs=profile.context.pages().length;
+        if (!allowed) return {frame:'',host:'',tabs};
         // Live JPEG exists only in memory until the authenticated response is sent.
         const image=await page.screenshot({type:'jpeg',quality:78,timeout:4500});
         if (image.length>1_250_000) throw new RuleError('Khung hình quá lớn.',502);
         const verification=await shopVerification(page,platform);
         const login=verification?undefined:await shopLoginControls(page,platform);
         const browserVersion=verification?profile.context.browser()?.version():undefined;
-        return {frame:image.toString('base64'),host:url.hostname,...(login?{login}:{}),
+        const stage=platform==='SHOPEE'?(await shopeeView(page)).view:undefined;
+        return {frame:image.toString('base64'),host:url.hostname,tabs,...(stage?{stage}:{}),...(login?{login}:{}),
           ...(verification?{verification,browserVersion}:{})};
       }
-      if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
+      // Shopee save may start from a blank or error tab: verifyShopeeLogin only navigates to fixed Seller Center paths.
+      if (!allowed&&!(value.action==='save'&&platform==='SHOPEE')) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
       if (value.action==='credentials') {
         if (await shopVerification(page,platform)) throw new RuleError('TikTok đang xác minh đăng nhập. Hãy kiểm tra cửa sổ của sàn.',409);
         if (now-(profile.lastSubmit??0)<5000) throw new RuleError('Kiểm tra kết quả đăng nhập trên trang của sàn trước khi gửi lại.',429);
@@ -169,17 +215,31 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       if (platform==='SHOPEE'&&!identity) {
         try {identity=await verifyShopeeLogin(page);}
         catch (error) {
-          if (error instanceof ShopViewError) {
-            if (error.state==='NEEDS_LOGIN') throw new RuleError('Shopee chưa mở được Kênh Người Bán cho phiên này. Hãy hoàn tất đăng nhập trên trang Shopee.',409);
-            if (error.state==='DENIED') throw new RuleError('Tài khoản Shopee chưa có quyền đọc Hồ sơ Shop.',403);
-            if (error.state==='RETRY') throw new RuleError('Kênh Người Bán Shopee chưa khả dụng. Hãy thử lưu lại khi trang mở được.',503);
-            if (error.state==='WRONG_SHOP') throw new RuleError('Hồ sơ Shopee hiển thị nhiều mã cửa hàng. Hãy chọn đúng shop rồi lưu lại.',409);
-            if (error.state==='NEEDS_PROFILE') identityPending=await isShopeeProfileReady(page);
+          const state=error instanceof ShopViewError?error.state:'RETRY';
+          if (state==='NEEDS_PROFILE') identityPending=await isShopeeProfileReady(page).catch(()=>false);
+          if (!identityPending) {
+            // Keep a sanitized trace of where Shopee stopped: fixed state, host and route labels only.
+            await audit(db,actor,'SHOP_BROWSER_SAVE_REJECTED',id,
+              {platform,state,...(error instanceof ShopViewError&&error.detail?{detail:error.detail}:{})}).catch(()=>undefined);
+            const messages:Record<string,[string,number]>={
+              NEEDS_LOGIN:['Shopee đã đưa phiên về trang đăng nhập. Hãy đăng nhập lại trên trang Shopee rồi lưu.',409],
+              VERIFY:['Shopee đang chờ xác minh OTP, CAPTCHA hoặc QR. Chủ shop hoàn tất trên trang Shopee rồi lưu lại.',409],
+              SELLER_ERROR:['Shopee trả trang lỗi sau khi worker mở lại Kênh Người Bán một lần. Thử lại sau, phiên vẫn được giữ.',503],
+              RETRY:['Kênh Người Bán Shopee chưa phản hồi. Hãy thử lưu lại khi trang mở được.',503],
+              DENIED:['Tài khoản Shopee chưa có quyền đọc Hồ sơ Shop.',403],
+              WRONG_SHOP:['Hồ sơ Shopee hiển thị nhiều mã cửa hàng. Hãy chọn đúng shop rồi lưu lại.',409],
+            };
+            const [message,status]=messages[state]??['Chưa xác minh được Hồ sơ Shop Shopee. Hãy kiểm tra tài khoản đang chọn và quyền đọc hồ sơ.',409];
+            throw new RuleError(message,status);
           }
-          if (!identityPending) throw new RuleError('Chưa xác minh được Hồ sơ Shop Shopee. Hãy kiểm tra tài khoản đang chọn và quyền đọc hồ sơ.',409);
         }
       }
       if (!identity&&!identityPending) throw new RuleError('Chưa xác minh được mã cửa hàng của phiên.',409);
+      const pinned=pinnedShop(platform);
+      if (identity&&pinned&&identity.code!==pinned) {
+        await audit(db,actor,'SHOP_BROWSER_SAVE_REJECTED',id,{platform,state:'WRONG_SHOP'}).catch(()=>undefined);
+        throw new RuleError('Shop đang mở khác shop được chỉ định cho máy này. Hãy chọn đúng shop rồi lưu lại.',409);
+      }
       let sealed:Buffer;
       try {sealed=await sealBrowserCheckpoint(profile.context,key,[id,actor,node,platform],identity);}
       catch (error) {

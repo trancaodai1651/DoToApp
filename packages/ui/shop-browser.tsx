@@ -9,20 +9,36 @@ type BrowserRegistry={available:boolean;sessions:Session[]};
 const time=new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
 const keys=new Set(['Tab','Enter','Escape','Backspace','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown']);
 const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'Đã đồng bộ một phần',NEEDS_PROFILE:'Cần lưu từ Thông tin người bán',
-  NEEDS_LOGIN:'Cần đăng nhập lại',WRONG_SHOP:'Mã cửa hàng đã thay đổi',UI_CHANGED:'Giao diện cần kiểm tra',RETRY:'Đang chờ thử lại',DENIED:'Thiếu quyền đọc'};
-const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại'};
+  NEEDS_LOGIN:'Cần đăng nhập lại',WRONG_SHOP:'Mã cửa hàng đã thay đổi',UI_CHANGED:'Giao diện cần kiểm tra',RETRY:'Đang chờ thử lại',DENIED:'Thiếu quyền đọc',
+  VERIFY:'Chờ chủ shop xác minh OTP/CAPTCHA',SELLER_ERROR:'Sàn trả trang lỗi, sẽ thử lại'};
+const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại',
+  SELLER_ERROR:'Sàn trả trang lỗi'};
+const scopeLabel:Record<string,string>={VISIBLE_PAGE:'Trang đang hiển thị',ALL_ORDERS_FIRST_PAGE:'Trang đầu tab Tất cả',ALL_ORDERS_PARTIAL:'Một phần tab Tất cả',
+  ALL_ORDERS_TAB:'Toàn bộ tab Tất cả',AFTER_SALES_TAB:'Toàn bộ tab hậu mãi',AFTER_SALES_PARTIAL:'Một phần tab hậu mãi'};
+const stageNotice={
+  CHALLENGE:'Shopee đang yêu cầu xác minh (OTP, CAPTCHA hoặc QR). Chủ shop hoàn tất trực tiếp trên trang Shopee.',
+  SELLER_ERROR:'Shopee đang hiển thị trang lỗi. Dùng Về Kênh Người Bán để mở lại địa chỉ chính thức.',
+  BUYER:'Cửa sổ đang ở trang mua sắm Shopee, không phải Kênh Người Bán.',
+  OTHER:'Cửa sổ chưa ở Kênh Người Bán.',
+} as const;
 
 function ShopProgress({pilot,platform}:{pilot:ShopPilot;platform:ShopPlatform}) {
   const modules=platform==='SHOPEE'?['ORDERS','PRODUCTS','VOUCHERS'] as const:['ORDERS','AFTER_SALES','PRODUCTS'] as const;
   const labels={ORDERS:'Đơn hàng',AFTER_SALES:'Trả hàng và hoàn tiền',PRODUCTS:'Sản phẩm',VOUCHERS:'Voucher'};
+  const step=pilot.diagnostic?.steps[0];
   return <div className="table-scroll">
     <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
-    <table><thead><tr><th>Dữ liệu</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
+    {step&&<p>Điểm dừng gần nhất: <code>{[step.stage,step.state,step.host,step.route].filter(Boolean).join(' · ')}</code></p>}
+    <table><thead><tr><th>Dữ liệu</th><th>Kết quả lần thử</th><th>Phạm vi</th><th>Đọc / lưu</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
       {modules.map(module=>{
         const result=pilot.modules[module];
+        // Counts belong to the last successful read only. A failed attempt never shows 0.
+        const success=result?.successfulAt;
         return <tr key={module}><th scope="row">{labels[module]}</th>
           <td>{result?readStatus[result.state]:'Chưa có kết quả'}</td>
-          <td>{result?.successfulAt?time.format(new Date(result.successfulAt))+' · '+result.count+' bản ghi':'—'}</td></tr>;
+          <td>{success&&result.scope?(scopeLabel[result.scope]??result.scope)+(result.pages?' · '+result.pages+' trang':''):'—'}</td>
+          <td>{success?result.count+' / '+(result.stored??'—'):'—'}</td>
+          <td>{success?time.format(new Date(success)):'—'}</td></tr>;
       })}
     </tbody></table>
     {!!pilot.products?.length&&<details><summary>Sản phẩm đã đọc gần đây</summary>
@@ -165,6 +181,15 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
     }
   }
 
+  async function returnToSeller() {
+    setFocusing(true);setError('');setNotice('');
+    try {
+      await flushTyping();
+      await enqueue({action:'input',id,controller,gesture:{type:'seller'}});
+    } catch (failure) {setError((failure as Error).message);}
+    finally {setFocusing(false);}
+  }
+
   async function save() {
     setSaving(true);setError('');
     try {await flushTyping();if(await enqueue({action:'save',id,controller})) {close();update();}}
@@ -209,6 +234,11 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
       TikTok báo không thể hoàn tất đăng nhập. Chrome trên worker{frame.browserVersion?' '+frame.browserVersion:''}.
       Nếu vừa cập nhật trình duyệt, mở phiên TikTok Shop mới rồi xác minh lại bằng mã mới.
     </p>}
+    {frame?.stage&&frame.stage!=='SELLER'&&frame.stage!=='LOGIN'&&<p className={frame.stage==='CHALLENGE'?'notice':'error'} role="status">{stageNotice[frame.stage]}</p>}
+    {(frame?.tabs??1)>1&&<p role="status">Sàn đã mở thêm {(frame?.tabs??1)-1} tab. Cửa sổ đang hiển thị tab mới nhất.</p>}
+    {frame&&((frame.tabs??1)>1||(frame.stage&&!['SELLER','LOGIN','CHALLENGE'].includes(frame.stage))||!frame.frame)&&<div className="shop-browser-bar">
+      <button disabled={focusing||saving||sendingCredentials} onClick={()=>void returnToSeller()}>Về Kênh Người Bán</button>
+    </div>}
     <p id="shop-browser-guide">Dùng cửa sổ của sàn để xem kết quả hoặc xác minh. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
     {frame?.login&&<div className="shop-browser-bar" aria-label="Đăng nhập bằng tài khoản và mật khẩu">
       {!showCredentials&&frame.login.account&&frame.login.password&&<button disabled={sendingCredentials} onClick={()=>setShowCredentials(true)}>Mở lại biểu mẫu</button>}
@@ -229,7 +259,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
         const text=event.clipboardData.getData('text');
         if(text.length&&text.length<=512)send({type:'text',text});
       }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
-    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||!!frame.verification||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||!!frame.verification||frame.stage==='CHALLENGE'||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
   </section>;
 }
 

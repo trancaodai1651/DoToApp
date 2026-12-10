@@ -13,7 +13,7 @@ export class ShopBrowser {
   async list(actor:string) {
     const [nodes,{rows}]=await Promise.all([this.hosts.browserNodes(),this.db.query<Session>(
       `SELECT ${columns},CASE WHEN pilot_status IS NOT NULL THEN jsonb_build_object('state',pilot_status,'job',pilot_job,
-      'attemptedAt',pilot_attempt_at,'shop',pilot_shop,'modules',pilot_modules,'products',COALESCE((
+      'attemptedAt',pilot_attempt_at,'shop',pilot_shop,'modules',pilot_modules,'diagnostic',pilot_diagnostic,'products',COALESCE((
         SELECT jsonb_agg(jsonb_build_object('id',remote_id)||data ORDER BY observed_at DESC,remote_id) FROM (
           (SELECT remote_id,data,observed_at FROM shop_tiktok_observations
            WHERE s.platform='TIKTOK_SHOP' AND shop=s.pilot_shop AND module='PRODUCTS' ORDER BY observed_at DESC,remote_id LIMIT 12)
