@@ -36,12 +36,17 @@ def safe_summary(value):
                 reset=timestamp(value.get('reset')),estimated=value.get('estimated') is True,
                 partial=value.get('partial') is True,activity=value.get('activity') is True,
                 title=clean(value.get('title')),artist=clean(value.get('artist')),album=clean(value.get('album')),
-                position=number(value.get('position')),duration=number(value.get('duration')))
+                position=number(value.get('position')),duration=number(value.get('duration')),
+                error='rate_limit' if value.get('error')=='rate_limit' else None)
+
+
+def recent(app, summary, now):
+    age=now-summary['at']
+    return -10<=age<(8 if app=='music' else 900)
 
 
 def fresh(app, summary, now):
-    age=now-summary['at']
-    return -10<=age<(8 if app=='music' else 900)
+    return not summary.get('error') and recent(app,summary,now)
 
 
 def attach_peer(state, sources, local, now):
@@ -56,7 +61,9 @@ def attach_peer(state, sources, local, now):
         for name in sources:
             if name in feed['sources'] and (name not in merged or not fresh(name,merged[name],now)):
                 value=safe_summary(feed['sources'][name])
-                if value and fresh(name,value,now) and (name!='music' or value['title']):
+                if value and recent(name,value,now) and (name!='music' or value['title']) and (
+                    name not in merged or fresh(name,value,now) or not recent(name,merged[name],now)
+                ):
                     merged[name]={**value,'origin':'peer'}
     except (OSError, ValueError, TypeError, AttributeError, KeyError):
         pass
@@ -160,9 +167,14 @@ def codex(home, now):
 def claude(home, now):
     for modified,file in recent_files(home/'.claude'/'projects','*/*.jsonl',now-86400,4):
         seen={}
+        limited=False
         for event in tail_events(file):
             msg=event.get('message') or {}
             if event.get('type')!='assistant' or not isinstance(msg,dict):
+                continue
+            if event.get('isApiErrorMessage') or msg.get('model')=='<synthetic>':
+                if event.get('error')=='rate_limit':
+                    limited=True
                 continue
             usage=msg.get('usage')
             key=msg.get('id')
@@ -171,6 +183,9 @@ def claude(home, now):
                        ('input_tokens','output_tokens','cache_read_input_tokens','cache_creation_input_tokens')]
                 if any(item is not None for item in count):
                     seen[key]=(sum(item for item in count if item is not None),clean(msg.get('model'),38))
+                    limited=False
+        if limited:
+            return {'at':modified,'error':'rate_limit'}
         if seen:
             return {'at':modified,'model':next(reversed(seen.values()))[1],'tokens':sum(item[0] for item in seen.values()),
                     'partial':file.stat().st_size>768*1024}

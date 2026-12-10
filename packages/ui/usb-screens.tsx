@@ -304,7 +304,7 @@ function UsbScreen({node,name,active,live,setLive}:{node:string;name:string;acti
                 sources:event.target.checked?[...appConfig.sources,app]:appConfig.sources.filter(item=>item!==app)})}/>{appLabels[app]}</label>
             <p>{appDetails[app]}</p>
             <div className="app-screen-meta">
-              <small>{status?.app===app?'Đang hiển thị':readiness==='available'?'Có dữ liệu gần đây':
+              <small>{readiness==='limited'?'Đã chạm hạn mức':status?.app===app?'Đang hiển thị':readiness==='available'?'Có dữ liệu gần đây':
                 readiness==='idle'?'Có dữ liệu cũ':readiness==='missing'?'Chưa có dữ liệu':'Chưa kiểm tra'}</small>
               <button disabled={!current||!!busy||!!loadError} onClick={()=>void preview(false,app)}>Xem thử</button>
             </div>

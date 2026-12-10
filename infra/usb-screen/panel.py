@@ -14,7 +14,7 @@ import serial
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 from ember_render import paint_media, paint_theme, sensors
 from app_panel import paint_app
-from app_usage import attach_peer, collect, fresh, safe_summary
+from app_usage import attach_peer, collect, fresh, recent, safe_summary
 
 WIDTH, HEIGHT = 480, 320
 DEVICE = '/dev/serial/by-id/usb-Turing_UsbMonitor_USB35INCHIPSV2-if00'
@@ -217,7 +217,7 @@ def read_apps(state, names):
     sources={}
     for name,value in local.items():
         summary=safe_summary(value)
-        if summary and fresh(name,summary,now):
+        if summary and recent(name,summary,now):
             sources[name]=summary
     save_json(state/'app-feed.json',dict(at=now,sources=sources))
     return names,attach_peer(state,names,local,now)
@@ -322,7 +322,9 @@ def run(state):
                 port, applied, previous, scene_id = None, None, None, None
                 print(f'{result}: {type(error).__name__}', flush=True)
             if scene_id != active_id or active_trial != trial_until or app!=active_app or time.monotonic() - heartbeat >= 2:
-                available={name:'available' if name in ready else 'idle' if name in source_data else 'missing' for name in source_names}
+                available={name:'available' if name in ready else
+                           'limited' if name in source_data and source_data[name].get('error') and recent(name,source_data[name],time.time()) else
+                           'idle' if name in source_data else 'missing' for name in source_names}
                 readings={name:{'at':value['at'],'origin':value['origin']} for name,value in source_data.items() if name in source_names}
                 save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),
                                                     applied=applied,scene=scene_id,trialUntil=trial_until,app=app,

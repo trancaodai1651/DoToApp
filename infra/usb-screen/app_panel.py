@@ -71,11 +71,15 @@ def paint_app(app, data, theme_name, now):
             filled=max(1,round((end-x)*min(100,value)/100))
             draw.rounded_rectangle((x,y,x+filled,bottom),radius=3,fill=color)
 
-    if not data:
+    if not data or data.get('error'):
         box((12,12,468,306))
         label(30,38,LABELS[app],30,650,accent)
-        label(30,130,'Chưa có dữ liệu từ ứng dụng',24,600)
-        label(30,173,'Mở ứng dụng hoặc bật nguồn thống kê trên máy.',15,400,muted,415)
+        if data and data.get('error')=='rate_limit':
+            label(30,130,'Ứng dụng đã chạm hạn mức',24,600)
+            label(30,173,'Kiểm tra hạn mức trong ứng dụng.',15,400,muted,415)
+        else:
+            label(30,130,'Chưa có dữ liệu từ ứng dụng',24,600)
+            label(30,173,'Mở ứng dụng hoặc bật nguồn thống kê trên máy.',15,400,muted,415)
         label(30,254,now.strftime('%H:%M'),36,650)
         return image
     if app=='music':

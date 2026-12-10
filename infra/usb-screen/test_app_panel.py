@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from app_panel import paint_app
-from app_usage import attach_peer, collect, music, safe_summary, status_line, write_summary
+from app_usage import attach_peer, claude, collect, fresh, music, safe_summary, status_line, write_summary
 from configure_usage import install
 from ember_render import THEMES
 from panel import app_cycle
@@ -57,6 +57,20 @@ class AppScreens(unittest.TestCase):
             self.assertIn('app_usage.py',config['statusLine']['command'])
             backup=home/'.local/share/doto-usb-screen/state/usage-hooks/claude.json'
             self.assertEqual(json.loads(backup.read_text())['original'],old['statusLine'])
+
+    def test_claude_rate_limit_is_not_available_usage(self):
+        now=time.time()
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            project=home/'.claude/projects/fixture'
+            project.mkdir(parents=True)
+            event={'type':'assistant','isApiErrorMessage':True,'error':'rate_limit',
+                   'message':{'id':'test','model':'<synthetic>','usage':{'input_tokens':0,'output_tokens':0}}}
+            (project/'fixture.jsonl').write_text(json.dumps(event)+'\n')
+            value=safe_summary(claude(home,now))
+            self.assertEqual(value['error'],'rate_limit')
+            self.assertIsNone(value['tokens'])
+            self.assertFalse(fresh('claude',value,now))
 
     def test_mpris_uses_playing_metadata_and_position(self):
         with patch('app_usage.bus',side_effect=[

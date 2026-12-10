@@ -13,6 +13,7 @@ const appSummary=z.object({
   reset:seconds.nullish(),estimated:z.boolean().optional(),partial:z.boolean().optional(),activity:z.boolean().optional(),
   title:z.string().max(70).optional(),artist:z.string().max(70).optional(),album:z.string().max(70).optional(),
   position:measure,duration:measure,
+  error:z.literal('rate_limit').nullish(),
 });
 export const screenAppFeed=z.object({at:seconds,sources:z.partialRecord(z.enum(screenApps),appSummary)}).strict();
 const appConfig=z.object({
@@ -66,7 +67,7 @@ export const screenStatus=z.object({
   scene:z.uuid().nullable().optional(),
   trialUntil:z.number().nullable().optional(),
   app:z.enum(screenApps).nullable().optional(),
-  appSources:z.partialRecord(z.enum(screenApps),z.enum(['available','idle','missing'])).optional(),
+  appSources:z.partialRecord(z.enum(screenApps),z.enum(['available','idle','limited','missing'])).optional(),
   appReadings:z.partialRecord(z.enum(screenApps),z.object({at:seconds,origin:z.enum(['local','peer'])})).optional(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};
