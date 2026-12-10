@@ -1,5 +1,11 @@
 # Trạng thái DotoApp
 
+## Lưu phiên Shopee và đọc bố cục thật ngày 10/12/2026
+
+- Nhật ký máy B ghi nhận lần lưu vào được tuyến Hồ sơ Shop nhưng biểu mẫu hồ sơ chưa hiển thị đủ khi worker đọc. Trong phiên người dùng đã mở, xác minh được liên kết gian hàng của chính shop, quay lại tab Kênh Người Bán và lưu checkpoint trên máy B.
+- Worker chờ trường nhận diện trong trang hồ sơ và dùng tab riêng để đọc dữ liệu sau khi xác minh. Nút lưu có thể quay về tab Kênh Người Bán nếu tab gian hàng công khai của cùng phiên đang mở. Phạm vi đọc Shopee là trang đang hiển thị. Worker đọc danh mục Shopee từ bảng tách cột, kiểm mã sản phẩm khớp với liên kết và nhận kết quả rỗng trong tab Tất cả khi có dấu hiệu rõ trên trang đơn hoặc voucher.
+- Đã kiểm trên giao diện Shopee thật một trang có 5 sản phẩm, trang đơn báo 0 và trang voucher báo không có mã. Chromium fixture kiểm hồ sơ tải chậm, tab phụ, ID sản phẩm lệch giữa nhãn và liên kết và trạng thái rỗng khi đúng tab. Chưa xác minh dữ liệu lịch sử ngoài phạm vi của trang.
+
 ## Kết nối Shopee và phân công worker ngày 10/12/2026
 
 - Đã thử phiên tương tác Shopee trên worker đang sở hữu. Nút Trang chủ có lúc mở được Kênh Người Bán, sau đó lại chuyển về trang lỗi Shopee. Phiên chưa lưu được mã shop. Bản mới thử mở lại Kênh Người Bán một lần khi quay về trang lỗi, xác minh mã trên Hồ sơ Shop và trả nguyên nhân cụ thể khi hết phiên, thiếu quyền hoặc trang lỗi.

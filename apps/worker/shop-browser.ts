@@ -36,6 +36,19 @@ export function trackPages(context:BrowserContext,initial?:Page) {
       if (!selected||selected.isClosed()) selected=context.pages().filter(page=>!page.isClosed()).at(-1);
       return selected;
     },
+    async shopeePageForSave(page:Page) {
+      const tabs=context.pages();
+      if (tabs.length<2||new URL(page.url()).origin!=='https://shopee.vn') return page;
+      for (const tab of tabs) {
+        const url=new URL(tab.url());
+        if (tab!==page&&url.origin==='https://banhang.shopee.vn'&&url.pathname.startsWith('/portal/')&&
+          (await shopeeView(tab)).view==='SELLER') {
+          selected=tab;
+          return tab;
+        }
+      }
+      return page;
+    },
     // Close extra tabs, keep the first Seller Center tab and only navigate when it is not usable.
     async returnToSeller(platform:ShopPlatform) {
       const pages=context.pages().filter(page=>!page.isClosed());
@@ -168,8 +181,9 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       if (profile.controller!==controller&&value.action!=='frame') throw new RuleError('Mở lại cửa sổ đăng nhập để tiếp tục.',409);
       profile.controller=controller;
       profile.lease=now+interactionLease;
-      const page=profile.tabs.current;
+      let page=profile.tabs.current;
       if (!page) {await closeProfile(id);throw new RuleError('Cửa sổ đã đóng. Hãy kết nối lại.',409);}
+      if (value.action==='save'&&platform==='SHOPEE') page=await profile.tabs.shopeePageForSave(page);
       if (value.action==='input'&&value.gesture.type==='seller') {
         // Fixed official entry only. Bounded so a looping Shopee error page cannot be hammered from the UI.
         if (now-(profile.lastHome??0)<4000) throw new RuleError('Đang mở lại Kênh Người Bán. Chờ vài giây.',429);

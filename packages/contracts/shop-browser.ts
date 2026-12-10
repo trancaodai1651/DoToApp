@@ -26,7 +26,7 @@ export const browserAction=z.discriminatedUnion('action',[
 export type BrowserAction=z.infer<typeof browserAction>;
 export type BrowserGesture=z.infer<typeof browserGesture>;
 export type ShopPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|'WRONG_SHOP'|'UI_CHANGED'|'RETRY'|'DENIED'|'VERIFY'|'SELLER_ERROR';
-export type ShopModuleState='OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY'|'SELLER_ERROR';
+export type ShopModuleState='OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY'|'SELLER_ERROR'|'NEEDS_PROFILE';
 export type ShopPilotStep={state:string;stage:string;view?:string;host?:string;route?:string;hops?:number;recoveries?:number};
 export type ShopPilot={state:ShopPilotStatus;job:string;attemptedAt:string;shop:string|null;
   modules:Partial<Record<'PRODUCTS'|'ORDERS'|'AFTER_SALES'|'VOUCHERS',{state:ShopModuleState;count?:number;stored?:number;

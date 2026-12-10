@@ -10,7 +10,7 @@ import { pinnedShop,readShopListing,ShopViewError,verifyShopeeLogin,type Listing
 type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;stored?:number;pages?:number;caseCount?:number;successfulAt?:string;
   sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
 type Diagnostic={state:string;stage:'IDENTITY'|ShopModule}&Partial<ViewDetail>;
-const ownerStates=new Set(['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP','VERIFY']);
+const ownerStates=new Set(['NEEDS_LOGIN','WRONG_SHOP','VERIFY']);
 type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ShopModule,Prior>>};
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
 type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
@@ -51,22 +51,23 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     catch {throw new ShopViewError('NEEDS_LOGIN');}
     identity=checkpoint.identity;
     profile=await open(platform,checkpoint.storage);
-    const page=profile.context.pages()[0]??await profile.context.newPage();
-    if (!identity&&platform==='SHOPEE') identity=await verifyShopeeLogin(page);
+    const profilePage=profile.context.pages()[0]??await profile.context.newPage();
+    if (!identity&&platform==='SHOPEE') identity=await verifyShopeeLogin(profilePage);
     if (!identity) throw new ShopViewError('NEEDS_PROFILE');
     if (pinned&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
+    const page=platform==='SHOPEE'?await profile.context.newPage():profilePage;
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
       if (module==='AFTER_SALES'&&!readAfterSales) continue;
       if (module==='VOUCHERS'&&!readVouchers) continue;
       stage=module;
       try {
-        const result=await readShopListing(page,platform,identity,module,scanOrders);
+        const result=await readShopListing(page,platform,identity,module,scanOrders,profilePage);
         reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
           sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       } catch (error) {
         const state=error instanceof ShopViewError?error.state:'RETRY';
-        if (ownerStates.has(state)) throw error;
+        if (ownerStates.has(state)||(state==='NEEDS_PROFILE'&&platform!=='SHOPEE')) throw error;
         diagnostics.push({state,stage:module,...(error instanceof ShopViewError?error.detail:{})});
         reads.push({module,state,sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       }
@@ -74,7 +75,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     const failedReads=(state:string)=>reads.every(read=>read.state===state);
     status=reads.some(read=>read.records)?'PARTIAL':
       reads.every(read=>read.state==='RETRY'||read.state==='SELLER_ERROR')?(failedReads('RETRY')?'RETRY':'SELLER_ERROR'):
-      failedReads('DENIED')?'DENIED':'UI_CHANGED';
+      failedReads('DENIED')?'DENIED':failedReads('NEEDS_PROFILE')?'NEEDS_PROFILE':'UI_CHANGED';
     if (status==='PARTIAL'&&(!checkpoint.identity||readProducts||platform==='TIKTOK_SHOP'&&scanOrders)) {
       try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
       catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}

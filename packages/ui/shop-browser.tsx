@@ -12,7 +12,7 @@ const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'�
   NEEDS_LOGIN:'Cần đăng nhập lại',WRONG_SHOP:'Mã cửa hàng đã thay đổi',UI_CHANGED:'Giao diện cần kiểm tra',RETRY:'Đang chờ thử lại',DENIED:'Thiếu quyền đọc',
   VERIFY:'Chờ chủ shop xác minh OTP/CAPTCHA',SELLER_ERROR:'Sàn trả trang lỗi, sẽ thử lại'};
 const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại',
-  SELLER_ERROR:'Sàn trả trang lỗi'};
+  SELLER_ERROR:'Sàn trả trang lỗi',NEEDS_PROFILE:'Chưa xác minh được mã shop'};
 const scopeLabel:Record<string,string>={VISIBLE_PAGE:'Trang đang hiển thị',ALL_ORDERS_FIRST_PAGE:'Trang đầu tab Tất cả',ALL_ORDERS_PARTIAL:'Một phần tab Tất cả',
   ALL_ORDERS_TAB:'Toàn bộ tab Tất cả',AFTER_SALES_TAB:'Toàn bộ tab hậu mãi',AFTER_SALES_PARTIAL:'Một phần tab hậu mãi'};
 const stageNotice={
@@ -196,6 +196,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
     catch (failure) {setError((failure as Error).message);}
     finally {setSaving(false);}
   }
+  const marketplaceChallenge=frame?.stage==='CHALLENGE'&&!(frame.host==='shopee.vn'&&(frame.tabs??1)>1);
 
   async function signIn(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -259,7 +260,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
         const text=event.clipboardData.getData('text');
         if(text.length&&text.length<=512)send({type:'text',text});
       }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
-    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||!!frame.verification||frame.stage==='CHALLENGE'||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||!!frame.verification||marketplaceChallenge||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
   </section>;
 }
 

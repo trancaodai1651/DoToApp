@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { Page,Request } from 'playwright';
-import { emptyListing,observationOrderState } from '../../packages/adapters/tiktok-observations.js';
+import { emptyListing,observationOrderState,parseObservations } from '../../packages/adapters/tiktok-observations.js';
 import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 
 type ShopeeModule='ORDERS'|'VOUCHERS';
@@ -8,6 +8,31 @@ const shopeeViewStore=/^(?:xem (?:shop(?: của tôi)?|cửa hàng)(?: trên sho
 const statusHeader={ORDERS:/^(?:trạng thái(?: đơn hàng)?|order status|status)$/i,VOUCHERS:/^(?:trạng thái|status)$/i};
 const nameHeader=/^(?:tên (?:chương trình|voucher|mã giảm giá)(?: khuyến mãi)?|voucher name|promotion name|thông tin voucher)$/i;
 const emptyShopee=/^(?:không tìm thấy|chưa có|không có) (?:voucher|mã giảm giá|chương trình khuyến mãi)(?: nào)?$/i;
+
+export async function readShopeeCatalog(page:Page):Promise<Observation[]|undefined> {
+  const catalog=page.locator('.product-list-view').filter({visible:true});
+  await catalog.or(page.locator('table').filter({visible:true})).first().waitFor({timeout:5500}).catch(()=>undefined);
+  if (await catalog.count()!==1) return;
+  const rows=catalog.locator('.eds-table__main-body tr.eds-table__row').filter({visible:true});
+  const empty=catalog.getByText(emptyListing).filter({visible:true}).first();
+  await rows.first().or(empty).first().waitFor({timeout:5500}).catch(()=>undefined);
+  if (!await rows.count()) return await empty.count()?[]:undefined;
+  const values=await rows.evaluateAll(elements=>elements.map(element=>{
+    const matches=Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]')).flatMap(link=>{
+      const url=new URL(link.href);
+      const id=url.origin==='https://banhang.shopee.vn'&&/^\/portal\/product\/(\d{4,22})\/?$/.exec(url.pathname)?.[1];
+      const name=link.innerText.trim();
+      return id&&name?[{id,name}]:[];
+    });
+    const row=element instanceof HTMLElement?element.innerText.normalize('NFC'):'';
+    const ids=new Set([...row.matchAll(/(?:^|\n)\s*id sản phẩm\s*[:：]\s*(\d{4,22})(?=\s*(?:\n|$))/gi)].map(match=>match[1]));
+    if (matches.length!==1||ids.size!==1||!ids.has(matches[0]!.id)) return;
+    return [matches[0]!.id,matches[0]!.name];
+  }));
+  if (values.some(value=>!value)) return;
+  try {return parseObservations('PRODUCTS',values as string[][],4);}
+  catch {return;}
+}
 
 function buyerURL(href:string|null) {
   if (!href) return;
@@ -96,7 +121,19 @@ export async function codeFromShopeeSellerCatalog(page:Page) {
 export async function readShopeeRows(page:Page,module:ShopeeModule):Promise<Observation[]|undefined> {
   const table=page.getByRole('table').filter({visible:true,has:page.getByRole('columnheader',{name:statusHeader[module]})});
   const empty=page.getByText(module==='ORDERS'?emptyListing:emptyShopee).filter({visible:true}).first();
-  await table.first().or(empty).first().waitFor({timeout:5500}).catch(()=>undefined);
+  const noOrders=page.locator('.order-list-table-all .empty-order-wrapper').filter({visible:true});
+  const surface=table.first().or(empty);
+  await (module==='ORDERS'?surface.or(noOrders):surface).first().waitFor({timeout:6500}).catch(()=>undefined);
+  if (module==='ORDERS') {
+    const zero=page.locator('.order-list-result-count').filter({hasText:/^\s*0\s+đơn hàng\s*$/i,visible:true});
+    const all=page.locator('.order-list-l1-tab-fix-top-card .eds-tabs__nav-tab.active')
+      .filter({hasText:/^\s*tất cả\s*$/i,visible:true});
+    if (await noOrders.count()===1&&await zero.count()===1&&await all.count()===1) return [];
+  } else if (await page.locator('.eds-react-table-container').filter({has:empty,visible:true}).count()===1) {
+    const all=page.getByRole('tab',{name:/^tất cả$/i,selected:true}).filter({visible:true});
+    if (await all.count()===1) return [];
+    return;
+  }
   if (!await table.count()&&await empty.count()) return [];
   if (await table.count()!==1) return;
   const titles=(await table.getByRole('columnheader').allInnerTexts()).map(text=>text.trim().normalize('NFC'));

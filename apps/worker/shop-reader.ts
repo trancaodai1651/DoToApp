@@ -2,12 +2,12 @@
 import type { Locator,Page } from 'playwright';
 import { emptyListing,observationColumns,parseAfterSale,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
-import { codeFromShopeeSellerCatalog,readLinkedShopeeStore,readShopeeRows,shopeeStoreControl,storefrontCode } from './shopee-reader.js';
+import { codeFromShopeeSellerCatalog,readLinkedShopeeStore,readShopeeCatalog,readShopeeRows,shopeeStoreControl,storefrontCode } from './shopee-reader.js';
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
 export type ShopModule=ObservationModule|'AFTER_SALES'|'VOUCHERS';
 const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return',VOUCHERS:null},
-  SHOPEE:{PRODUCTS:'/portal/product/list/live/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers'}} as const;
+  SHOPEE:{PRODUCTS:'/portal/product/list/live/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers/list'}} as const;
 const identityLabel={TIKTOK_SHOP:'mã cửa hàng|mã shop|shop code',SHOPEE:'mã cửa hàng|mã shop|id cửa hàng|id shop|shop id'};
 const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
@@ -157,9 +157,17 @@ async function visit(page:Page,platform:ShopPlatform,target:string) {
 }
 
 async function waitShopIdentity(page:Page,platform:ShopPlatform) {
-  const labels=identityLabel[platform]+(platform==='SHOPEE'?'|xem shop|xem cửa hàng|view shop':'');
-  const anchor=page.getByText(new RegExp('^(?:'+labels+')\\b','i')).filter({visible:true}).first();
-  await anchor.waitFor({timeout:4500}).catch(()=>undefined);
+  const ending=platform==='SHOPEE'?'(?:\\s*[:：]|$)':'\\b';
+  const anchor=page.getByText(new RegExp('^(?:'+identityLabel[platform]+')'+ending,'i')).filter({visible:true});
+  const onShopeeProfile=platform==='SHOPEE'&&new URL(page.url()).pathname.replace(/\/$/,'')===shopeeProfile;
+  // The Shopee breadcrumb appears before the profile fields. Wait for the identity controls themselves.
+  await (onShopeeProfile?anchor.or(shopeeStoreControl(page)):anchor).first().waitFor({
+    timeout:onShopeeProfile?7500:4500,
+  }).catch(()=>undefined);
+  if (platform==='SHOPEE') {
+    const current=await shopeeView(page);
+    if (current.view!=='SELLER') throw new ShopViewError(viewState[current.view],current);
+  }
   let observed=await readShopIdentity(page,platform);
   const url=page.url(),current=new URL(url),path=current.pathname.replace(/\/$/,'');
   if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===shopeeProfile) {
@@ -183,7 +191,7 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
 }
 
 async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:string}) {
-  await visit(page,platform,identity.url);
+  if (platform!=='SHOPEE'||page.url()!==identity.url) await visit(page,platform,identity.url);
   const observed=await waitShopIdentity(page,platform);
   if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP',platform==='SHOPEE'?await shopeeView(page):undefined);
 }
@@ -191,29 +199,38 @@ async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:
 export type ListingRead={records:Observation[];scope:'VISIBLE_PAGE'|'ALL_ORDERS_FIRST_PAGE'|'ALL_ORDERS_PARTIAL'|'ALL_ORDERS_TAB'|
   'AFTER_SALES_TAB'|'AFTER_SALES_PARTIAL';pages?:number;caseCount?:number};
 
-export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ShopModule,allPages=true):Promise<ListingRead> {
+export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ShopModule,allPages=true,
+  profilePage=page):Promise<ListingRead> {
   const path=routes[platform][module];
   if (!path) throw new ShopViewError('UI_CHANGED');
-  await verify(page,platform,identity);
+  const checkIdentity=()=>verify(profilePage,platform,identity);
+  await checkIdentity();
   await visit(page,platform,origins[platform]+path);
   if (new URL(page.url()).pathname.replace(/\/$/,'')!==path) throw new ShopViewError('UI_CHANGED');
   if (module==='AFTER_SALES') {
     const read=await readTikTokAfterSales(page);
-    await verify(page,platform,identity);
+    await checkIdentity();
     return read;
   }
   if (platform==='TIKTOK_SHOP'&&module==='ORDERS') {
     const read=await readTikTokOrders(page,identity.code,allPages);
-    await verify(page,platform,identity);
+    await checkIdentity();
     return read;
   }
   if (platform==='SHOPEE'&&(module==='ORDERS'||module==='VOUCHERS')) {
     const records=await readShopeeRows(page,module);
     if (!records) throw new ShopViewError('UI_CHANGED');
-    await verify(page,platform,identity);
+    await checkIdentity();
     return {records,scope:'VISIBLE_PAGE',pages:1};
   }
   if (module!=='PRODUCTS') throw new ShopViewError('UI_CHANGED');
+  if (platform==='SHOPEE') {
+    const records=await readShopeeCatalog(page);
+    if (records) {
+      await checkIdentity();
+      return {records,scope:'VISIBLE_PAGE',pages:1};
+    }
+  }
   const tables=page.getByRole('table').filter({visible:true});
   const emptyCatalog=page.getByText(emptyListing).filter({visible:true}).first();
   await (platform==='SHOPEE'?tables.first().or(emptyCatalog).first():tables.first()).waitFor({timeout:4500}).catch(()=>undefined);
@@ -221,7 +238,7 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   if (count>12) throw new ShopViewError('UI_CHANGED');
   if (!count&&platform==='SHOPEE'&&await emptyCatalog.count()) {
     // Shopee can replace the whole catalog table with an empty-state panel. Only that explicit signal counts as empty.
-    await verify(page,platform,identity);
+    await checkIdentity();
     return {records:[],scope:'VISIBLE_PAGE',pages:1};
   }
   const results=[];
@@ -256,7 +273,7 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   let records;
   try {records=parseObservations(module,results[0]!,platform==='SHOPEE'?4:8);}
   catch {throw new ShopViewError('UI_CHANGED');}
-  await verify(page,platform,identity);
+  await checkIdentity();
   return {records,scope:'VISIBLE_PAGE',...(platform==='SHOPEE'?{pages:1}:{})};
 }
 
