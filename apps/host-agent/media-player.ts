@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { promisify } from 'node:util';
 import { mediaLink,type AudioOutput,type MediaAction,type MediaSnapshot } from '../../packages/contracts/media-player.js';
@@ -18,6 +19,15 @@ const userBus=(...args:string[])=>exec('/usr/bin/busctl',['--user','--timeout=2'
 type PulsePort={name?:string;description?:string;availability?:string};
 type Sink={name:string;description:string;active_port?:string;ports?:PulsePort[]|Record<string,PulsePort>;
   volume?:Record<string,{value_percent?:string}>;properties?:Record<string,string>};
+type SinkInput={index:number;properties:Record<string,string|number|undefined>};
+
+async function isManagedStream({properties}:SinkInput) {
+  if (/^spotifyd$/i.test(String(properties['application.process.binary']??''))) return true;
+  const pid=String(properties['application.process.id']??'');
+  if (!/^[1-9][0-9]{0,9}$/.test(pid)) return false;
+  const group=await readFile('/proc/'+pid+'/cgroup','utf8').catch(()=> '');
+  return /\/dotoapp-media\.service(?:\/[^\n]*)?$/m.test(group);
+}
 
 async function audio() {
   const [data,chosen]=await Promise.all([pulse('-f','json','list','sinks'),pulse('get-default-sink')]);
@@ -82,8 +92,9 @@ export async function updateMedia(value:MediaAction) {
         await pulse('set-sink-port',value.sink,value.port);
       }
       await pulse('set-default-sink',value.sink);
-      const inputs=JSON.parse(await pulse('-f','json','list','sink-inputs')) as {index:number;properties:Record<string,string>}[];
-      await Promise.all(inputs.filter(input=>/^(DotoApp Media|spotifyd)$/i.test(input.properties['application.name']??''))
+      const inputs=JSON.parse(await pulse('-f','json','list','sink-inputs')) as SinkInput[];
+      const managed=await Promise.all(inputs.map(isManagedStream));
+      await Promise.all(inputs.filter((_,index)=>managed[index])
         .map(input=>pulse('move-sink-input',String(input.index),value.sink).catch(()=>undefined)));
     }
   } else if (value.action==='spotifyPlay'||value.action==='spotifyPause'||value.action==='spotifyNext'||value.action==='spotifyPrevious') {

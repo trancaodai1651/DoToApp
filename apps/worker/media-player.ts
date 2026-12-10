@@ -67,6 +67,28 @@ async function start(entry:NonNullable<ReturnType<typeof mediaLink>>) {
   } catch (error) {await context.close().catch(()=>undefined);throw error;}
 }
 
+function playbackButtons(page:Page,action:'play'|'pause') {
+  const label=action==='play'?/^(play|phát)(?:$|\s)/i:/^(pause|tạm dừng)(?:$|\s)/i;
+  return page.frames().flatMap(frame=>[
+    frame.getByRole('button',{name:label}).first(),
+    frame.getByTitle(label).and(frame.locator('button')).first(),
+  ]);
+}
+
+async function playbackState(page:Page) {
+  const media=await page.locator('video,audio').evaluateAll(elements=>{
+    const ready=(elements as HTMLMediaElement[]).filter(element=>element.readyState>=2);
+    return ready.length?ready.some(element=>!element.paused&&!element.ended):null;
+  }).catch(()=>null);
+  if (media!==null) return media;
+  for (const action of ['pause','play'] as const) {
+    for (const button of playbackButtons(page,action)) {
+      if (await button.isVisible().catch(()=>false)) return action==='pause';
+    }
+  }
+  return null;
+}
+
 async function controls(value:MediaAction) {
   if (value.action==='open') {
     const entry=mediaLink(value.link);
@@ -88,10 +110,8 @@ async function controls(value:MediaAction) {
     return;
   }
   if (value.action!=='play'&&value.action!=='pause') return 'Thao tác trình phát không hợp lệ.';
-  const target=value.action;
-  const pattern=target==='play'?/^(play|phát)(?:$|\s)/i:/^(pause|tạm dừng)(?:$|\s)/i;
-  for (const frame of player.page.frames()) {
-    const button=frame.getByRole('button',{name:pattern}).first();
+  if (await playbackState(player.page)===(value.action==='play')) return;
+  for (const button of playbackButtons(player.page,value.action)) {
     if (await button.isVisible().catch(()=>false)) {
       await button.click({timeout:1800});
       return;
@@ -108,8 +128,7 @@ async function state(withFrame:boolean) {
       const frame=await active.page.screenshot({type:'jpeg',quality:64,timeout:2400,animations:'allow'});
       if (frame.length<=450*1024) active.frame=frame.toString('base64');
       active.frameAt=Date.now();
-      const media=await active.page.locator('video,audio').first().evaluate(element=>!(element as HTMLMediaElement).paused,undefined,{timeout:450}).catch(()=>null);
-      active.playing=media;
+      active.playing=await playbackState(active.page);
     } catch {} finally {drawing=false;}
   }
   return {ready:true,player:active&&!active.page.isClosed()?{provider:active.entry.provider,url:active.entry.publicUrl,
