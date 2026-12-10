@@ -35,6 +35,10 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/capabilities"
                 | "/pilots"
                 | "/shop-browser"
+                | "/marketplace/products"
+                | "/marketplace/orders"
+                | "/marketplace/order-coverage"
+                | "/order-notices"
         );
     }
     if matches!(
@@ -59,6 +63,8 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/pilots/preview"
             | "/shop-browser"
             | "/shop-browser/action"
+            | "/marketplace/product-groups"
+            | "/order-notices"
     ) {
         return true;
     }

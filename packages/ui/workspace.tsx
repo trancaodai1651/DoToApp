@@ -75,6 +75,15 @@ const stockColumns:Column[]=[
 ];
 const orderColumns:Column[]=[['order_id','Mã đơn'],['platform','Kênh'],['shop','Cửa hàng'],
   ['state','Trạng thái',r=>pill(r.state)],['updated_at','Sàn cập nhật'],['observed_at','Đã quan sát'],['returned_at','Nhận hoàn']];
+const marketPlatform:Record<string,string>={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
+const observedStates:Record<string,string>={PENDING_SHIPMENT:'Chờ vận chuyển',IN_TRANSIT:'Đang vận chuyển',DELIVERED:'Đã giao',
+  CANCELLED:'Đã hủy',RETURNED:'Đã hoàn hàng',REFUNDED:'Đã hoàn tiền',PENDING:'Chờ xử lý',UNKNOWN:'Chưa phân loại'};
+const marketProductColumns:Column[]=[['name','Sản phẩm',r=><strong>{value(r.name)}</strong>],['product','Mã trên sàn'],
+  ['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],['shop','Shop'],['status','Trạng thái'],
+  ['available','Tồn hiển thị'],['price','Giá niêm yết'],['group_name','Nhóm',r=>r.group_name?<>{value(r.group_name)}{r.group_sku?' · '+String(r.group_sku):''}</>:'—'],
+  ['observed_at','Đọc lúc']];
+const marketOrderColumns:Column[]=[['order_id','Mã đơn'],['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],
+  ['shop','Shop'],['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],['observed_at','Đọc lúc']];
 const transferColumns:Column[]=[
   ['sku','SKU'],['source_shop','Nguồn',r=>String(r.source_platform)+' · '+String(r.source_shop)],
   ['destination_shop','Đích',r=>String(r.destination_platform)+' · '+String(r.destination_shop)],['quantity','Số lượng'],
@@ -118,6 +127,50 @@ function List({endpoint,columns,revision,actions,filters,search=false,title,extr
     <footer className="pagination"><span>Trang {page+1}</span><button disabled={!page} onClick={()=>setPage(page-1)}>Trước</button>
       <button disabled={(rows.data?.length??0)<20} onClick={()=>setPage(page+1)}>Sau</button></footer>
   </section>;
+}
+
+function MarketOrders({revision}:{revision:number}) {
+  const coverage=useData<Row[]>('/marketplace/order-coverage',revision);
+  return <>
+    {coverage.error&&<p className="error" role="alert">{coverage.error}</p>}
+    {coverage.data?.map(row=>{
+      const result=row.result as {state?:string;count?:number;scope?:string;successfulAt?:string;
+        sweep?:{count:number;scope:string;pages?:number;successfulAt:string}}|null;
+      const scan=result?.sweep??result;
+      return <p className="notice" key={String(row.platform)+String(row.shop)}>
+        {marketPlatform[String(row.platform)]} · {value(row.shop)} · {scan?.successfulAt?
+          <>{scan.count} đơn · {scan.scope==='ALL_ORDERS_TAB'?'Đã đọc các trang trong tab Tất cả':
+            scan.scope==='ALL_ORDERS_PARTIAL'?'Đã đọc một phần tab Tất cả':scan.scope==='ALL_ORDERS_FIRST_PAGE'?'Trang đầu của tab Tất cả':'Phạm vi đã đọc'} · {value(scan.successfulAt)}</>:
+          'Chưa đọc được trạng thái đơn từ sàn'}
+        {result?.scope==='ALL_ORDERS_FIRST_PAGE'&&result.successfulAt&&scan!==result&&<> · Kiểm tra đơn mới {value(result.successfulAt)}</>}
+      </p>;
+    })}
+    <List endpoint="/marketplace/orders" title="Đơn quan sát từ sàn" columns={marketOrderColumns} revision={revision}
+      filters={Object.entries(observedStates)} search/>
+  </>;
+}
+
+type OrderNotice={id:string;platform:string;shop:string;order_id:string;created_at:string;unread:boolean};
+type OrderInbox={unread:number;items:OrderNotice[]};
+function NoticeInbox({inbox,refresh}:{inbox:OrderInbox;refresh:()=>void}) {
+  const [marked,setMarked]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  async function mark() {
+    const ids=inbox.items.filter(row=>row.unread&&!marked.includes(row.id)).map(row=>row.id);
+    if (!ids.length) return;
+    setBusy(true);setError('');
+    try {await api('/order-notices',{ids});setMarked(previous=>[...previous,...ids]);refresh();}
+    catch (failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+  return <>
+    {error&&<p className="error" role="alert">{error}</p>}
+    <ul className="notice-inbox">{inbox.items.map(row=><li key={row.id}>
+      <strong>{row.unread&&!marked.includes(row.id)?'Đơn mới ':''}{row.order_id}</strong><br/>
+      {marketPlatform[row.platform]??row.platform} · {row.shop} · {value(row.created_at)}
+    </li>)}</ul>
+    {!inbox.items.length&&<p>Chưa có thông báo đơn hàng.</p>}
+    {inbox.items.some(row=>row.unread&&!marked.includes(row.id))&&<button disabled={busy} onClick={()=>void mark()}>Đánh dấu đã đọc</button>}
+  </>;
 }
 
 function SignIn({onSignIn,initial}:{onSignIn:(user:Member)=>void;initial:string}) {
@@ -227,7 +280,7 @@ function Freshness({revision}:{revision:number}) {
 const dateInput=(key:string,label:string):Field=>({key,label,type:'date',value:localNow()});
 const kind:Partial<Record<Screen,string>>={ 'Chiến dịch':'CAMPAIGN','Lợi nhuận':'PROFIT','Quảng cáo':'ADS',SEO:'SEO','Nội dung':'CONTENT' };
 const descriptions:Partial<Record<Screen,string>>={
-  'Sản phẩm':'Quản lý SKU chuẩn, combo và ánh xạ biến thể.',
+  'Sản phẩm':'Xem sản phẩm đã đọc từ các shop và quản lý SKU chuẩn.',
   'Kho & Đơn':'Kiểm kê, phân bổ, nhập đơn và nhận hàng hoàn.',
   'Chiến dịch':'Tính lãi dự kiến, duyệt giữ hàng và bàn giao Flash Sale.',
   'Lợi nhuận':'Tính theo đồng Việt Nam và theo dõi trạng thái đối soát.',
@@ -240,11 +293,38 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const [screen,setScreen]=useState<Screen>('Tổng quan'),[revision,bump]=useState(0);
   const [notice,setNotice]=useState(''),[drawer,setDrawer]=useState<{title:string;content:ReactNode}|null>(null);
   const [stockView,stockTab]=useState('Tồn kho');
+  const [productView,productTab]=useState('Sản phẩm từ shop');
+  const [selectedProducts,setSelectedProducts]=useState<Row[]>([]);
+  const [orderInbox,setOrderInbox]=useState<OrderInbox>({unread:0,items:[]});
+  const [inboxOpen,setInboxOpen]=useState(false);
   const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
   const refresh=()=>bump(x=>x+1);
   const close=()=>setDrawer(null);
   const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
   const open=(title:string,content:ReactNode)=>setDrawer({title,content});
+  const refreshInbox=()=>void api<OrderInbox>('/order-notices').then(setOrderInbox).catch(()=>undefined);
+  useEffect(()=>{
+    refreshInbox();
+    const timer=window.setInterval(()=>{if(!document.hidden)refreshInbox();},15000);
+    const onVisible=()=>{if(!document.hidden)refreshInbox();};
+    document.addEventListener('visibilitychange',onVisible);
+    return ()=>{window.clearInterval(timer);document.removeEventListener('visibilitychange',onVisible);};
+  },[]);
+  const productKey=(row:Row)=>JSON.stringify([row.platform,row.shop,row.product]);
+  function toggleProduct(row:Row) {
+    setSelectedProducts(selected=>selected.some(item=>productKey(item)===productKey(row))?
+      selected.filter(item=>productKey(item)!==productKey(row)):[...selected,row]);
+  }
+  function createGroup() {
+    const products=selectedProducts.map(({platform,shop,product})=>({platform,shop,product}));
+    open('Liên kết cùng sản phẩm giữa các shop', <>
+      <p>Chọn sản phẩm có cùng tiêu đề. Ánh xạ biến thể vẫn cần mã biến thể chính xác trên từng sàn.</p>
+      <GridTable rows={selectedProducts} columns={marketProductColumns.filter(([key])=>['name','platform','shop','available','price'].includes(key))}/>
+      <RecordForm endpoint="/marketplace/product-groups" fields={[{key:'name',label:'Tên nhóm',value:String(selectedProducts[0]?.name??'').slice(0,125)},
+        {key:'sku',label:'SKU chuẩn để đối chiếu',optional:true}]} prepare={body=>({name:body.name,...(String(body.sku??'').trim()?{sku:body.sku}:{}),products})}
+        onSaved={()=>{setSelectedProducts([]);saved('Đã tạo nhóm sản phẩm.');}} label="Lưu nhóm"/>
+    </>);
+  }
   const form=(title:string,endpoint:string,fields:Field[],locked:Row={})=>open(title,
     <RecordForm endpoint={endpoint} fields={fields} locked={locked} onSaved={()=>saved()}/>);
   const importer=()=>open('Nhập đơn từ CSV',<Importer saved={saved}/>);
@@ -307,7 +387,9 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
       <button onClick={()=>void applyMessage()} aria-label="Đăng xuất" title="Đăng xuất">↗</button></footer></aside>
     <main className="stage"><header className="topbar"><span>DotoApp <span aria-hidden="true">/</span> {screen}</span>
-      <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></header>
+      <div className="row-actions"><button aria-live="polite" onClick={()=>{setInboxOpen(true);refreshInbox();}}>
+        Thông báo{orderInbox.unread?` (${orderInbox.unread})`:''}</button>
+      <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></div></header>
       <div className="container"><header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
         {write&&screen==='Sản phẩm'&&<button className="primary" onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>}
         {write&&screen==='Kho & Đơn'&&<button className="primary" onClick={importer}>Nhập đơn CSV</button>}
@@ -316,16 +398,23 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {notice&&<p className="notice" role="status">{notice}</p>}
       {screen==='Tổng quan'&&<Overview revision={revision} go={setScreen} write={write} open={importer}/>}
       {screen==='Sản phẩm'&&<>
+        <div className="tabs">{['Sản phẩm từ shop','Danh mục SKU'].map(tab=><button className={productView===tab?'active':''} key={tab} onClick={()=>productTab(tab)}>{tab}</button>)}</div>
+        {productView==='Sản phẩm từ shop'?<List endpoint="/marketplace/products" columns={marketProductColumns}
+          revision={revision} title="Sản phẩm đã đọc từ shop" search filters={Object.entries(marketPlatform)}
+          actions={admin?row=>row.group_id?null:<label><input type="checkbox" aria-label={'Chọn sản phẩm '+String(row.product)+' của '+String(row.shop)}
+            checked={selectedProducts.some(item=>productKey(item)===productKey(row))} onChange={()=>toggleProduct(row)}/></label>:undefined}
+          extras={admin&&<button onClick={createGroup} disabled={selectedProducts.length<2}>Tạo nhóm ({selectedProducts.length})</button>}/>:<>
         <List endpoint="/stock" columns={[...stockColumns.slice(0,3),['unit','Đơn vị'],['virtual','Loại',r=>r.virtual?'Combo':'SKU vật lý'],['cost','Giá vốn (₫)']]}
           revision={revision} title="Danh mục SKU" search/>
         <List endpoint="/mappings" columns={[['platform','Sàn'],['shop','Shop'],['product','Mã sản phẩm'],['variant','Mã biến thể'],['sku','SKU'],['warehouse','Kho']]}
           revision={revision} title="Ánh xạ biến thể" extras={write&&<button onClick={()=>form('Thêm ánh xạ','/mappings',mappingFields)}>+ Ánh xạ</button>}/>
+        </>}
       </>}
       {screen==='Kho & Đơn'&&<>
-        <div className="tabs">{['Tồn kho','Đơn hàng','Chuyển phân bổ',...(admin?['Shop']:[]),...(write?['Pilot dữ liệu sàn']:[])].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
+        <div className="tabs">{['Tồn kho','Đơn từ sàn','Đơn hàng','Chuyển phân bổ',...(admin?['Shop']:[]),...(write?['Pilot dữ liệu sàn']:[])].map(tab=><button className={stockView===tab?'active':''} key={tab} onClick={()=>stockTab(tab)}>{tab}</button>)}</div>
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
-          stockView==='Shop'?<ShopBrowser/>:
+          stockView==='Shop'?<ShopBrowser/>:stockView==='Đơn từ sàn'?<MarketOrders revision={revision}/>:
           stockView==='Pilot dữ liệu sàn'?<ShopPilot/>:
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
@@ -356,6 +445,9 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           columns={[['recorded_at','Thời gian'],['actor','Người thực hiện'],['action','Sự kiện'],['subject','Đối tượng']]}/>
       </>}</>}
       </div></main>{drawer&&<Drawer title={drawer.title} close={close}>{drawer.content}</Drawer>}
+    {inboxOpen&&<Drawer title="Thông báo đơn hàng" close={()=>setInboxOpen(false)}>
+      <NoticeInbox inbox={orderInbox} refresh={refreshInbox}/>
+    </Drawer>}
   </div>;
 }
 

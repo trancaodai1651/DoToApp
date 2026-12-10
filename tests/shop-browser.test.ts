@@ -11,6 +11,7 @@ import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealBrowserCheckpoint,sealShopState } from '../apps/worker/shop-state.js';
 import { runShopPilot } from '../apps/worker/shop-sync.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
+import { Commerce } from '../apps/api/commerce.js';
 import { HostOps } from '../apps/api/host-ops.js';
 import { parseObservations } from '../packages/adapters/tiktok-observations.js';
 import { shopLoginControls,shopLoginFields,shopVerification,submitShopCredentials,useShopLoginControl } from '../apps/worker/shop-login.js';
@@ -132,19 +133,30 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
     await db.query(`INSERT INTO shop_browser_sessions(id,actor,owner_node,platform,state,sealed_state)
       VALUES($1,'fixture','master','TIKTOK_SHOP','REVIEW',$2)`,[id,sealed]);
     browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
-    let code='VN123ABC',orderState='Đang giao';
+    const commerce=new Commerce(db);
+    let code='VN123ABC',orderState='Đang chờ lấy hàng';
     const open=async()=>{
       const context=await browser!.newContext();
       const documents:Record<string,string>={
         '/account/profile':'<div>Shop Code: <span>'+code+'</span></div>',
-        '/product/manage':`<table><tr><th></th><th>Sản phẩm</th><th>Trạng thái</th></tr><tr><td></td><td>Sản phẩm mẫu<br>ID:10000000<br>SKU mẫu</td><td>Trực tuyến<br>Hiển thị: 1,000</td></tr><tr><td colspan="3"></td></tr></table>`,
-        '/order':`<table><tr><th>Order ID</th><th>Order Status</th><th>Người nhận</th></tr><tr><td>20000000</td><td>${orderState}</td><td>Người nhận mẫu</td></tr></table>`,
+        '/product/manage':`<table><tr><th></th><th>Sản phẩm</th><th>Trạng thái</th><th>Hàng có sẵn</th></tr><tr><td></td><td>Sản phẩm mẫu<br>ID:10000000<br>SKU mẫu</td><td>Trực tuyến<br>Hiển thị: 1,000</td><td>1,000</td></tr><tr><td colspan="4"></td></tr></table>`,
+        '/order':`<button role="tab" aria-selected="false" onclick="this.setAttribute('aria-selected','true'); document.querySelector('.custom_scroll_table').hidden=false">Tất cả</button>
+          <div class="custom_scroll_table" hidden>
+            <table><tr><th>Order ID</th><th>Order Status</th><th>Người nhận</th></tr></table>
+            <table><tr><td><a href="/order/detail?id=20000000">20000000</a><br>01/12/2026</td><td>${orderState}</td><td>Người nhận mẫu</td></tr></table>
+          </div>
+          <ul><li class="p-pagination-item-active" aria-label="Trang 1">1</li><li class="p-pagination-item-next" aria-label="Tiếp theo" onclick="
+            document.querySelector('.p-pagination-item-active').setAttribute('aria-label','Trang 2');
+            document.querySelector('.custom_scroll_table a').textContent='20000001';
+            document.querySelector('.custom_scroll_table td+td').textContent='Đã hủy';
+            this.classList.add('p-pagination-item-disabled');
+          ">Tiếp theo</li></ul>`,
       };
       await context.route('**/*',async route=>{
         const request=new URL(route.request().url());
         const shopee:Record<string,string>={
           '/portal/settings/shop/profile':'<a href="https://shopee.vn/shop/123456">Xem Shop</a>',
-          '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm Shopee mẫu</a></td></tr></table>`,
+          '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm mẫu</a></td></tr></table>`,
         };
         const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:undefined;
         if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
@@ -157,18 +169,35 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
     await runShopPilot(db,'master',key,open);
     let result=await db.query(`SELECT pilot_status,pilot_shop FROM shop_browser_sessions WHERE id=$1`,[id]);
     assert.deepEqual(result.rows,[{pilot_status:'PARTIAL',pilot_shop:'VN123ABC'}]);
+    const [coverage]=await commerce.orderCoverage();
+    assert.equal(coverage?.result.sweep.scope,'ALL_ORDERS_TAB');
+    assert.equal(coverage?.result.sweep.pages,2);
+    assert.equal((await commerce.observedOrders('','CANCELLED',25,0)).length,1);
+    assert.equal((await commerce.products('Sản phẩm','TIKTOK_SHOP',25,0))[0]?.available,'1,000');
+    const firstInbox=await commerce.notices('fixture');
+    assert.equal(firstInbox.unread,1);
+    await commerce.markRead('fixture',[firstInbox.items[0]!.id]);
+    await db.query("UPDATE shop_browser_sessions SET pilot_modules=pilot_modules #- '{ORDERS,sweepAttemptedAt}' WHERE id=$1",[id]);
     orderState='Đã giao';
     await ready();
     await runShopPilot(db,'master',key,open);
-    result=await db.query('SELECT module,remote_id,data FROM shop_tiktok_observations ORDER BY module');
-    assert.deepEqual(result.rows,[{module:'ORDERS',remote_id:'20000000',data:{status:'Đã giao'}},
-      {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu',status:'Trực tuyến'}}]);
+    result=await db.query('SELECT module,remote_id,data FROM shop_tiktok_observations ORDER BY module,remote_id');
+    assert.deepEqual(result.rows,[{module:'ORDERS',remote_id:'20000000',data:{status:'Đã giao',orderState:'DELIVERED'}},
+      {module:'ORDERS',remote_id:'20000001',data:{status:'Đã hủy',orderState:'CANCELLED'}},
+      {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu',status:'Trực tuyến',available:'1,000'}}]);
+    await ready();
+    await runShopPilot(db,'master',key,open);
+    const fastScan=(await commerce.orderCoverage())[0]?.result;
+    assert.equal(fastScan.scope,'ALL_ORDERS_FIRST_PAGE');
+    assert.equal(fastScan.sweep.count,2);
+    assert.equal((await commerce.notices('fixture')).unread,0);
+    assert.equal((await commerce.notices('fixture')).items.length,1);
     code='VN789ABC';
     await ready();
     await runShopPilot(db,'master',key,open);
     result=await db.query('SELECT pilot_status,pilot_due_at FROM shop_browser_sessions WHERE id=$1',[id]);
     assert.deepEqual(result.rows,[{pilot_status:'WRONG_SHOP',pilot_due_at:null}]);
-    assert.equal((await db.query('SELECT count(*)::int AS total FROM shop_tiktok_observations')).rows[0].total,2);
+    assert.equal((await db.query('SELECT count(*)::int AS total FROM shop_tiktok_observations')).rows[0].total,3);
     const shopeeId=randomUUID();
     const shopeeState=sealShopState(key,[shopeeId,'fixture','master','SHOPEE'],{storage:{cookies:[],origins:[]},
       identity:{code:'123456',url:'https://banhang.shopee.vn/portal/settings/shop/profile'}});
@@ -176,8 +205,16 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
       VALUES($1,'fixture','master','SHOPEE','REVIEW',$2)`,[shopeeId,shopeeState]);
     await runShopPilot(db,'master',key,open);
     const report=(await new ShopBrowser(db,new HostOps('')).list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
-    assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm Shopee mẫu'}]);
+    assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm mẫu'}]);
     assert.equal(report?.pilot?.modules?.ORDERS,undefined);
+    const products=[
+      {platform:'TIKTOK_SHOP',shop:'VN123ABC',product:'10000000'},
+      {platform:'SHOPEE',shop:'123456',product:'20000000'},
+    ] as const;
+    const {id:groupId}=await commerce.group('fixture',{name:'Sản phẩm mẫu',products:[...products]});
+    assert.deepEqual((await commerce.products('','',25,0)).map(item=>item.group_id),[groupId,groupId]);
+    await assert.rejects(commerce.group('fixture',{name:'Nhóm trùng',products:[...products]}),/đã thuộc một nhóm khác/);
+    assert.equal((await db.query('SELECT count(*)::int AS total FROM catalog_groups')).rows[0].total,1);
   } finally {
     await browser?.close();
     await db.end();

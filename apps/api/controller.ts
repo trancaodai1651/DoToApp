@@ -21,6 +21,8 @@ import { browserAction,shopPlatform } from '../../packages/contracts/shop-browse
 import * as ops from '../../packages/contracts/host-ops.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
+import { Commerce } from './commerce.js';
+import { createProductGroup,readOrderNotices } from '../../packages/contracts/commerce.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
 const operators: contracts.Role[] = ['ADMIN','OPERATOR'];
@@ -64,7 +66,8 @@ export class Api {
     @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
     @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess,
     @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs,
-    @Inject(ShopBrowser) private readonly shopBrowser:ShopBrowser) {}
+    @Inject(ShopBrowser) private readonly shopBrowser:ShopBrowser,
+    @Inject(Commerce) private readonly commerce:Commerce) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -97,6 +100,43 @@ export class Api {
   async actOnShopBrowser(@Req() req:Request,@Body() input:unknown) {
     const user=await this.actor(req,admin);
     return this.shopBrowser.action(user.login,browserAction.parse(input));
+  }
+
+  @Get('marketplace/products')
+  async marketplaceProducts(@Req() req:Request,@Query() query:unknown) {
+    await this.actor(req);
+    const {q,state,limit,offset}=paging.parse(query);
+    return this.commerce.products(q,state,limit,offset);
+  }
+
+  @Post('marketplace/product-groups')
+  async createMarketplaceGroup(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.commerce.group(user.login,createProductGroup.parse(body));
+  }
+
+  @Get('marketplace/orders')
+  async marketplaceOrders(@Req() req:Request,@Query() query:unknown) {
+    await this.actor(req);
+    const {q,state,limit,offset}=paging.parse(query);
+    return this.commerce.observedOrders(q,state,limit,offset);
+  }
+
+  @Get('marketplace/order-coverage')
+  async marketplaceOrderCoverage(@Req() req:Request) {
+    await this.actor(req);
+    return this.commerce.orderCoverage();
+  }
+
+  @Get('order-notices')
+  async orderNotices(@Req() req:Request) {
+    return this.commerce.notices((await this.actor(req)).login);
+  }
+
+  @Post('order-notices')
+  async markOrderNotices(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req);
+    return this.commerce.markRead(user.login,readOrderNotices.parse(body).ids);
   }
 
   @Post('pilots/preview')

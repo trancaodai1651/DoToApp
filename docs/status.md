@@ -1,5 +1,11 @@
 # Trạng thái DotoApp
 
+## Danh mục và đơn từ shop ngày 10/12/2026
+
+- Sản phẩm đọc từ TikTok Shop và Shopee có danh mục riêng trong màn hình Sản phẩm. Có thể lọc, tìm và liên kết mã cùng tiêu đề từ các shop với một SKU nội bộ tùy chọn. Tồn hiển thị và giá lấy từ bảng của sàn khi có trường phù hợp.
+- Trình đọc thử đã thấy 31 sản phẩm và 460 đơn TikTok Shop trong 23 trang của tab Tất cả. Tab mặc định có phạm vi hẹp hơn. Màn hình Đơn từ sàn có bộ lọc trạng thái và luôn hiển thị phạm vi cùng thời điểm lượt đọc. Thông báo trong DotoApp lưu một lần mỗi đơn, với trạng thái đã đọc riêng theo tài khoản.
+- Kiểm bằng Edge và PostgreSQL riêng với fixture hai trang, đơn giao/hủy, quét lặp, nhóm TikTok–Shopee và kiểm sai shop. Phần tiếp theo cần nguồn hậu mãi, dòng đơn có mã biến thể và xác nhận nhận hàng hoàn. Cần đăng nhập Shopee để nghiệm thu sản phẩm thực. Xem [phạm vi trình đọc](shop-browser-sync.md).
+
 ## Đối chiếu
 
 Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển khai. Lúc khảo sát, hostname mục tiêu phục vụ DoTo AI Cloud từ repo riêng. Cả hai Ubuntu xác thực SSH qua Tailscale bằng khóa đã có và host key đã biết. Cả hai là Intel N100, x86_64, 4 CPU logic, Ubuntu 26.04.1 LTS, RAM hệ thống khoảng 15 GiB. Ổ gốc báo 250.059.350.016 byte ở máy nhỏ và 512.110.190.592 byte ở máy lớn. Kết nối từ Windows trả direct tại thời điểm khảo sát. Ping riêng trên Tailscale giữa hai Ubuntu có RTT trung bình 3,866 và 5,115 ms, 0/8 gói mất theo mỗi hướng. Mẫu ngắn này chưa đo được thông lượng hoặc độ ổn định qua thời gian.

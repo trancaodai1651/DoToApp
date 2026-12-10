@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { Locator,Page } from 'playwright';
-import { emptyListing,observationColumns,parseObservations,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
+import { emptyListing,observationColumns,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
@@ -59,12 +59,19 @@ async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:
   if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP');
 }
 
-export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ObservationModule) {
+export type ListingRead={records:Observation[];scope:'VISIBLE_PAGE'|'ALL_ORDERS_FIRST_PAGE'|'ALL_ORDERS_PARTIAL'|'ALL_ORDERS_TAB';pages?:number};
+
+export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ObservationModule,allPages=true):Promise<ListingRead> {
   const path=routes[platform][module];
   if (!path) throw new ShopViewError('UI_CHANGED');
   await verify(page,platform,identity);
   await visit(page,platform,origins[platform]+path);
   if (new URL(page.url()).pathname.replace(/\/$/,'')!==path) throw new ShopViewError('UI_CHANGED');
+  if (platform==='TIKTOK_SHOP'&&module==='ORDERS') {
+    const read=await readTikTokOrders(page,identity.code,allPages);
+    await verify(page,platform,identity);
+    return read;
+  }
   const tables=page.getByRole('table').filter({visible:true});
   await tables.first().waitFor({timeout:4500}).catch(()=>undefined);
   const count=await tables.count();
@@ -102,15 +109,66 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   try {records=parseObservations(module,results[0]!,platform==='SHOPEE'?4:8);}
   catch {throw new ShopViewError('UI_CHANGED');}
   await verify(page,platform,identity);
-  return records;
+  return {records,scope:'VISIBLE_PAGE'};
+}
+
+async function readTikTokOrders(page:Page,shopCode:string,allPages:boolean):Promise<ListingRead> {
+  const all=page.getByRole('tab',{name:/^(tất cả|all)(?:\s+[\d.,]+)?$/i});
+  await all.waitFor({timeout:8000});
+  if (await all.getAttribute('aria-selected')!=='true') await all.click({timeout:4000});
+  await all.and(page.locator('[aria-selected=true]')).waitFor({timeout:6000});
+
+  const header=page.getByRole('table').filter({visible:true,has:page.getByRole('columnheader',{name:/^(đơn hàng|order(?: id)?)$/i})});
+  await header.waitFor({timeout:6500});
+  const columns=observationColumns('ORDERS',await header.getByRole('columnheader').allInnerTexts());
+  if (columns.id===undefined||columns.status===undefined) throw new ShopViewError('UI_CHANGED');
+  const combined=page.locator('.custom_scroll_table').filter({has:header,visible:true});
+  const table=await combined.count()===1?combined:header;
+  const empty=page.getByText(emptyListing).filter({visible:true}).first();
+  const initial=table.locator('td:not([colspan]):visible,[role=cell]:visible').first();
+  await initial.or(empty).first().waitFor({timeout:8000});
+
+  const deadline=Date.now()+105_000;
+  const seen=new Map<string,Observation>();
+  let covered=0,complete=false,overlap=false;
+  const next=page.locator('li.p-pagination-item-next[aria-label]').filter({visible:true});
+  const selected=page.locator('li.p-pagination-item-active[aria-label]').filter({visible:true});
+  for (let i=0;i<(allPages?30:1)&&Date.now()<deadline;i++) {
+    const raw=await readRenderedRows(table,{...columns,platform:'TIKTOK_SHOP',shopCode});
+    if (!raw.length&&!await empty.count()) throw new ShopViewError('UI_CHANGED');
+    const pageRecords=parseObservations('ORDERS',raw);
+    for (const record of pageRecords) {
+      if (seen.has(record.remoteId)) overlap=true;
+      else seen.set(record.remoteId,record);
+    }
+    covered++;
+    if (!allPages) break;
+    const available=await next.count();
+    if (available===0) {complete=pageRecords.length<20;break;}
+    if (available!==1||await selected.count()!==1) break;
+    const disabled=await next.getAttribute('class');
+    if (disabled?.split(/\s+/).includes('p-pagination-item-disabled')) {complete=true;break;}
+    const previous=await selected.getAttribute('aria-label');
+    const firstId=pageRecords[0]?.remoteId;
+    if (!previous||!firstId||i===29||deadline-Date.now()<6000) break;
+    await next.click({timeout:2500});
+    try {
+      await page.waitForFunction(({previous,firstId})=>{
+        const pager=document.querySelector('li.p-pagination-item-active[aria-label]');
+        const first=document.querySelector('.custom_scroll_table tbody tr a[href*="/order/detail"]');
+        return !!pager&&pager.getAttribute('aria-label')!==previous&&!!first&&!first.textContent?.includes(firstId);
+      },{previous,firstId},{timeout:5500});
+    } catch {break;}
+  }
+  return {records:[...seen.values()],scope:!allPages?'ALL_ORDERS_FIRST_PAGE':complete&&!overlap?'ALL_ORDERS_TAB':'ALL_ORDERS_PARTIAL',pages:covered};
 }
 
 function readRenderedRows(table:Locator,columns:ReturnType<typeof observationColumns>&{platform:ShopPlatform;shopCode:string}) {
-  return table.getByRole('row').evaluateAll((nodes,{id,name,status,platform,shopCode})=>nodes.flatMap(node=>{
+  return table.getByRole('row').evaluateAll((nodes,{id,name,status,available,price,platform,shopCode})=>nodes.flatMap(node=>{
       if (!(node instanceof HTMLElement)||!node.getClientRects().length) return [];
       const cells=node.querySelectorAll(':scope > td, :scope > [role=cell]');
       if (!cells.length||(cells.length===1&&cells[0]?.hasAttribute('colspan')&&(id??0)>0)) return [];
-      const row=[id,name,status].map(position=>position===undefined?'':(cells[position] as HTMLElement|undefined)?.innerText?.slice(0,700)??'');
+      const row=[id,name,status,available,price].map(position=>position===undefined?'':(cells[position] as HTMLElement|undefined)?.innerText?.slice(0,700)??'');
       if (platform==='SHOPEE'&&!row[0]) {
         const ids=new Set<string>();
         for (const element of node.querySelectorAll('a[href]')) {

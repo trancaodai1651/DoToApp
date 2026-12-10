@@ -5,6 +5,7 @@ import type { ImportInput, OrderEvent } from '../../packages/contracts/index.js'
 import { audit, transaction, type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { demandFor, reconcileHeld, stockLock, type Demand, type Platform } from './inventory.js';
+import { recordOrderNotice } from './commerce.js';
 
 type ImportPayload = Pick<ImportInput,'platform'|'shop'|'observedAt'> & { events: OrderEvent[] };
 const sha256 = (object: unknown) => createHash('sha256').update(JSON.stringify(object)).digest('hex');
@@ -122,7 +123,10 @@ export async function applyImport(client: PoolClient, input: ImportPayload) {
       updated_at=EXCLUDED.updated_at,observed_at=GREATEST(shop_orders.observed_at,EXCLUDED.observed_at)`,
     [platform,shop,event.orderId,event.state,hash,JSON.stringify(event.lines),demand,event.updatedAt,observed]);
     if (previous) result.updated++;
-    else result.inserted++;
+    else {
+      result.inserted++;
+      if (event.state==='OPEN') await recordOrderNotice(client,platform,shop,event.orderId);
+    }
   }
   const highWater = new Date(Math.max(...events.map(event=>Date.parse(event.updatedAt))));
   await client.query(`INSERT INTO import_watermarks VALUES($1,$2,$3,$4) ON CONFLICT(platform,shop) DO UPDATE SET

@@ -2,15 +2,19 @@ import { randomUUID } from 'node:crypto';
 import type { BrowserContext } from 'playwright';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 import { audit,transaction,type Database } from '../api/db.js';
+import { recordOrderNotice } from '../api/commerce.js';
 import type { Observation,ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
-import { readShopListing,ShopViewError } from './shop-reader.js';
+import { readShopListing,ShopViewError,type ListingRead } from './shop-reader.js';
 
-type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer};
-type Read={module:ObservationModule;state:string;records?:Observation[];observedAt?:string};
+type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;pages?:number;successfulAt?:string;
+  sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
+type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ObservationModule,Prior>>};
+type Read={module:ObservationModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;sweep?:boolean};
 type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
 const modulesToRead:Record<ShopPlatform,readonly ObservationModule[]>={TIKTOK_SHOP:['ORDERS','PRODUCTS'],SHOPEE:['PRODUCTS']};
+const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
 
 export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open) {
   const job=randomUUID();
@@ -22,11 +26,13 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     ORDER BY s.pilot_due_at,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1
   ) UPDATE shop_browser_sessions s SET pilot_job=$2,pilot_lease_until=now()+interval '150 seconds',
     pilot_attempt_at=now(),pilot_status='RUNNING'
-    FROM candidate c WHERE s.id=c.id RETURNING s.id,s.actor,s.platform,s.sealed_state`,[node,job]);
+    FROM candidate c WHERE s.id=c.id RETURNING s.id,s.actor,s.platform,s.sealed_state,s.pilot_modules`,[node,job]);
   if (!claim) return;
 
   const reads:Read[]=[];
   const {platform}=claim;
+  const scanOrders=olderThanQuarterHour(claim.pilot_modules.ORDERS?.sweepAttemptedAt);
+  const readProducts=platform==='SHOPEE'||olderThanQuarterHour(claim.pilot_modules.PRODUCTS?.attemptedAt);
   const binding=[claim.id,claim.actor,node,platform];
   let profile:Awaited<ReturnType<Open>>|undefined;
   let status='RETRY';
@@ -41,18 +47,20 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     profile=await open(platform,checkpoint.storage);
     const page=profile.context.pages()[0]??await profile.context.newPage();
     for (const module of modulesToRead[platform]) {
+      if (module==='PRODUCTS'&&!readProducts) continue;
       try {
-        const records=await readShopListing(page,platform,identity,module);
-        reads.push({module,state:records.length?'OBSERVED':'EMPTY',records,observedAt:new Date().toISOString()});
+        const result=await readShopListing(page,platform,identity,module,scanOrders);
+        reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
+          sweep:module==='ORDERS'&&scanOrders});
       } catch (error) {
         const state=error instanceof ShopViewError?error.state:'RETRY';
         if (state==='NEEDS_LOGIN'||state==='NEEDS_PROFILE'||state==='WRONG_SHOP') throw error;
-        reads.push({module,state});
+        reads.push({module,state,sweep:module==='ORDERS'&&scanOrders});
       }
     }
     status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
       reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
-    if (status==='PARTIAL') {
+    if (status==='PARTIAL'&&(readProducts||scanOrders)) {
       try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
       catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}
     }
@@ -65,24 +73,31 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   const paused=['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP'].includes(status);
   await transaction(db,async client=>{
     // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
-    const {rows:[current]}=await client.query<{pilot_modules:Record<string,object>}>(`SELECT s.pilot_modules
+    const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ObservationModule,Prior>>}>(`SELECT s.pilot_modules
       FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
       WHERE s.id=$1 AND s.owner_node=$2 AND s.pilot_job=$3 AND s.pilot_lease_until>now()
       AND s.expires_at>now() AND s.state='REVIEW' AND a.active AND a.role='ADMIN' FOR UPDATE OF s,a`,[claim.id,node,job]);
     if (!current) return;
     const modules=current.pilot_modules;
     const table=observationTables[platform];
-    for (const {module,state,records,observedAt} of reads) {
-      modules[module]={...modules[module],state,...(records?{count:records.length,successfulAt:observedAt}:{}),scope:'VISIBLE_PAGE'};
+    for (const {module,state,records,observedAt,scope,pages,sweep} of reads) {
+      const attemptedAt=new Date().toISOString();
+      modules[module]={...modules[module],state,attemptedAt,
+        ...(records?{count:records.length,successfulAt:observedAt,scope,pages}:{}),
+        ...(sweep?{sweepAttemptedAt:attemptedAt,...(records&&scope&&observedAt?{sweep:{scope,count:records.length,pages,successfulAt:observedAt}}:{})}:{})};
       if (!records?.length||!identity||!observedAt) continue;
       await client.query(`INSERT INTO ${table}(shop,module,remote_id,data,observed_at)
         SELECT $1,$2,item->>'remoteId',item-'remoteId',$4 FROM jsonb_array_elements($3::jsonb) AS item
         ORDER BY item->>'remoteId'
         ON CONFLICT(shop,module,remote_id) DO UPDATE SET data=${table}.data||EXCLUDED.data,observed_at=EXCLUDED.observed_at
         WHERE ${table}.observed_at<=EXCLUDED.observed_at`,[identity.code,module,JSON.stringify(records),observedAt]);
+      if (module==='ORDERS') for (const order of records) {
+        if (order.orderState==='PENDING_SHIPMENT'||order.orderState==='PENDING') await recordOrderNotice(client,platform,identity.code,order.remoteId);
+      }
     }
     await client.query(`UPDATE shop_browser_sessions SET pilot_status=$2,pilot_lease_until=NULL,
-      pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+interval '15 minutes' END,
+      pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+CASE WHEN platform='TIKTOK_SHOP' AND $2='PARTIAL'
+        THEN interval '1 minute' ELSE interval '15 minutes' END END,
       pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,
       sealed_state=COALESCE($6,sealed_state),expires_at=CASE WHEN $6::bytea IS NULL THEN expires_at ELSE now()+interval '7 days' END
       WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null]);
