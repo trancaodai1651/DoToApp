@@ -125,3 +125,5 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 
 - Worker chỉ điền và bấm Đăng nhập trên biểu mẫu chính thức đã nhận diện, dùng tài khoản và mật khẩu trong một yêu cầu. Đã đối chiếu nút thật trước đăng nhập và kiểm thử gửi tài khoản tổng hợp. Chưa thử gửi thông tin tài khoản thật.
 - PostgreSQL riêng và Chromium xác nhận lịch TikTok Shop/Shopee chỉ chạy trên owner, mã shop sai chặn ghi, và sản phẩm Shopee xuất hiện trong kết quả theo phiên. Phạm vi đọc là trang hiện tại. Cần lưu một phiên thật mỗi sàn để nghiệm thu dữ liệu.
+- Release `2bcb885124e0fb078af3211f336edb59ce1d74cb` sẵn sàng trên hai Ubuntu và domain. SHA-256 archive `74fa80b453413c6eafc298ad5654584c1398324f1b3907a7dd2002b9eb50adfb`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48458130169) đạt 21 bài. Hai bài có trình duyệt đã chạy riêng trên Ubuntu và Windows. Suite Chromium sandbox trên Ubuntu đạt cả bốn bài shop.
+- Gói giao diện public có form và danh sách sản phẩm. Edge với API tổng hợp xác nhận hai form chỉ gửi một lần và xóa ô mật khẩu sau thao tác. Kiểm PostgreSQL production sau rollout chưa có phiên thật đã lưu hoặc quan sát sản phẩm.
