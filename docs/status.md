@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Giữ lượt đọc sản phẩm Shopee khi xác minh gián đoạn ngày 10/12/2026
+
+- Tab **Tất cả sản phẩm** có thể xác minh trực tiếp mã shop từ liên kết sản phẩm đang hiển thị. Lượt đọc đầu dùng tab đã xác minh, ưu tiên danh mục và giữ quan sát đã đối chiếu trước và sau khi đọc nếu trang tiếp theo yêu cầu đăng nhập hoặc xác minh lại. Phát hiện sai shop vẫn dừng ghi. Lỗi tại trang xác minh dừng lịch và hiện nút đăng nhập lại.
+- Kiểm trực tiếp phiên mới trên B thấy Shopee trả trang lỗi xác minh. Gian hàng công khai cũng chuyển sang xác minh. PostgreSQL hiện lưu 31 sản phẩm TikTok Shop và chưa có sản phẩm Shopee để đối chiếu. Fixture dùng 5 sản phẩm tổng hợp và mô phỏng trang xác minh báo lỗi sau lượt đọc danh mục.
+
 ## Chi tiết danh mục nhiều sàn và SEO ngày 10/12/2026
 
 - Màn hình Sản phẩm thêm chi tiết quan sát, các gian hàng đã liên kết, bộ lọc hai sàn và gợi ý theo tiêu đề trùng. Chỉ liên kết sau khi quản trị xác nhận. Hẹn lịch đọc theo phiên shop như trước.

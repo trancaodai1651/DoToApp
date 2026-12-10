@@ -316,16 +316,21 @@ export function ShopBrowser() {
     </div>
     {registry&&!registry.available&&<p role="status">Worker trình duyệt đang ngoại tuyến.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
-    {registry?.sessions.map(item=><div key={item.id}><div className="shop-browser-bar">
+    {registry?.sessions.map(item=>{
+      const verificationUnavailable=item.pilot?.state==='SELLER_ERROR'&&item.pilot.diagnostic?.steps[0]?.route==='VERIFY';
+      const reauthenticate=item.platform==='SHOPEE'&&item.pilot&&
+        (verificationUnavailable||['NEEDS_LOGIN','VERIFY','WRONG_SHOP'].includes(item.pilot.state));
+      return <div key={item.id}><div className="shop-browser-bar">
       <span><strong>{platforms[item.platform]}</strong> · {item.pilot?.state==='NEEDS_PROFILE'&&item.platform==='SHOPEE'?
-        'Đã lưu phiên · đang chờ xác minh mã shop':item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
+        'Đã lưu phiên · đang chờ xác minh mã shop':verificationUnavailable?'Trang xác minh Shopee không khả dụng':
+          item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
         {item.node?' · Máy '+(item.node==='master'?'A':item.node==='backup'?'B':item.node):''}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
-      {item.platform==='SHOPEE'&&item.pilot&&['NEEDS_LOGIN','VERIFY','WRONG_SHOP'].includes(item.pilot.state)&&
+      {reauthenticate&&
         <button disabled={!item.online||!!session||busy} onClick={()=>void reauth(item)}>Đăng nhập lại Shopee</button>}
       <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
-    </div>{item.pilot&&<ShopProgress pilot={item.pilot} platform={item.platform}/>}</div>)}
+    </div>{item.pilot&&<ShopProgress pilot={item.pilot} platform={item.platform}/>}</div>})}
     {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
   </section>;
 }

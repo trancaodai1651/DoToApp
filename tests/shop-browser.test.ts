@@ -289,6 +289,8 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
     const commerce=new Commerce(db);
     let code='VN123ABC',orderState='Đang chờ lấy hàng',shopeeCatalogError=false;
+    let shopeeCatalogAlreadyOpen=false,shopeeCatalogVisits=0,shopeeProfileVisits=0;
+    const shopeeFixtureIds=Array.from({length:5},(_,index)=>String(20000000+index));
     const open=async()=>{
       const context=await browser!.newContext();
       let sellerHomeVisited=false;
@@ -319,6 +321,12 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         const request=new URL(route.request().url());
         if (request.origin==='https://banhang.shopee.vn') {
           if (request.pathname==='/') sellerHomeVisited=true;
+          if (request.pathname==='/portal/settings/shop/profile') shopeeProfileVisits++;
+          if (shopeeCatalogAlreadyOpen&&request.pathname==='/portal/product/list/live/all') shopeeCatalogVisits++;
+          if (shopeeCatalogAlreadyOpen&&request.pathname==='/portal/sale/order') return route.fulfill({
+            status:200,contentType:'text/html; charset=utf-8',
+            body:`<p>Đang tải</p><script>setTimeout(()=>location.replace('https://shopee.vn/verify/traffic'),250)</script>`,
+          });
           if (request.pathname==='/portal/settings/shop/profile'&&!sellerHomeVisited) return route.fulfill({
             status:200,contentType:'text/html; charset=utf-8',body:'<input type="password" aria-label="Mật khẩu">',
           });
@@ -327,7 +335,11 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
           '/':'<h1>Kênh Người Bán</h1>',
           '/portal/settings/shop/profile':`<button onclick="window.open('https://shopee.vn/shop/123456');
             const link=document.createElement('a'); link.href='https://shopee.vn/shop/123456'; link.textContent='Xem Shop'; this.replaceWith(link)">Xem Shop</button>`,
-          '/portal/product/list/live/all':shopeeCatalogError?'<h1>Trang không khả dụng</h1>':`<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
+          '/portal/product/list/live/all':shopeeCatalogError?'<h1>Trang không khả dụng</h1>':shopeeCatalogAlreadyOpen?
+            '<div class="product-list-view"><table class="eds-table__main-body"><tbody>'+shopeeFixtureIds.map((id,index)=>
+              `<tr class="eds-table__row"><td><a href="/portal/product/${id}">${index?'Sản phẩm mẫu '+index:'Sản phẩm mẫu'}</a><br>ID sản phẩm: ${id}</td>
+                <td><a href="https://shopee.vn/product/123456/${id}">Xem trên Shopee</a></td></tr>`).join('')+'</tbody></table></div>':
+            `<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
             <tr><td><a href="/portal/product/edit/20000000">Sản phẩm mẫu</a><br>SKU: SP-MAU</td><td>15</td></tr></table>`,
           '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
             <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
@@ -337,6 +349,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         const buyers:Record<string,string>={
           '/fixture-unavailable':'<h1>Trang không khả dụng</h1>',
           '/fixture-store':'<h1>Trang không khả dụng</h1>',
+          '/verify/traffic':'<h1>Trang không khả dụng</h1><button>Trở về trang chủ</button>',
         };
         if (request.origin==='https://shopee.vn'&&request.pathname==='/shop/123456') {
           return route.fulfill({status:302,headers:{location:'https://shopee.vn/fixture-store'}});
@@ -346,6 +359,11 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
         else await route.abort();
       });
+      if (shopeeCatalogAlreadyOpen) {
+        const page=await context.newPage();
+        await page.goto('https://banhang.shopee.vn/portal/product/list/live/all');
+        return {context,page,dispose:()=>context.close()};
+      }
       return {context,dispose:()=>context.close()};
     };
     const ready=()=>db.query('UPDATE shop_browser_sessions SET pilot_due_at=now() WHERE id=$1',[id]);
@@ -496,12 +514,26 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
       assert.equal(shopee?.modules.ORDERS?.count,1);
       assert.equal(shopee?.diagnostic?.steps[0]?.stage,'IDENTITY');
     } finally {delete process.env.SHOP_BROWSER_EXPECTED_SHOPS;}
+
+    // The catalog is already open and proves the shop through its product links. Later auth errors must keep all five reads.
+    shopeeCatalogAlreadyOpen=true;
+    shopeeProfileVisits=0;
+    await db.query(`UPDATE shop_browser_sessions SET pilot_due_at=now(),pilot_modules=pilot_modules - 'PRODUCTS' WHERE id=$1`,[shopeeSession.id]);
+    await runShopPilot(db,'backup',key,open);
+    assert.equal(shopeeCatalogVisits,1,'Dùng trang sản phẩm đang mở, không reload');
+    assert.equal(shopeeProfileVisits,0,'Mã shop lấy từ chính danh mục đang hiển thị');
+    const {rows:[paused]}=await db.query('SELECT pilot_status,pilot_due_at,pilot_shop FROM shop_browser_sessions WHERE id=$1',[shopeeSession.id]);
+    assert.deepEqual(paused,{pilot_status:'SELLER_ERROR',pilot_due_at:null,pilot_shop:'123456'});
+    shopee=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE')?.pilot;
+    assert.equal(shopee?.modules.PRODUCTS?.stored,5,JSON.stringify(shopee?.diagnostic));
+    assert.equal(shopee?.diagnostic?.steps[0]?.route,'VERIFY');
+    assert.deepEqual((await shopeeRows()).filter(item=>item.module==='PRODUCTS').map(item=>item.remote_id),shopeeFixtureIds);
     await assert.rejects(registry.action('another-actor',{action:'reauth',id:shopeeSession.id}),/chưa sẵn sàng/);
     const reopened=await registry.action('fixture',{action:'reauth',id:shopeeSession.id});
     assert.ok(reopened&&typeof reopened==='object'&&'node' in reopened);
     assert.equal(reopened.node,'backup');
     assert.equal(reopened.state,'LOGIN');
-    assert.equal((await shopeeRows()).length,before.length);
+    assert.equal((await shopeeRows()).length,before.length+4);
   } finally {
     await browser?.close();
     await db.end();

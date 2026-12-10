@@ -5,7 +5,7 @@ import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
 import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
-import { pinnedShop,readShopListing,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule,type ViewDetail } from './shop-reader.js';
+import { pinnedShop,readShopListing,shopeeProductsPath,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule,type ViewDetail } from './shop-reader.js';
 
 type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;stored?:number;pages?:number;caseCount?:number;successfulAt?:string;
   sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
@@ -15,8 +15,9 @@ type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pil
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
 type Open=(platform:ShopPlatform,storage:StorageState,id:string)=>Promise<{context:BrowserContext;page?:Page;dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
-const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['ORDERS','PRODUCTS','VOUCHERS']};
+const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['PRODUCTS','ORDERS','VOUCHERS']};
 const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
+const shopeeVerificationError=(error:unknown)=>error instanceof ShopViewError&&error.state==='SELLER_ERROR'&&error.detail?.route==='VERIFY';
 
 export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open) {
   const job=randomUUID();
@@ -43,6 +44,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   let identity:ReturnType<typeof openShopState>['identity'];
   let refreshed:Buffer|undefined;
   let listingPage:Page|undefined;
+  let verificationUnavailable=false;
   const diagnostics:Diagnostic[]=[];
   const pinned=pinnedShop(platform);
   let stage:Diagnostic['stage']='IDENTITY';
@@ -70,12 +72,14 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
       if (module==='VOUCHERS'&&!readVouchers) continue;
       stage=module;
       try {
-        const result=await readShopListing(page,platform,identity,module,scanOrders,profilePage);
+        const firstShopeeCatalog=platform==='SHOPEE'&&module==='PRODUCTS'&&!claim.pilot_modules.PRODUCTS?.successfulAt&&
+          profilePage.url()===identity.url&&new URL(profilePage.url()).pathname.replace(/\/$/,'')===shopeeProductsPath;
+        const result=await readShopListing(firstShopeeCatalog?profilePage:page,platform,identity,module,scanOrders,profilePage);
         reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
           sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       } catch (error) {
         const state=error instanceof ShopViewError?error.state:'RETRY';
-        if (ownerStates.has(state)||(state==='NEEDS_PROFILE'&&platform!=='SHOPEE')) throw error;
+        if (ownerStates.has(state)||shopeeVerificationError(error)||(state==='NEEDS_PROFILE'&&platform!=='SHOPEE')) throw error;
         diagnostics.push({state,stage:module,...(error instanceof ShopViewError?error.detail:{})});
         reads.push({module,state,sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       }
@@ -90,14 +94,15 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     }
   } catch (error) {
     status=error instanceof ShopViewError?error.state:'RETRY';
+    verificationUnavailable=platform==='SHOPEE'&&shopeeVerificationError(error);
     diagnostics.push({state:status,stage,...(error instanceof ShopViewError?error.detail:{})});
-    reads.length=0;
+    // Each completed read has already checked the shop both before and after reading.
+    if (platform!=='SHOPEE'||(!verificationUnavailable&&status!=='VERIFY'&&status!=='NEEDS_LOGIN')) reads.length=0;
   } finally {
     await listingPage?.close().catch(()=>undefined);
     await profile?.dispose();
   }
-  // Owner action is needed for login, OTP/CAPTCHA and a changed shop. Shopee error pages are retried later.
-  const paused=['NEEDS_LOGIN','WRONG_SHOP','VERIFY'].includes(status)||(status==='NEEDS_PROFILE'&&platform!=='SHOPEE');
+  const paused=ownerStates.has(status)||verificationUnavailable||(status==='NEEDS_PROFILE'&&platform!=='SHOPEE');
   await transaction(db,async client=>{
     // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
     const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ShopModule,Prior>>}>(`SELECT s.pilot_modules
@@ -132,7 +137,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
         THEN interval '1 minute' WHEN platform='SHOPEE' AND $2='PARTIAL' THEN interval '2 minutes' ELSE interval '15 minutes' END END,
       pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,pilot_diagnostic=$7,
       sealed_state=COALESCE($6,sealed_state),expires_at=CASE WHEN $6::bytea IS NULL THEN expires_at ELSE now()+interval '7 days' END
-      WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null,diagnostic]);
+      WHERE id=$1`,[claim.id,status,paused,reads.some(read=>read.records)?identity?.code??null:null,modules,refreshed??null,diagnostic]);
     await audit(client,claim.actor,platform+'_BROWSER_PILOT',job,{status,modules,...(diagnostic?{diagnostic}:{})});
   });
 }

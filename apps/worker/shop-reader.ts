@@ -6,8 +6,9 @@ import { codeFromShopeeSellerCatalog,readLinkedShopeeStore,readShopeeCatalog,rea
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
 export type ShopModule=ObservationModule|'AFTER_SALES'|'VOUCHERS';
+export const shopeeProductsPath='/portal/product/list/live/all';
 const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return',VOUCHERS:null},
-  SHOPEE:{PRODUCTS:'/portal/product/list/live/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers/list'}} as const;
+  SHOPEE:{PRODUCTS:shopeeProductsPath,ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers/list'}} as const;
 const identityLabel={TIKTOK_SHOP:'mã cửa hàng|mã shop|shop code',SHOPEE:'mã cửa hàng|mã shop|id cửa hàng|id shop|shop id'};
 const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
@@ -37,12 +38,12 @@ export function pinnedShop(platform:ShopPlatform,value=process.env.SHOP_BROWSER_
 
 function shopeeRoute(url:URL) {
   const path=url.pathname.replace(/\/$/,'')||'/';
+  if (/^\/verify(?:\/|$)/i.test(path)) return 'VERIFY';
   if (url.hostname==='banhang.shopee.vn') {
     const known:Record<string,string>={'/':'ROOT',[shopeeProfile]:'PROFILE',[routes.SHOPEE.PRODUCTS]:'PRODUCTS',
       [routes.SHOPEE.ORDERS]:'ORDERS',[routes.SHOPEE.VOUCHERS]:'VOUCHERS'};
     return known[path]??(path.startsWith('/portal/')?'PORTAL_OTHER':signInPath.test(path)?'LOGIN':'OTHER');
   }
-  if (/^\/verify(?:\/|$)/i.test(path)) return 'VERIFY';
   if (url.hostname==='accounts.shopee.vn') return path==='/seller/login'?'LOGIN':signInPath.test(path)?'LOGIN':'OTHER';
   if (url.hostname==='shopee.vn') return path==='/'?'HOME':/^\/shop\/\d+$/.test(path)?'STOREFRONT':'OTHER';
   return 'OTHER';
@@ -108,6 +109,12 @@ export async function verifyShopeeLogin(page:Page) {
   if (start.view==='CHALLENGE'||start.view==='LOGIN') throw new ShopViewError(viewState[start.view],{...start,hops});
   if (start.view==='SELLER_ERROR'&&start.route==='VERIFY')
     throw new ShopViewError('SELLER_ERROR',{...start,hops,recoveries:0});
+  if (start.view==='SELLER'&&start.route==='PRODUCTS') {
+    const code=await codeFromShopeeSellerCatalog(page);
+    const current=await shopeeView(page);
+    if (current.view!=='SELLER') throw new ShopViewError(viewState[current.view],current);
+    if (code&&current.route==='PRODUCTS') return {code,url:page.url()};
+  }
   // At most one return to the Seller Center root: after an error page, the buyer home or a blank tab.
   let recoveries=0;
   const recover=async()=>{recoveries++;await visit(page,'SHOPEE',origins.SHOPEE+'/');};
@@ -159,6 +166,13 @@ async function visit(page:Page,platform:ShopPlatform,target:string) {
 }
 
 async function waitShopIdentity(page:Page,platform:ShopPlatform) {
+  if (platform==='SHOPEE'&&new URL(page.url()).pathname.replace(/\/$/,'')===routes.SHOPEE.PRODUCTS) {
+    const code=await codeFromShopeeSellerCatalog(page);
+    const current=await shopeeView(page);
+    if (current.view!=='SELLER') throw new ShopViewError(viewState[current.view],current);
+    if (code&&current.route==='PRODUCTS') return {code,url:page.url()};
+    throw new ShopViewError('NEEDS_PROFILE',current);
+  }
   const ending=platform==='SHOPEE'?'(?:\\s*[:：]|$)':'\\b';
   const anchor=page.getByText(new RegExp('^(?:'+identityLabel[platform]+')'+ending,'i')).filter({visible:true});
   const onShopeeProfile=platform==='SHOPEE'&&new URL(page.url()).pathname.replace(/\/$/,'')===shopeeProfile;
@@ -170,7 +184,7 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
     const current=await shopeeView(page);
     if (current.view!=='SELLER') throw new ShopViewError(viewState[current.view],current);
   }
-  let observed=await readShopIdentity(page,platform);
+  const observed=await readShopIdentity(page,platform);
   const url=page.url(),current=new URL(url),path=current.pathname.replace(/\/$/,'');
   if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===shopeeProfile) {
     let code=await readLinkedShopeeStore(page);
@@ -184,9 +198,6 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
       await visit(page,platform,url);
     }
     if (code) return {code,url};
-  } else if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===routes.SHOPEE.PRODUCTS) {
-    const code=await codeFromShopeeSellerCatalog(page);
-    if (code) observed={code,url};
   }
   if (!observed) throw new ShopViewError('NEEDS_PROFILE',platform==='SHOPEE'?await shopeeView(page):undefined);
   return observed;
@@ -207,7 +218,9 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   if (!path) throw new ShopViewError('UI_CHANGED');
   const checkIdentity=()=>verify(profilePage,platform,identity);
   await checkIdentity();
-  await visit(page,platform,origins[platform]+path);
+  const liveShopeeProducts=platform==='SHOPEE'&&module==='PRODUCTS'&&page===profilePage&&page.url()===identity.url&&
+    new URL(page.url()).pathname.replace(/\/$/,'')===path;
+  if (!liveShopeeProducts) await visit(page,platform,origins[platform]+path);
   if (new URL(page.url()).pathname.replace(/\/$/,'')!==path) throw new ShopViewError('UI_CHANGED');
   if (module==='AFTER_SALES') {
     const read=await readTikTokAfterSales(page);

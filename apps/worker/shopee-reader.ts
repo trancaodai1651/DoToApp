@@ -24,7 +24,7 @@ export async function readShopeeCatalog(page:Page):Promise<Observation[]|undefin
       const name=link.innerText.trim();
       return id&&name?[{id,name}]:[];
     });
-    const row=element instanceof HTMLElement?element.innerText.normalize('NFC'):'';
+    const row=element instanceof HTMLTableRowElement?Array.from(element.cells,cell=>cell.innerText).join('\n').normalize('NFC'):'';
     const ids=new Set([...row.matchAll(/(?:^|\n)\s*id sản phẩm\s*[:：]\s*(\d{4,22})(?=\s*(?:\n|$))/gi)].map(match=>match[1]));
     if (matches.length!==1||ids.size!==1||!ids.has(matches[0]!.id)) return;
     return [matches[0]!.id,matches[0]!.name];

@@ -55,7 +55,8 @@ export class ShopBrowser {
           expires_at=now()+interval '20 minutes',pilot_due_at=NULL,pilot_lease_until=NULL,pilot_job=NULL,
           pilot_status=NULL,pilot_attempt_at=NULL,pilot_diagnostic=NULL,pilot_modules='{}',pilot_shop=NULL
           WHERE id=$1 AND actor=$2 AND platform='SHOPEE' AND state='REVIEW' AND expires_at>now()
-          AND pilot_status IN ('NEEDS_LOGIN','VERIFY','WRONG_SHOP') AND (pilot_lease_until IS NULL OR pilot_lease_until<=now())
+          AND (pilot_status IN ('NEEDS_LOGIN','VERIFY','WRONG_SHOP') OR pilot_status='SELLER_ERROR' AND
+            pilot_diagnostic #>> '{steps,0,route}'='VERIFY') AND (pilot_lease_until IS NULL OR pilot_lease_until<=now())
           RETURNING ${columns}`,[action.id,actor]);
         if (!session) throw new RuleError('Phiên Shopee chưa sẵn sàng để đăng nhập lại.',409);
         await audit(client,actor,'SHOP_BROWSER_REAUTH',session.id,{platform:session.platform,node:session.node});
