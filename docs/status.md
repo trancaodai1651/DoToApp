@@ -4,6 +4,7 @@
 
 - Tab **Tất cả sản phẩm** có thể xác minh trực tiếp mã shop từ liên kết sản phẩm đang hiển thị. Lượt đọc đầu dùng tab đã xác minh, ưu tiên danh mục và giữ quan sát đã đối chiếu trước và sau khi đọc nếu trang tiếp theo yêu cầu đăng nhập hoặc xác minh lại. Phát hiện sai shop vẫn dừng ghi. Lỗi tại trang xác minh dừng lịch và hiện nút đăng nhập lại.
 - Kiểm trực tiếp phiên mới trên B thấy Shopee trả trang lỗi xác minh. Gian hàng công khai cũng chuyển sang xác minh. PostgreSQL hiện lưu 31 sản phẩm TikTok Shop và chưa có sản phẩm Shopee để đối chiếu. Fixture dùng 5 sản phẩm tổng hợp và mô phỏng trang xác minh báo lỗi sau lượt đọc danh mục.
+- Release `5eb4e267d6da05eb11dc0cf19b8b6cfa896d80e5` đã chạy trên A, B và domain. Worker B xác nhận đúng cấu hình giới hạn shop và trả readiness. `pnpm check`, `pnpm build` và `pnpm test` với PostgreSQL riêng đạt. Linux CI đạt 25/25. Đối soát chỉ đọc sau rollout vẫn ghi nhận 31 sản phẩm TikTok Shop và 0 sản phẩm Shopee đã lưu. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48487801961)
 
 ## Chi tiết danh mục nhiều sàn và SEO ngày 10/12/2026
 
