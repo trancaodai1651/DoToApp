@@ -2,7 +2,8 @@
 
 ## Màn hình USB dùng dữ liệu trực tiếp
 
-- Hai chế độ của trình chỉnh dùng chung bộ vẽ Ubuntu. Canvas dùng đúng khung USB khi khớp cảnh đang phát và vẽ riêng bản chỉnh sửa với cảm biến A/B. Worker nhận số liệu ứng dụng đã lọc từ máy còn lại qua host-agent. Đã bổ sung thiết lập status line trên máy nguồn, tuyên bố nguồn cũ khi ứng dụng ngừng hoạt động. [Runbook](runbooks/usb-screen.md)
+- Hai chế độ của trình chỉnh dùng chung bộ vẽ Ubuntu. Canvas dùng đúng khung USB khi khớp cảnh đang phát và vẽ riêng bản chỉnh sửa với cảm biến A/B. Worker nhận số liệu ứng dụng đã lọc từ máy còn lại qua host-agent. Status line được cài trên cả hai máy. [Runbook](runbooks/usb-screen.md)
+- Release `43cd0b5` chạy trên A/B và domain. Đã bật tự luân phiên bốn nguồn trên cả hai. Một lượt Codex thật ở A xuất hiện trên cả hai màn hình, B báo nguồn từ A. Claude Code trả 429 do hạn mức tổ chức và cả hai hiển thị trạng thái giới hạn. Antigravity và Spotify chờ cấp quyền. Trình duyệt kiểm khung Chỉnh sửa trùng khung Đang phát khi cùng cảnh. API bản nháp trả PNG riêng từng máy và cấu hình vẫn được đọc lại đúng như trước lượt render. 12 kiểm thử Python trên mỗi máy và 26/26 bài Linux CI đã đạt. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48536031511)
 
 ## Màn hình ứng dụng và kết nối không dây IGAM3 M1
 
