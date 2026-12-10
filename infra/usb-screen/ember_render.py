@@ -16,6 +16,7 @@ FONT_DIR = ROOT/'fonts'
 THEMES = ('studio','ember','aurora','clock','cores','latte','mono','neon','terminal')
 PREVIOUS = {'cpu': [], 'net': None}
 HISTORY = deque(maxlen=60)
+SAMPLE_NO = 0
 
 def files(pattern):
     for path in Path('/sys').glob(pattern):
@@ -25,6 +26,7 @@ def files(pattern):
             continue
 
 def sensors():
+    global SAMPLE_NO
     processors = []
     for row in Path('/proc/stat').read_text().splitlines():
         if not re.match(r'^cpu\d*\s', row):
@@ -52,11 +54,13 @@ def sensors():
         rates = [max(0, (value - old) / max(.1, current - stamp)) for value, old in zip(traffic, counters)]
     PREVIOUS['net'] = current, traffic
     HISTORY.append(rates[0])
+    SAMPLE_NO += 1
     values = {'cpu.load': loads[0] if loads else 0, 'cpu.t': loads[1:], 'cpu.loadmax': max(loads[1:], default=0),
               'cpu.threads': max(0, len(processors)-1), 'ram.used':used,'ram.total':total,'ram.load':100*used/total,
               'disk.free': disk.f_bavail*disk.f_frsize/1024**3,'disk.used':100*(1-disk.f_bavail/disk.f_blocks),
               'sys.uptime':f'{int(float(stat))//3600}h {int(float(stat))//60%60}m',
-              'time': now,'date':now,'time.sec':now.second,'net.down':rates[0],'net.up':rates[1]}
+              'time':now,'date':now,'time.sec':now.second,'net.down':rates[0],'net.up':rates[1],
+              '_history':tuple(HISTORY),'_sequence':SAMPLE_NO,'_sample_at':current}
     cpu = re.search(r'^model name\s*:\s*(.+)$', Path('/proc/cpuinfo').read_text(), re.M)
     if cpu:
         values['cpu.name'] = cpu[1].replace('Intel(R) ', '')
@@ -83,7 +87,8 @@ def display(value, fmt):
         return value.strftime(dates.get(fmt,'%H:%M'))
     if fmt.startswith('rate'):
         scale, unit = (1048576,'MB/s') if value >= 1048576 else (1024,'KB/s')
-        return unit if fmt=='rateu' else f'{value/scale:.1f}'+('' if fmt=='ratev' else ' '+unit)
+        digits=1 if 1048576<=value<100*1048576 else 0
+        return unit if fmt=='rateu' else f'{value/scale:.{digits}f}'+('' if fmt=='ratev' else ' '+unit)
     if fmt=='ghz':
         return f'{value/1000:.2f}'
     if isinstance(value,(int,float)):
@@ -97,11 +102,19 @@ def rgba(palette, ref):
     return (*ImageColor.getrgb(raw)[:3], round(int(opacity)*2.55) if opacity else 255)
 
 @lru_cache(maxsize=60)
-def font(size,weight=400,mono=False):
+def font(size,weight=400,family='',stretch=5):
+    mono='Mono' in family or 'Consolas' in family
+    file='JetBrainsMono.ttf' if mono else 'Inter.ttf'
+    if family=='Bahnschrift':
+        file=('BarlowCondensed' if stretch<5 else 'Barlow')+('-SemiBold.ttf' if weight>=550 else '-Regular.ttf')
     name=('DejaVuSansMono' if mono else 'DejaVuSans')+('-Bold' if weight>=600 else '')+'.ttf'
-    for path in (FONT_DIR/name,Path('/usr/share/fonts/truetype/dejavu')/name):
+    for path in (FONT_DIR/file,FONT_DIR/name,Path('/usr/share/fonts/truetype/dejavu')/name):
         if path.exists():
-            return ImageFont.truetype(str(path),round(size))
+            face=ImageFont.truetype(str(path),round(size))
+            if path.name in ('Inter.ttf','JetBrainsMono.ttf'):
+                face.set_variation_by_axes([min(axis['maximum'],max(axis['minimum'],
+                    weight if b'Weight' in axis['name'] else size/2)) for axis in face.get_variation_axes()])
+            return face
     return ImageFont.load_default(size=round(size))
 
 @lru_cache(maxsize=24)
@@ -119,11 +132,166 @@ def tile(width,height,radius,colors,angle):
         graphic.putdata([shade(x,y) for y in range(height) for x in range(width)])
     return graphic,ImageChops.multiply(mask,graphic.getchannel('A'))
 
+@lru_cache(maxsize=12)
+def radial(width,height,alpha):
+    coverage=bytes(round(alpha*max(0,1-math.hypot(2*x/width-1,2*y/height-1))**1.25)
+                   for y in range(height) for x in range(width))
+    return Image.frombytes('L',(width,height),coverage)
+
 def text_value(label,values):
     def replace(match):
         key,_,fmt=match[1].partition(':')
         return display(values.get(key),fmt)+(match[2] or '') if values.get(key) is not None else '-'
     return re.sub(r'\{([^}]+)\}(%|°| GHz| W| GB VRAM| GB)?',replace,label).replace('Disk C:','Disk /')
+
+def spaced_width(draw,text,face,tracking):
+    return draw.textlength(text,font=face)+max(0,len(text)-1)*tracking
+
+def paint_text(draw,widget,values,x,y,scale,color,family):
+    mode=widget.get('mode','').split()
+    if 'blink' in mode and values.get('time',datetime.now()).microsecond>=500_000:
+        return
+    label=text_value(widget['text'],values)
+    if 'upper' in mode:
+        label=label.upper()
+    size=max(1,round(widget.get('size',16)*scale))
+    tracking=widget.get('spacing',0)*scale
+    width=widget.get('w',0)*scale
+    def face_at(size):
+        return font(size,widget.get('weight',400),family,widget.get('stretch',5))
+    face=face_at(size)
+    advance=spaced_width(draw,label,face,tracking)
+    if width and advance>width:
+        face=face_at(max(6,round(size*width/advance)))
+        advance=spaced_width(draw,label,face,tracking)
+    align=widget.get('align')
+    x+=(width-advance)/(2 if align=='center' else 1) if align in ('center','right') else 0
+    baseline=y-face.getbbox('H',anchor='ls')[1]
+    if not tracking:
+        draw.text((x,baseline),label,font=face,fill=color,anchor='ls')
+        return
+    for char in label:
+        draw.text((x,baseline),char,font=face,fill=color,anchor='ls')
+        x+=draw.textlength(char,font=face)+tracking
+
+def interpolate(colors,ratio):
+    at=max(0,min(1,ratio))*(len(colors)-1)
+    if len(colors)==1:
+        return colors[0]
+    left=min(int(at),len(colors)-2)
+    return tuple(round(a+(b-a)*(at-left)) for a,b in zip(colors[left],colors[left+1]))
+
+def arc_points(cx,cy,r,start,sweep):
+    steps=max(1,math.ceil(abs(sweep)/4))
+    return [(cx+r*math.cos(math.radians(start+sweep*i/steps)),
+             cy+r*math.sin(math.radians(start+sweep*i/steps))) for i in range(steps+1)]
+
+def dot(draw,point,radius,color):
+    x,y=point
+    draw.ellipse((x-radius,y-radius,x+radius,y+radius),fill=color)
+
+def paint_gauge(base,draw,w,values,box,scale,fraction,colors,track,palette):
+    x,y,right,bottom=box
+    thickness=max(1,round(w.get('thickness',10)*scale))
+    cx,cy=(x+right)/2,(y+bottom)/2
+    radius=(min(right-x,bottom-y)-thickness)/2
+    if radius<=1:
+        return
+    start,sweep=w.get('start',135),min(w.get('sweep',270),360)
+    modes=w.get('mode','').split()
+    segments=w.get('segments',0)
+    if segments:
+        gap=w.get('gap',3)
+        span=(sweep-gap*(segments if sweep>=360 else segments-1))/segments
+        for i in range(segments):
+            points=arc_points(cx,cy,radius,start+i*(span+gap),span)
+            draw.line(points,fill=track,width=thickness,joint='curve')
+            lit=max(0,min(1,fraction*segments-i))
+            if lit:
+                color=interpolate(colors,(i+.5)/segments)
+                draw.line(points,fill=(*color[:3],round(color[3]*lit)),width=thickness,joint='curve')
+        return
+    rounded='flat' not in modes
+    points=arc_points(cx,cy,radius,start,sweep)
+    draw.line(points,fill=track,width=thickness,joint='curve')
+    if rounded and sweep<360:
+        for point in (points[0],points[-1]):
+            dot(draw,point,thickness/2,track)
+    if 'ticks' in modes:
+        marks=w.get('points',10)
+        for i in range(marks+1):
+            angle=math.radians(start+sweep*i/marks)
+            a=radius-thickness/2-3*scale
+            b=a-(7 if i%5==0 else 4)*scale
+            draw.line([(cx+math.cos(angle)*r,cy+math.sin(angle)*r) for r in (a,b)],
+                      fill=rgba(palette,w.get('stroke','sub/50')),width=max(1,round(scale)))
+    draining='alternate' in modes and w.get('sensor')=='time.sec' and values.get('time',datetime.now()).minute%2
+    offset=sweep*fraction if draining else 0
+    travel=sweep*(1-fraction if draining else fraction)
+    if travel<=0:
+        return
+    points=arc_points(cx,cy,radius,start+offset,travel)
+    glow=w.get('glow',0)
+    if glow:
+        paint_glow(base,box,points,thickness,glow*scale,colors[-1])
+    for i,(a,b) in enumerate(zip(points,points[1:])):
+        color=interpolate(colors,(offset+travel*i/(len(points)-1))/sweep)
+        draw.line([a,b],fill=color,width=thickness)
+        if rounded:
+            dot(draw,a,thickness/2,color)
+    if rounded:
+        dot(draw,points[-1],thickness/2,interpolate(colors,(offset+travel)/sweep))
+    if 'dot' in modes:
+        end=interpolate(colors,fraction)
+        dot(draw,points[0] if draining else points[-1],thickness*.31,interpolate([end,(255,255,255,255)],.75))
+
+def paint_glow(base,box,points,width,blur,color):
+    x,y,right,bottom=box
+    pad=max(2,math.ceil(blur+width))
+    region=(x-pad,y-pad,right+pad,bottom+pad)
+    mask=Image.new('L',(region[2]-region[0],region[3]-region[1]))
+    ImageDraw.Draw(mask).line([(a-region[0],b-region[1]) for a,b in points],fill=round(color[3]*.55),width=width,joint='curve')
+    base.paste(color[:3],region,mask.filter(ImageFilter.GaussianBlur(blur*.5)))
+
+def paint_graph(base,draw,w,values,box,scale,colors,track):
+    x,y,right,bottom=box
+    history=values.get('_history',())[-w.get('points',60):]
+    if len(history)<2:
+        return
+    modes=w.get('mode','').split()
+    count=w.get('points',60)
+    lower=w.get('min',0)
+    upper=w.get('max',0) or max(131072,max(history)*1.15)
+    if 'grid' in modes:
+        for i in range(1,4):
+            yy=y+(bottom-y)*i/4
+            draw.line((x,yy,right,yy),fill=track,width=max(1,round(scale)))
+    runs=[[]]
+    seq=values.get('_sequence',len(history))
+    sweep='sweep' in modes
+    gap=max(2,count//24) if sweep else 0
+    visible=history[gap:-1] if sweep else history
+    for i,v in enumerate(visible):
+        index=seq-len(history)+gap+i
+        slot=index%count if sweep else count-len(history)+i
+        if slot==0 and runs[-1]:
+            runs.append([])
+        runs[-1].append((x+(right-x)*slot/(count-1),
+                         bottom-(bottom-y)*max(0,min(1,(v-lower)/max(1,upper-lower)))))
+    if sweep and runs[-1] and (seq-2)%count<count-1:
+        head=runs[-1][-1]
+        step=max(0,min(1,time.monotonic()-values.get('_sample_at',time.monotonic())))
+        target_y=bottom-(bottom-y)*max(0,min(1,(history[-1]-lower)/max(1,upper-lower)))
+        runs[-1].append((head[0]+step*(right-x)/(count-1),head[1]+step*(target_y-head[1])))
+    thickness=max(1,round(w.get('thickness',2)*scale))
+    for run in (run for run in runs if len(run)>1):
+        if 'nofill' not in modes:
+            draw.polygon([*run,(run[-1][0],bottom),(run[0][0],bottom)],fill=(*colors[0][:3],38))
+        if w.get('glow'):
+            paint_glow(base,box,run,thickness,w['glow']*scale,colors[-1])
+        draw.line(run,fill=colors[0],width=thickness,joint='curve')
+    if 'dot' in modes and runs[-1]:
+        dot(draw,runs[-1][-1],thickness*1.1,interpolate([colors[-1],(255,255,255,255)],.7))
 
 @lru_cache(maxsize=9)
 def definition(theme):
@@ -131,7 +299,7 @@ def definition(theme):
         raise ValueError('Unknown theme')
     return json.loads((ROOT/'themes'/f'{theme}.json').read_text(encoding='utf-8-sig'))
 
-def paint_theme(scene, values):
+def paint_theme(scene, values, motion=None):
     data = definition(scene['theme'])
     base = Image.new('RGB', (960,640), data['bg'])
     draw = ImageDraw.Draw(base,'RGBA')
@@ -146,20 +314,24 @@ def paint_theme(scene, values):
         color = rgba(palette,colors[0])
         track = rgba(palette,w.get('track','track'))
         value = values.get(w.get('sensor'))
+        tones=tuple(rgba(palette,key) for key in colors)
         if isinstance(value,(int,float)):
             if value >= w.get('crit',float('inf')):
                 color = rgba(palette,'crit')
+                tones=(color,)
             elif value >= w.get('warn',float('inf')):
                 color = rgba(palette,'warn')
-        low, high_value = w.get('min',0),w.get('max',59 if w.get('sensor')=='time.sec' else 100)
-        fraction = min(1,max(0,((value if isinstance(value,(int,float)) else low)-low)/max(1,high_value-low)))
+                tones=(color,)
+        low,high_value=w.get('min',0),w.get('max',60 if w.get('sensor')=='time.sec' else 100)
+        fraction=min(1,max(0,((value if isinstance(value,(int,float)) else low)-low)/max(1,high_value-low)))
+        if motion and w['type'] in ('gauge','bar') and w.get('sensor')!='time.sec':
+            memory,dt=motion
+            tau=w.get('smooth',.35)
+            fraction+=(memory.get(index,fraction)-fraction)*math.exp(-dt/tau) if tau>0 else 0
+            memory[index]=fraction
         kind = w['type']
         if kind=='glow':
-            for step in range(10,0,-1):
-                radius = step/10
-                midx,midy = x+wide/2,y+high/2
-                draw.ellipse((midx-wide*radius/2,midy-high*radius/2,midx+wide*radius/2,midy+high*radius/2),
-                             fill=(*color[:3],max(1,color[3]//12)))
+            base.paste(color[:3],(x,y,x+wide,y+high),radial(wide,high,color[3]))
         elif kind=='rect':
             radius=round(w.get('radius',0)*scale)
             if w.get('shadow') and w.get('glow'):
@@ -168,53 +340,46 @@ def paint_theme(scene, values):
                 shadow=Image.new('L',(wide+2*pad,high+2*pad))
                 ImageDraw.Draw(shadow).rounded_rectangle((pad,pad,pad+wide-1,pad+high-1),radius,fill=tint[3])
                 base.paste(tint[:3],(x-pad,y-pad+pad//4,x+wide+pad,y+high+pad+pad//4),shadow.filter(ImageFilter.GaussianBlur(pad*.5)))
-            graphic,mask=tile(wide,high,radius,tuple(rgba(palette,c) for c in colors),w.get('angle',90))
+            graphic,mask=tile(wide,high,radius,tones,w.get('angle',90))
             base.paste(graphic,(x,y),mask)
             if w.get('stroke'):
                 draw.rounded_rectangle(bounds,radius,outline=rgba(palette,w['stroke']),width=max(1,round(scale)))
         elif kind=='text':
-            label=text_value(w['text'],values)
-            size=max(1,round(w.get('size',12)*scale))
-            width=w.get('w',0)*scale
-            weight=w.get('weight',400)
-            mono='mono' in data['font'].lower() or 'consolas' in data['font'].lower()
-            while width and size>8 and draw.textlength(label,font=font(size,weight,mono))>width:
-                size-=1
-            anchor={'right':'rt','center':'mt'}.get(w.get('align'),'lt')
-            draw.text((x,y),label,fill=color,font=font(size,weight,mono),anchor=anchor)
+            paint_text(draw,w,values,x,y,scale,color,data['font'])
         elif kind=='gauge':
-            thickness=max(1,round(w.get('thickness',10)*scale))
-            start,sweep=w.get('start',135),w.get('sweep',270)
-            segments=max(1,w.get('segments',1))
-            draining='alternate' in w.get('mode','') and values.get('time',datetime.now()).minute%2
-            for part in range(segments):
-                left=sweep*part/segments
-                arc=sweep/segments-(w.get('gap',3) if segments>1 else 0)
-                draw.arc(bounds,start+left,start+left+arc,fill=track,width=thickness)
-                length=min(arc,sweep*fraction-left)
-                if length>0:
-                    a,b=(start+left+length,start+left+arc) if draining else (start+left,start+left+length)
-                    steps=min(14,max(1,int(abs(b-a)//4))) if len(colors)>1 else 1
-                    for step in range(steps):
-                        ratio=(part+(step+.5)/steps)/segments
-                        first,last=rgba(palette,colors[0]),rgba(palette,colors[-1])
-                        tone=tuple(round(v+(z-v)*ratio) for v,z in zip(first,last)) if len(colors)>1 else color
-                        draw.arc(bounds,a+(b-a)*step/steps,a+(b-a)*(step+1)/steps,fill=tone,width=thickness)
+            paint_gauge(base,draw,w,values,bounds,scale,fraction,tones,track,palette)
         elif kind=='bar':
-            draw.rounded_rectangle(bounds,w.get('radius',0)*scale,fill=track)
-            if fraction>0:
-                graphic,mask=tile(max(1,round(wide*fraction)),high,round(w.get('radius',0)*scale),tuple(rgba(palette,c) for c in colors),0)
-                base.paste(graphic,(x,y),mask)
-        elif kind=='graph' and len(HISTORY)>1:
-            top=max(1,*HISTORY)
-            draw.line([(x+i*(wide-1)/(len(HISTORY)-1), y+high-1-v*(high-1)/top)
-                       for i,v in enumerate(HISTORY)],fill=color,width=max(1,round(w.get('thickness',1)*scale)))
+            parts=max(1,w.get('segments',1))
+            gap=w.get('gap',2)*scale if parts>1 else 0
+            span=(wide-gap*(parts-1))/parts
+            radius=round(w.get('radius',0)*scale)
+            for i in range(parts):
+                xx=round(x+i*(gap+span))
+                draw.rounded_rectangle((xx,y,xx+max(1,round(span))-1,y+high-1),radius,fill=track)
+                lit=max(0,min(1,fraction*parts-i))
+                if lit:
+                    gradient=tones if parts==1 else (interpolate(tones,(i+.5)/parts),)
+                    graphic,mask=tile(max(1,round(span*lit)),high,radius,gradient,0)
+                    base.paste(graphic,(xx,y),mask)
+        elif kind=='graph':
+            paint_graph(base,draw,w,values,bounds,scale,tones,track)
         elif kind=='cores' and value:
-            width=wide/len(value)
+            gap=w.get('gap',3)*scale
+            width=(wide-gap*(len(value)-1))/len(value)
+            radius=round(w.get('radius',3)*scale)
             for number, load in enumerate(value):
-                xx=x+number*width
-                draw.rectangle((xx,y,xx+max(1,width-3),y+high),fill=track)
-                draw.rectangle((xx,y+high*(1-load/100),xx+max(1,width-3),y+high),fill=color)
+                if motion:
+                    memory,dt=motion
+                    key=(index,number)
+                    tau=w.get('smooth',.35)
+                    load+=(memory.get(key,load)-load)*math.exp(-dt/tau) if tau>0 else 0
+                    memory[key]=load
+                xx=x+number*(width+gap)
+                draw.rounded_rectangle((xx,y,xx+max(1,width)-1,y+high),radius,fill=track)
+                if load>0:
+                    length=max(1,round(high*load/100))
+                    graphic,mask=tile(max(1,round(width)),length,radius,tones,270)
+                    base.paste(graphic,(round(xx),y+high-length),mask)
         elif kind=='icon':
             sz=w.get('size',12)*scale
             direction=-1 if w.get('glyph') in ('E74A','E898') else 1

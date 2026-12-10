@@ -17,6 +17,8 @@ WIDTH, HEIGHT = 480, 320
 DEVICE = '/dev/serial/by-id/usb-Turing_UsbMonitor_USB35INCHIPSV2-if00'
 DEFAULT = dict(enabled=True, layout='metrics', theme='ember', title='IGAM3 M1',
                message='', brightness=65, flipped=True, defaultSeconds=60)
+TILE_W, TILE_H = 16, 8
+BAYER = (0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5)
 PALETTES = {
     'ember': ('#241613', '#442620', '#ff9d69', '#fff3e6'),
     'aurora': ('#0b1c2c', '#15364c', '#7bf4da', '#ebfaff'),
@@ -35,11 +37,16 @@ def orientation(flipped):
                                  HEIGHT >> 8, HEIGHT & 255]) + bytes(5)
 
 
-def pixels(image):
+def pixels(image, left=0, top=0):
     r, g, b = image.split()
     rgb = zip(r.tobytes(), g.tobytes(), b.tobytes())
     data = bytearray(image.width * image.height * 2)
     for offset, (red, green, blue) in enumerate(rgb):
+        y,x=divmod(offset,image.width)
+        threshold=BAYER[((top+y)&3)*4+((left+x)&3)]
+        red=min(255,red+(threshold>>1))
+        green=min(255,green+(threshold>>2))
+        blue=min(255,blue+(threshold>>1))
         data[offset * 2] = (green & 28) << 3 | blue >> 3
         data[offset * 2 + 1] = red & 248 | green >> 5
     return data
@@ -115,16 +122,46 @@ def open_device():
     return port
 
 
+def dirty_areas(image,previous):
+    if previous is None:
+        return [(0,0,WIDTH,HEIGHT)]
+    difference=ImageChops.difference(image,previous)
+    bounds=difference.getbbox()
+    if not bounds:
+        return []
+    left,top,right,bottom=bounds
+    runs=[]
+    previous_bands={}
+    for y in range(top//TILE_H*TILE_H,bottom,TILE_H):
+        band={}
+        xs=[x for x in range(left//TILE_W*TILE_W,right,TILE_W)
+            if difference.crop((x,y,x+TILE_W,y+TILE_H)).getbbox()]
+        while xs:
+            start=end=xs.pop(0)
+            while xs and xs[0]==end+TILE_W:
+                end=xs.pop(0)
+            key=(start,end+TILE_W)
+            if key in previous_bands:
+                index=previous_bands[key]
+                runs[index][3]=y+TILE_H
+            else:
+                index=len(runs)
+                runs.append([start,y,end+TILE_W,y+TILE_H])
+            band[key]=index
+        previous_bands=band
+    if len(runs)>60 or sum((r-l)*(b-t)*2+6 for l,t,r,b in runs)>=(right-left)*(bottom-top)*2:
+        return [bounds]
+    return [tuple(area) for area in runs]
+
 def draw_frame(port, image, previous):
-    area = ImageChops.difference(image,previous).getbbox() if previous else (0,0,WIDTH,HEIGHT)
-    if area is None:
-        return
-    x, y, right, bottom = area
-    port.write(command(197, x, y, right-1, bottom-1))
-    data = pixels(image.crop(area))
-    for offset in range(0, len(data), 16384):
-        port.write(data[offset:offset + 16384])
-    port.flush()
+    areas=dirty_areas(image,previous)
+    for x,y,right,bottom in areas:
+        port.write(command(197,x,y,right-1,bottom-1))
+        data=pixels(image.crop((x,y,right,bottom)),x,y)
+        for offset in range(0,len(data),16384):
+            port.write(data[offset:offset+16384])
+    if areas:
+        port.flush()
 
 def pick_scene(settings, elapsed):
     scenes = settings.get('playlist',[])
@@ -156,6 +193,9 @@ def run(state):
         port, applied, previous = None, None, None
         last = started = heartbeat = preview_at = 0
         active_id = active_trial = None
+        animated={}
+        sample=None
+        sample_at=0
         while True:
             result = 'ERROR'
             trial_until = None
@@ -172,14 +212,23 @@ def run(state):
                     started = now
                 scene, elapsed = pick_scene(settings, now-started)
                 scene_id = scene['id'] if scene else None
-                interval = .38 if scene and scene['kind']=='media' else 1 if scene else 8
+                interval = .38 if scene and scene['kind']=='media' else .22 if scene else 8
                 if changed or scene_id != active_id or now - last >= interval:
                     if changed:
                         port.write(orientation(settings['flipped']))
                         port.write(command(110, 255 - settings['brightness'] * 255 // 100))
                         port.write(command(109 if settings['enabled'] else 108))
                     if settings['enabled'] and scene:
-                        image = paint_media(state,scene,elapsed) if scene['kind']=='media' else paint_theme(scene,sensors())
+                        if scene['kind']=='media':
+                            image=paint_media(state,scene,elapsed)
+                        else:
+                            if sample is None or now-sample_at>=1:
+                                sample,sample_at=sensors(),now
+                            wall=datetime.now()
+                            values={**sample,'time':wall,'date':wall,'time.sec':wall.second+wall.microsecond/1_000_000}
+                            if scene_id!=active_id or changed:
+                                animated.clear()
+                            image=paint_theme(scene,values,(animated,max(.03,now-last)))
                     else:
                         image = render(settings)
                     if settings['enabled']:
@@ -201,7 +250,7 @@ def run(state):
                                                     applied=applied,scene=scene_id,trialUntil=trial_until))
                 heartbeat=time.monotonic()
             active_id,active_trial = scene_id,trial_until
-            time.sleep(.18 if applied and applied['enabled'] else 1)
+            time.sleep(.08 if applied and applied['enabled'] else 1)
 
 
 if __name__ == '__main__':

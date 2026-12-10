@@ -13,8 +13,9 @@ import terminal from '../../infra/usb-screen/themes/terminal.json' with {type:'j
 
 type ThemeName=typeof emberThemes[number];
 type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color?:string;colors?:string[];angle?:number;
-  track?:string;radius?:number;text?:string;size?:number;weight?:number;align?:string;thickness?:number;segments?:number;sweep?:number;start?:number};
-type Theme={name:string;bg:string;palette:Record<string,string>;widgets:Widget[]};
+  track?:string;radius?:number;text?:string;size?:number;weight?:number;align?:string;thickness?:number;segments?:number;
+  sweep?:number;start?:number;spacing?:number;stretch?:number;mode?:string;points?:number;gap?:number;sensor?:string;min?:number;max?:number};
+type Theme={name:string;font:string;bg:string;palette:Record<string,string>;widgets:Widget[]};
 const themes:Record<ThemeName,Theme>={studio,ember,aurora,clock,cores,latte,mono,neon,terminal};
 const labels={DISPLAYING:'Đang hiển thị',OFF:'Đã tắt',DISCONNECTED:'Mất kết nối USB',ERROR:'Lỗi gửi khung USB'};
 const sample:Record<string,string>={'cpu.load':'34','cpu.temp':'48','cpu.name':'Intel N100','cpu.power':'—','cpu.clock':'2.8',
@@ -38,16 +39,30 @@ function color(theme:Theme,ref='text') {
 
 function artwork(w:Widget,t:Theme,key:string) {
   const width=w.w??1,height=w.h??1,c=color(t,w.colors?.[0]??w.color),track=color(t,w.track??'track');
-  if (w.type==='text') return <text fill={c} dominantBaseline="hanging" textAnchor={w.align==='right'?'end':w.align==='center'?'middle':'start'}
-    fontSize={w.size??12} fontWeight={w.weight??400}>{w.text?.replace(/\{([^}:]+)[^}]*\}/g,(_,k:string)=>sample[k]??'—')}</text>;
+  const mode=w.mode?.split(' ')??[];
+  const family=t.font==='Bahnschrift'?(w.stretch&&w.stretch<5?'Ember Barlow Condensed':'Ember Barlow'):
+    t.font==='JetBrains Mono'?'Ember JetBrains Mono':'Ember Inter';
+  if (w.type==='text') {
+    const label=w.text?.replace(/\{([^}:]+)[^}]*\}(%|°| GHz| W| GB VRAM| GB)?/g,(_,k:string,unit:string)=>
+      sample[k]&&sample[k]!=='—'?sample[k]+(unit??''):'-').replace('Disk C:','Disk /');
+    const align=w.align==='right'?1:w.align==='center'?.5:0;
+    return <text x={(w.w??0)*align} y={(w.size??12)*.72} fill={c} textAnchor={align===1?'end':align?'middle':'start'}
+      fontFamily={family} fontSize={w.size??12} fontWeight={w.weight??400} letterSpacing={w.spacing??0}>
+      {mode.includes('upper')?label?.toUpperCase():label}</text>;
+  }
   if (w.type==='glow') return <ellipse cx={width/2} cy={height/2} rx={width/2} ry={height/2} fill={c}/>;
   if (w.type==='gauge') {
-    const radius=Math.max(1,(Math.min(width,height)-(w.thickness??5))/2),sweep=(w.sweep??270)/3.6;
-    const transform='rotate('+(w.start??135)+' '+width/2+' '+height/2+')';
-    return <><circle cx={width/2} cy={height/2} r={radius} pathLength={100} fill="none" stroke={track}
-      strokeWidth={w.thickness??5} strokeDasharray={sweep+' 100'} transform={transform}/>
-      <circle cx={width/2} cy={height/2} r={radius} pathLength={100} fill="none" stroke={c}
-        strokeWidth={w.thickness??5} strokeDasharray={(sweep*.48)+' 100'} transform={transform}/></>;
+    const thick=w.thickness??10,r=Math.max(1,(Math.min(width,height)-thick)/2),sweep=(w.sweep??270)/3.6;
+    const start=w.start??135,segments=w.segments??0, gap=(w.gap??3)/3.6;
+    const number=w.sensor==='time.sec'?26:Number(sample[w.sensor??'']);
+    const fraction=Number.isFinite(number)?Math.min(1,Math.max(0,(number-(w.min??0))/((w.max??100)-(w.min??0)))):0;
+    const arc=(i:number,length:number,paint:string)=>length>0&&<circle key={i} cx={width/2} cy={height/2} r={r} pathLength={100}
+      fill="none" stroke={paint} strokeWidth={thick} strokeLinecap={segments||mode.includes('flat')?'butt':'round'}
+      strokeDasharray={length+' 100'} transform={'rotate('+(start+i*3.6)+' '+width/2+' '+height/2+')'}/>;
+    const size=(sweep-gap*(sweep>=100?segments:segments-1))/Math.max(1,segments);
+    return segments?<>{Array.from({length:segments},(_,i)=>{const position=i*(gap+size);return <g key={i}>
+      {arc(position,size,track)}{arc(position,Math.max(0,Math.min(1,fraction*segments-i))*size,color(t,w.colors?.[Math.min((w.colors?.length??1)-1,Math.floor(i*(w.colors?.length??1)/segments))]??w.color))}
+    </g>;})}</>:<>{arc(0,sweep,track)}{arc(0,sweep*fraction,c)}</>;
   }
   if (w.type==='graph') return <polyline points={[.75,.76,.43,.58,.72,.24,.35,.55,.47,.77,.68,.26,.38,.60,.62].map((v,i)=>
     (width*i/14)+','+(height*v)).join(' ')} fill="none" stroke={c} strokeWidth={w.thickness??2}/>;
@@ -65,7 +80,7 @@ function artwork(w:Widget,t:Theme,key:string) {
 
 function widgetBox(w:Widget) {
   const size=w.size??12,text=w.type==='text',width=w.w??(text?Math.min(240,Math.max(24,(w.text?.length??4)*size*.6)):size);
-  const left=text?(w.align==='right'?-width:w.align==='center'?-width/2:0):0;
+  const left=text&&!w.w?(w.align==='right'?-width:w.align==='center'?-width/2:0):0;
   return {left,width,height:w.h??size+5};
 }
 

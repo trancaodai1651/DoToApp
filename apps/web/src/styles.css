@@ -156,6 +156,12 @@ form label.check input { width:auto }
 .studio-canvas {touch-action:none;user-select:none}
 .studio-canvas g {cursor:grab}
 .studio-canvas g:active {cursor:grabbing}
+@font-face {font-family:"Ember Inter";src:url("../../../infra/usb-screen/fonts/Inter.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face {font-family:"Ember Barlow";src:url("../../../infra/usb-screen/fonts/Barlow-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face {font-family:"Ember Barlow";src:url("../../../infra/usb-screen/fonts/Barlow-SemiBold.ttf") format("truetype");font-weight:600;font-display:swap}
+@font-face {font-family:"Ember Barlow Condensed";src:url("../../../infra/usb-screen/fonts/BarlowCondensed-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face {font-family:"Ember Barlow Condensed";src:url("../../../infra/usb-screen/fonts/BarlowCondensed-SemiBold.ttf") format("truetype");font-weight:600;font-display:swap}
+@font-face {font-family:"Ember JetBrains Mono";src:url("../../../infra/usb-screen/fonts/JetBrainsMono.ttf") format("truetype");font-weight:100 800;font-display:swap}
 .studio-resize {cursor:nwse-resize}
 .studio-overlay-controls {display:flex;gap:7px;margin-bottom:10px}
 .studio-stage-foot {margin-top:10px}
