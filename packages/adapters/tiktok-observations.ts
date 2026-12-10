@@ -6,7 +6,7 @@ type Field='id'|'name'|'status'|'available'|'price';
 const labels:Record<ObservationModule,Partial<Record<Field,string[]>>>={
   PRODUCTS:{id:['mã sản phẩm','id sản phẩm','product id','thông tin sản phẩm','product information','sản phẩm','product'],
     name:['tên sản phẩm','product name'],status:['trạng thái sản phẩm','product status','trạng thái','status'],
-    available:['hàng có sẵn','tồn kho','available stock','stock'],price:['giá bán lẻ','giá','retail price','price']},
+    available:['hàng có sẵn','tồn kho','kho hàng','available stock','stock'],price:['giá bán lẻ','giá','retail price','price']},
   ORDERS:{id:['id đơn hàng','mã đơn hàng','order id','thông tin đơn hàng','order information','đơn hàng','order'],
     name:[],status:['trạng thái đơn hàng','order status','trạng thái','status']},
 };

@@ -7,7 +7,7 @@ import { codeFromShopeeSellerCatalog,readLinkedShopeeStore,readShopeeRows,shopee
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
 export type ShopModule=ObservationModule|'AFTER_SALES'|'VOUCHERS';
 const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return',VOUCHERS:null},
-  SHOPEE:{PRODUCTS:'/portal/product/list/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers'}} as const;
+  SHOPEE:{PRODUCTS:'/portal/product/list/live/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers'}} as const;
 const identityLabel={TIKTOK_SHOP:'mã cửa hàng|mã shop|shop code',SHOPEE:'mã cửa hàng|mã shop|id cửa hàng|id shop|shop id'};
 const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
@@ -289,16 +289,24 @@ function readRenderedRows(table:Locator,columns:ReturnType<typeof observationCol
       const cells=node.querySelectorAll(':scope > td, :scope > [role=cell]');
       if (!cells.length||(cells.length===1&&cells[0]?.hasAttribute('colspan')&&(id??0)>0)) return [];
       const row=[id,name,status,available,price].map(position=>position===undefined?'':(cells[position] as HTMLElement|undefined)?.innerText?.slice(0,700)??'');
-      if (platform==='SHOPEE'&&!row[0]) {
+      if (platform==='SHOPEE') {
         const ids=new Set<string>();
         for (const element of node.querySelectorAll('a[href]')) {
           const href=new URL((element as HTMLAnchorElement).href);
-          const seller=href.origin==='https://banhang.shopee.vn'?/^\/portal\/product\/(\d{4,22})(?:\/edit)?\/?$/.exec(href.pathname):null;
+          const seller=href.origin==='https://banhang.shopee.vn'?/^\/portal\/product\/(?:edit\/|detail\/)?(\d{4,22})(?:\/edit)?\/?$/.exec(href.pathname):null;
           const publicId=href.origin==='https://shopee.vn'?/(?:-i\.|\/product\/)(\d{3,22})[./](\d{4,22})\/?$/.exec(href.pathname):null;
           if (seller?.[1]) ids.add(seller[1]);
           if (publicId?.[1]===shopCode&&publicId?.[2]) ids.add(publicId[2]);
         }
-        if (ids.size===1) row[0]=[...ids][0]!;
+        if (ids.size===1) {
+          const linked=[...ids][0]!;
+          const visible=row[0]?.trim();
+          const explicit=visible&&/^\d{4,22}$/.test(visible)?visible:
+            /(?:^|\n)\s*(?:id|mã sản phẩm|id sản phẩm|product id)\s*[:：#]\s*(\d{4,22})(?:\s*\n|$)/i.exec(visible??'')?.[1];
+          if (explicit&&explicit!==linked) return [['','','','','']];
+          if (!row[1]&&visible&&!/^\d+$/.test(visible)) row[1]=visible.split('\n')[0]??'';
+          row[0]=linked;
+        } else if (ids.size>1) return [['','','','','']];
       }
       return [row];
     }),columns);

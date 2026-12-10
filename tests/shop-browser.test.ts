@@ -167,7 +167,8 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         const shopee:Record<string,string>={
           '/':'<h1>Kênh Người Bán</h1>',
           '/portal/settings/shop/profile':`<button onclick="window.open('https://shopee.vn/shop/123456')">Xem Shop</button>`,
-          '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm mẫu</a></td></tr></table>`,
+          '/portal/product/list/live/all':`<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
+            <tr><td><a href="/portal/product/edit/20000000">Sản phẩm mẫu</a><br>SKU: SP-MAU</td><td>15</td></tr></table>`,
           '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
             <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
           '/portal/marketing/vouchers':`<table><tr><th>Tên chương trình</th><th>Trạng thái</th></tr>
@@ -246,7 +247,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     const {rows:[verified]}=await db.query('SELECT sealed_state FROM shop_browser_sessions WHERE id=$1',[shopeeSession.id]);
     assert.equal(openShopState(key,binding,verified?.sealed_state).identity?.code,'123456');
     const report=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
-    assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm mẫu'}]);
+    assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm mẫu',available:'15'}]);
     assert.equal(report?.pilot?.modules?.ORDERS?.count,1);
     assert.equal(report?.pilot?.modules?.VOUCHERS?.count,1);
     assert.equal((await commerce.observedOrders('','IN_TRANSIT',25,0))[0]?.order_id,'261005KT7V4HM2');

@@ -7,6 +7,7 @@
 - Đã thêm bản nháp sản phẩm dùng chung nhiều shop và trình đọc Shopee theo trang đang hiển thị cho sản phẩm, đơn và voucher. Kiểm tra bằng Chromium với fixture, gồm lưu bản nháp lặp và từ chối shop chưa xác minh. Còn cần phiên Shopee thật và kiểm dữ liệu thực. Tính năng bản nháp chưa xuất bản lên sàn.
 - Cả hai Ubuntu và domain trả readiness trên `43d56c4271bfbe5c963731e8a8a3e5bad199f685`. TikTok tiếp tục trên A. Registry cấp phiên Shopee mới cho B và khung trang thật trả về từ B. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48468744287)
 - Người dùng đã vào Hồ sơ Shop thật trên B. Nút **Xem Shop** mở sang trang Shopee công khai, và phía Shopee sau đó trả trang không khả dụng. Trình xác minh mới đọc đường dẫn gian hàng ngay trong lượt điều hướng, có thể đối chiếu thêm liên kết sản phẩm thuộc danh mục đã đăng nhập. Trường hợp hồ sơ thật đã mở nhưng chưa xác minh được mã, checkpoint mã hóa giữ phiên ở trạng thái chờ đối soát. Fixture tái hiện chuyển hướng sang trang lỗi và xác minh được mã từ liên kết ban đầu.
+- Đã đối chiếu định dạng mã số từ đường dẫn công khai do **Xem Shop** mở và xác minh đường dẫn hiện tại của **Tất cả sản phẩm** là `/portal/product/list/live/all`. Kết quả đọc sản phẩm, đơn và voucher thật chờ lượt đồng bộ đầu tiên với checkpoint đã lưu.
 
 ## Danh mục và đơn từ shop ngày 10/12/2026
 
