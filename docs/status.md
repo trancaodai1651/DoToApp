@@ -3,8 +3,9 @@
 ## Danh mục và đơn từ shop ngày 10/12/2026
 
 - Sản phẩm đọc từ TikTok Shop và Shopee có danh mục riêng trong màn hình Sản phẩm. Có thể lọc, tìm và liên kết mã cùng tiêu đề từ các shop với một SKU nội bộ tùy chọn. Tồn hiển thị và giá lấy từ bảng của sàn khi có trường phù hợp.
-- Trình đọc thử đã thấy 31 sản phẩm và 460 đơn TikTok Shop trong 23 trang của tab Tất cả. Tab mặc định có phạm vi hẹp hơn. Màn hình Đơn từ sàn có bộ lọc trạng thái và luôn hiển thị phạm vi cùng thời điểm lượt đọc. Thông báo trong DotoApp lưu một lần mỗi đơn, với trạng thái đã đọc riêng theo tài khoản.
-- Kiểm bằng Edge và PostgreSQL riêng với fixture hai trang, đơn giao/hủy, quét lặp, nhóm TikTok–Shopee và kiểm sai shop. Phần tiếp theo cần nguồn hậu mãi, dòng đơn có mã biến thể và xác nhận nhận hàng hoàn. Cần đăng nhập Shopee để nghiệm thu sản phẩm thực. Xem [phạm vi trình đọc](shop-browser-sync.md).
+- Worker production đã lưu 31 sản phẩm và 460 đơn TikTok Shop từ 23 trang của tab Tất cả trên bản `c0693c5028797c804be7ad04f487dd229d25d29f`, đã triển khai trên hai Ubuntu. Tab mặc định có phạm vi hẹp hơn. Thông báo trong DotoApp lưu một lần mỗi đơn mới cần xử lý, với trạng thái đã đọc riêng theo tài khoản. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48465278262)
+- Trình đọc hậu mãi đã đối chiếu trực tiếp trong Seller Center và thấy 5 yêu cầu trên một trang, gồm 4 yêu cầu hoàn tiền hoàn tất và 1 yêu cầu đã đóng. Fixture Edge và PostgreSQL riêng kiểm hai trang đơn giao/hủy, tách hậu mãi khỏi trạng thái giao hàng, quét lặp, nhóm TikTok–Shopee và sai mã shop.
+- Phần tiếp theo cần dòng đơn có mã biến thể, nguồn xác nhận nhận hàng hoàn và nghiệm thu thao tác ghi tồn ở từng sàn. Cần phiên Shopee đã xác minh để kiểm sản phẩm thật. Xem [phạm vi trình đọc](shop-browser-sync.md).
 
 ## Đối chiếu
 

@@ -10,5 +10,11 @@ export const createProductGroup=z.object({
   'Chọn một sản phẩm trên mỗi shop.');
 
 export const readOrderNotices=z.object({ids:z.array(z.uuid()).min(1).max(30)}).strict();
-export const observedOrderStates=['PENDING_SHIPMENT','IN_TRANSIT','DELIVERED','CANCELLED','RETURNED','REFUNDED','PENDING','UNKNOWN'] as const;
+export const observedOrderStates=['PENDING_SHIPMENT','IN_TRANSIT','DELIVERED','CANCELLED','RETURNED','REFUNDED','PENDING',
+  'RETURN_REQUESTED','REFUND_REQUESTED','REQUEST_CLOSED','UNKNOWN'] as const;
 export type ObservedOrderState=(typeof observedOrderStates)[number];
+
+export type AfterSale={
+  type:'RETURN_REFUND'|'REFUND_ONLY'|'UNKNOWN';
+  state:'RETURNED'|'REFUNDED'|'RETURN_REQUESTED'|'REFUND_REQUESTED'|'REQUEST_CLOSED'|'UNKNOWN';
+};

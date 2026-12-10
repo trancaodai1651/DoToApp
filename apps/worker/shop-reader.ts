@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
 import type { Locator,Page } from 'playwright';
-import { emptyListing,observationColumns,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
+import { emptyListing,observationColumns,parseAfterSale,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
-const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order'},SHOPEE:{PRODUCTS:'/portal/product/list/all',ORDERS:null}} as const;
+export type ShopModule=ObservationModule|'AFTER_SALES';
+const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return'},
+  SHOPEE:{PRODUCTS:'/portal/product/list/all',ORDERS:null,AFTER_SALES:null}} as const;
 const identityLabel={TIKTOK_SHOP:'mã cửa hàng|mã shop|shop code',SHOPEE:'mã cửa hàng|mã shop|id cửa hàng|id shop|shop id'};
 const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
@@ -59,14 +61,20 @@ async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:
   if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP');
 }
 
-export type ListingRead={records:Observation[];scope:'VISIBLE_PAGE'|'ALL_ORDERS_FIRST_PAGE'|'ALL_ORDERS_PARTIAL'|'ALL_ORDERS_TAB';pages?:number};
+export type ListingRead={records:Observation[];scope:'VISIBLE_PAGE'|'ALL_ORDERS_FIRST_PAGE'|'ALL_ORDERS_PARTIAL'|'ALL_ORDERS_TAB'|
+  'AFTER_SALES_TAB'|'AFTER_SALES_PARTIAL';pages?:number;caseCount?:number};
 
-export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ObservationModule,allPages=true):Promise<ListingRead> {
+export async function readShopListing(page:Page,platform:ShopPlatform,identity:{url:string;code:string},module:ShopModule,allPages=true):Promise<ListingRead> {
   const path=routes[platform][module];
   if (!path) throw new ShopViewError('UI_CHANGED');
   await verify(page,platform,identity);
   await visit(page,platform,origins[platform]+path);
   if (new URL(page.url()).pathname.replace(/\/$/,'')!==path) throw new ShopViewError('UI_CHANGED');
+  if (module==='AFTER_SALES') {
+    const read=await readTikTokAfterSales(page);
+    await verify(page,platform,identity);
+    return read;
+  }
   if (platform==='TIKTOK_SHOP'&&module==='ORDERS') {
     const read=await readTikTokOrders(page,identity.code,allPages);
     await verify(page,platform,identity);
@@ -112,12 +120,15 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
   return {records,scope:'VISIBLE_PAGE'};
 }
 
-async function readTikTokOrders(page:Page,shopCode:string,allPages:boolean):Promise<ListingRead> {
+async function selectAllOrders(page:Page) {
   const all=page.getByRole('tab',{name:/^(tất cả|all)(?:\s+[\d.,]+)?$/i});
   await all.waitFor({timeout:8000});
   if (await all.getAttribute('aria-selected')!=='true') await all.click({timeout:4000});
   await all.and(page.locator('[aria-selected=true]')).waitFor({timeout:6000});
+}
 
+async function readTikTokOrders(page:Page,shopCode:string,allPages:boolean):Promise<ListingRead> {
+  await selectAllOrders(page);
   const header=page.getByRole('table').filter({visible:true,has:page.getByRole('columnheader',{name:/^(đơn hàng|order(?: id)?)$/i})});
   await header.waitFor({timeout:6500});
   const columns=observationColumns('ORDERS',await header.getByRole('columnheader').allInnerTexts());
@@ -161,6 +172,62 @@ async function readTikTokOrders(page:Page,shopCode:string,allPages:boolean):Prom
     } catch {break;}
   }
   return {records:[...seen.values()],scope:!allPages?'ALL_ORDERS_FIRST_PAGE':complete&&!overlap?'ALL_ORDERS_TAB':'ALL_ORDERS_PARTIAL',pages:covered};
+}
+
+const afterSaleHeader='tr[class*="_TBodyRowHeader_"]';
+async function readTikTokAfterSales(page:Page):Promise<ListingRead> {
+  await selectAllOrders(page);
+  const table=page.locator('table[class*="_listTableContainer_"]').filter({visible:true});
+  await table.waitFor({timeout:6500});
+  const headers=table.locator(afterSaleHeader).filter({visible:true});
+  const empty=page.getByText(/^(?:chưa có yêu cầu(?: trả hàng(?:\/hoàn tiền)?)? nào|không (?:có|tìm thấy) yêu cầu(?: trả hàng(?:\/hoàn tiền)?)?)$/i)
+    .or(page.getByText(emptyListing)).filter({visible:true}).first();
+  await headers.first().or(empty).first().waitFor({timeout:7500});
+  const results=new Map<string,NonNullable<Observation['afterSales']>>();
+  const next=page.locator('li.core-pagination-item-next[aria-label]').filter({visible:true});
+  const active=page.locator('li.core-pagination-item-active[aria-label]').filter({visible:true});
+  const deadline=Date.now()+35_000;
+  let pages=0,caseCount=0,complete=false;
+  while (pages<12&&Date.now()<deadline) {
+    const raw=await headers.evaluateAll(nodes=>nodes.map(header=>{
+      const label=Array.from(header.querySelectorAll('div,span')).find(e=>e.childElementCount===0&&
+        /^(?:id đơn hàng|mã đơn hàng|order id)\s*[:：]?$/i.test(e.textContent?.trim()??''));
+      const codes=Array.from(label?.parentElement?.children??[]).map(e=>e.textContent?.trim()??'').filter(text=>/^\d{8,30}$/.test(text));
+      const order=codes.length===1?codes[0]!:'';
+      const data=header.nextElementSibling;
+      const cells=data?.matches('tr[class*="_TBodyRowData_"]')?data.querySelectorAll<HTMLTableCellElement>(':scope > td'):undefined;
+      return {order,type:cells?.[0]?.innerText.trim().split('\n')[0]??'',status:cells?.[2]?.innerText.trim().split('\n')[0]??''};
+    }));
+    if ((!raw.length&&!await empty.count())||raw.some(row=>!/^\d{8,30}$/.test(row.order)||!row.type||!row.status)) {
+      if (pages) break;
+      throw new ShopViewError('UI_CHANGED');
+    }
+    caseCount+=raw.length;
+    for (const row of raw) {
+      const outcome=parseAfterSale(row.type,row.status);
+      const entries=results.get(row.order)??[];
+      if (!entries.some(entry=>entry.type===outcome.type&&entry.state===outcome.state)) entries.push(outcome);
+      results.set(row.order,entries);
+    }
+    pages++;
+    if (!raw.length) {complete=true;break;}
+    const controls=await next.count();
+    if (controls!==1||await active.count()!==1) break;
+    if ((await next.getAttribute('class'))?.split(/\s+/).includes('core-pagination-item-disabled')) {complete=true;break;}
+    if (pages===12||deadline-Date.now()<6000) break;
+    const previous=await active.getAttribute('aria-label');
+    const previousFirst=raw[0]!.order;
+    try {
+      await next.click({timeout:2500});
+      await page.waitForFunction(({previous,previousFirst,afterSaleHeader})=>{
+        const current=document.querySelector('li.core-pagination-item-active[aria-label]');
+        const row=document.querySelector(afterSaleHeader);
+        return !!current&&current.getAttribute('aria-label')!==previous&&!!row&&!row.textContent?.includes(previousFirst);
+      },{previous,previousFirst,afterSaleHeader},{timeout:5500});
+    } catch {break;}
+  }
+  return {records:[...results].map(([remoteId,afterSales])=>({remoteId,afterSales})),
+    scope:complete?'AFTER_SALES_TAB':'AFTER_SALES_PARTIAL',pages,caseCount};
 }
 
 function readRenderedRows(table:Locator,columns:ReturnType<typeof observationColumns>&{platform:ShopPlatform;shopCode:string}) {

@@ -1,7 +1,7 @@
-import type { ObservedOrderState } from '../contracts/commerce.js';
+import type { AfterSale,ObservedOrderState } from '../contracts/commerce.js';
 
 export type ObservationModule='PRODUCTS'|'ORDERS';
-export type Observation={remoteId:string;name?:string;status?:string;orderState?:ObservedOrderState;available?:string;price?:string};
+export type Observation={remoteId:string;name?:string;status?:string;orderState?:ObservedOrderState;available?:string;price?:string;afterSales?:AfterSale[]};
 type Field='id'|'name'|'status'|'available'|'price';
 const labels:Record<ObservationModule,Partial<Record<Field,string[]>>>={
   PRODUCTS:{id:['mã sản phẩm','id sản phẩm','product id','thông tin sản phẩm','product information','sản phẩm','product'],
@@ -30,6 +30,21 @@ export function observationOrderState(text:string):ObservedOrderState {
   if (/^(?:chờ vận chuyển|chờ gửi|cần gửi|cần vận chuyển|(?:đang )?chờ lấy hàng|chờ bàn giao|to ship|awaiting shipment)(?:$|\s)/.test(value)) return 'PENDING_SHIPMENT';
   if (/^(?:chờ xử lý|đang xử lý|chờ thanh toán|pending|unpaid|on hold)(?:$|\s)/.test(value)) return 'PENDING';
   return 'UNKNOWN';
+}
+
+export function parseAfterSale(typeLabel:string,statusLabel:string):AfterSale {
+  const typeText=labelText(typeLabel),statusText=labelText(statusLabel);
+  const type=/^(?:trả hàng và hoàn tiền|return and refund)$/.test(typeText)?'RETURN_REFUND':
+    /^(?:chỉ hoàn tiền|hoàn tiền|refund only)$/.test(typeText)?'REFUND_ONLY':'UNKNOWN';
+  if (/^(?:đã hoàn tiền|hoàn tiền thành công|đã được hoàn tiền|yêu cầu hoàn tiền đã hoàn tất|refunded|refund successful)$/.test(statusText))
+    return {type,state:'REFUNDED'};
+  if (/^(?:đã nhận được hàng trả lại|đã nhận hàng hoàn|đã trả hàng|returned|return received)$/.test(statusText))
+    return {type,state:'RETURNED'};
+  if (/^(?:đã đóng yêu cầu|đã từ chối|người mua đã rút yêu cầu|đã hủy yêu cầu|request closed|rejected|withdrawn)$/.test(statusText))
+    return {type,state:'REQUEST_CLOSED'};
+  if (/^(?:đang chờ hoàn tiền|đang xử lý hoàn tiền|đang chờ trả hàng|đang chờ bạn xử lý|đang chờ xử lý|pending|awaiting refund|awaiting return)$/.test(statusText))
+    return {type,state:type==='RETURN_REFUND'?'RETURN_REQUESTED':type==='REFUND_ONLY'?'REFUND_REQUESTED':'UNKNOWN'};
+  return {type,state:'UNKNOWN'};
 }
 
 function saleLabel(value:string|undefined) {

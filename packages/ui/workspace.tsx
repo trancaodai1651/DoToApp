@@ -3,6 +3,7 @@ import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
+import type { AfterSale } from '../contracts/commerce.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
@@ -77,13 +78,17 @@ const orderColumns:Column[]=[['order_id','Mã đơn'],['platform','Kênh'],['sho
   ['state','Trạng thái',r=>pill(r.state)],['updated_at','Sàn cập nhật'],['observed_at','Đã quan sát'],['returned_at','Nhận hoàn']];
 const marketPlatform:Record<string,string>={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
 const observedStates:Record<string,string>={PENDING_SHIPMENT:'Chờ vận chuyển',IN_TRANSIT:'Đang vận chuyển',DELIVERED:'Đã giao',
-  CANCELLED:'Đã hủy',RETURNED:'Đã hoàn hàng',REFUNDED:'Đã hoàn tiền',PENDING:'Chờ xử lý',UNKNOWN:'Chưa phân loại'};
+  CANCELLED:'Đã hủy',RETURNED:'Đã hoàn hàng',REFUNDED:'Đã hoàn tiền',PENDING:'Chờ xử lý',RETURN_REQUESTED:'Đang chờ trả hàng',
+  REFUND_REQUESTED:'Đang chờ hoàn tiền',REQUEST_CLOSED:'Đã đóng yêu cầu',UNKNOWN:'Chưa phân loại'};
+const afterSaleTypes={RETURN_REFUND:'Trả hàng và hoàn tiền',REFUND_ONLY:'Chỉ hoàn tiền',UNKNOWN:'Yêu cầu hậu mãi'};
 const marketProductColumns:Column[]=[['name','Sản phẩm',r=><strong>{value(r.name)}</strong>],['product','Mã trên sàn'],
   ['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],['shop','Shop'],['status','Trạng thái'],
   ['available','Tồn hiển thị'],['price','Giá niêm yết'],['group_name','Nhóm',r=>r.group_name?<>{value(r.group_name)}{r.group_sku?' · '+String(r.group_sku):''}</>:'—'],
   ['observed_at','Đọc lúc']];
 const marketOrderColumns:Column[]=[['order_id','Mã đơn'],['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],
-  ['shop','Shop'],['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],['observed_at','Đọc lúc']];
+  ['shop','Shop'],['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],
+  ['after_sales','Trả hàng và hoàn tiền',r=>(r.after_sales as AfterSale[]|null)?.map(entry=>
+    <div key={entry.type+entry.state}>{afterSaleTypes[entry.type]} · {observedStates[entry.state]}</div>)??'—'],['observed_at','Đọc lúc']];
 const transferColumns:Column[]=[
   ['sku','SKU'],['source_shop','Nguồn',r=>String(r.source_platform)+' · '+String(r.source_shop)],
   ['destination_shop','Đích',r=>String(r.destination_platform)+' · '+String(r.destination_shop)],['quantity','Số lượng'],
@@ -136,6 +141,7 @@ function MarketOrders({revision}:{revision:number}) {
     {coverage.data?.map(row=>{
       const result=row.result as {state?:string;count?:number;scope?:string;successfulAt?:string;
         sweep?:{count:number;scope:string;pages?:number;successfulAt:string}}|null;
+      const returns=row.after_sales as {caseCount?:number;scope?:string;successfulAt?:string}|null;
       const scan=result?.sweep??result;
       return <p className="notice" key={String(row.platform)+String(row.shop)}>
         {marketPlatform[String(row.platform)]} · {value(row.shop)} · {scan?.successfulAt?
@@ -143,6 +149,9 @@ function MarketOrders({revision}:{revision:number}) {
             scan.scope==='ALL_ORDERS_PARTIAL'?'Đã đọc một phần tab Tất cả':scan.scope==='ALL_ORDERS_FIRST_PAGE'?'Trang đầu của tab Tất cả':'Phạm vi đã đọc'} · {value(scan.successfulAt)}</>:
           'Chưa đọc được trạng thái đơn từ sàn'}
         {result?.scope==='ALL_ORDERS_FIRST_PAGE'&&result.successfulAt&&scan!==result&&<> · Kiểm tra đơn mới {value(result.successfulAt)}</>}
+        {row.platform==='TIKTOK_SHOP'&&<><br/>Trả hàng và hoàn tiền · {returns?.successfulAt?
+          <>{returns.caseCount} yêu cầu · {returns.scope==='AFTER_SALES_TAB'?'Đã đọc các trang':'Đọc một phần'} · {value(returns.successfulAt)}</>:
+          'Chưa đọc được dữ liệu'}</>}
       </p>;
     })}
     <List endpoint="/marketplace/orders" title="Đơn quan sát từ sàn" columns={marketOrderColumns} revision={revision}

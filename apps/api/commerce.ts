@@ -50,16 +50,24 @@ export class Commerce {
   }
 
   async observedOrders(search:string,state:string,limit:number,offset:number) {
-    return (await this.db.query(`SELECT platform,shop,remote_id AS order_id,data->>'status' AS status,
-      COALESCE(data->>'orderState','UNKNOWN') AS state,observed_at FROM marketplace_observations
-      WHERE module='ORDERS' AND ($2='' OR COALESCE(data->>'orderState','UNKNOWN')=$2)
-      AND ($1='' OR strpos(lower(concat_ws(' ',remote_id,shop,data->>'status')),lower($1))>0)
-      ORDER BY observed_at DESC,platform,shop,remote_id LIMIT $3 OFFSET $4`,[search,state,limit,offset])).rows;
+    return (await this.db.query(`WITH orders AS (
+        SELECT * FROM marketplace_observations WHERE module='ORDERS'
+      ), after_sales AS (
+        SELECT * FROM marketplace_observations WHERE module='AFTER_SALES'
+      ), combined AS (
+        SELECT platform,shop,remote_id AS order_id,o.data->>'status' AS status,
+          COALESCE(o.data->>'orderState','UNKNOWN') AS state,r.data->'afterSales' AS after_sales,
+          greatest(o.observed_at,r.observed_at) AS observed_at FROM orders o
+        FULL JOIN after_sales r USING(platform,shop,remote_id)
+      ) SELECT * FROM combined
+      WHERE ($2='' OR state=$2 OR after_sales @> jsonb_build_array(jsonb_build_object('state',$2::text)))
+      AND ($1='' OR strpos(lower(concat_ws(' ',order_id,shop,status)),lower($1))>0)
+      ORDER BY observed_at DESC,platform,shop,order_id LIMIT $3 OFFSET $4`,[search,state,limit,offset])).rows;
   }
 
   async orderCoverage() {
     return (await this.db.query(`SELECT DISTINCT ON (platform,pilot_shop) platform,pilot_shop AS shop,pilot_status AS state,
-      pilot_modules->'ORDERS' AS result,pilot_attempt_at AS attempted_at
+      pilot_modules->'ORDERS' AS result,pilot_modules->'AFTER_SALES' AS after_sales,pilot_attempt_at AS attempted_at
       FROM shop_browser_sessions WHERE state='REVIEW' AND expires_at>now() AND pilot_shop IS NOT NULL
       ORDER BY platform,pilot_shop,pilot_attempt_at DESC NULLS LAST`)).rows;
   }

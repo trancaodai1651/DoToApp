@@ -13,13 +13,14 @@ const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'�
 const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại'};
 
 function ShopProgress({pilot,platform}:{pilot:ShopPilot;platform:ShopPlatform}) {
-  const modules=platform==='SHOPEE'?['PRODUCTS'] as const:['ORDERS','PRODUCTS'] as const;
+  const modules=platform==='SHOPEE'?['PRODUCTS'] as const:['ORDERS','AFTER_SALES','PRODUCTS'] as const;
+  const labels={ORDERS:'Đơn hàng',AFTER_SALES:'Trả hàng và hoàn tiền',PRODUCTS:'Sản phẩm'};
   return <div className="table-scroll">
     <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
-    <table><thead><tr><th>Phạm vi trang hiện tại</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
+    <table><thead><tr><th>Dữ liệu</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
       {modules.map(module=>{
         const result=pilot.modules[module];
-        return <tr key={module}><th scope="row">{module==='ORDERS'?'Đơn hàng':'Sản phẩm'}</th>
+        return <tr key={module}><th scope="row">{labels[module]}</th>
           <td>{result?readStatus[result.state]:'Chưa có kết quả'}</td>
           <td>{result?.successfulAt?time.format(new Date(result.successfulAt))+' · '+result.count+' bản ghi':'—'}</td></tr>;
       })}

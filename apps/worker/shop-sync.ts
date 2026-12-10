@@ -3,17 +3,17 @@ import type { BrowserContext } from 'playwright';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
-import type { Observation,ObservationModule } from '../../packages/adapters/tiktok-observations.js';
+import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
-import { readShopListing,ShopViewError,type ListingRead } from './shop-reader.js';
+import { readShopListing,ShopViewError,type ListingRead,type ShopModule } from './shop-reader.js';
 
-type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;pages?:number;successfulAt?:string;
+type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;pages?:number;caseCount?:number;successfulAt?:string;
   sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
-type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ObservationModule,Prior>>};
-type Read={module:ObservationModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;sweep?:boolean};
+type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ShopModule,Prior>>};
+type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
 type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
-const modulesToRead:Record<ShopPlatform,readonly ObservationModule[]>={TIKTOK_SHOP:['ORDERS','PRODUCTS'],SHOPEE:['PRODUCTS']};
+const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['PRODUCTS']};
 const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
 
 export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open) {
@@ -24,7 +24,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     AND a.active AND a.role='ADMIN' AND s.pilot_due_at<=now()
     AND (s.pilot_lease_until IS NULL OR s.pilot_lease_until<=now())
     ORDER BY s.pilot_due_at,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1
-  ) UPDATE shop_browser_sessions s SET pilot_job=$2,pilot_lease_until=now()+interval '150 seconds',
+  ) UPDATE shop_browser_sessions s SET pilot_job=$2,pilot_lease_until=now()+interval '220 seconds',
     pilot_attempt_at=now(),pilot_status='RUNNING'
     FROM candidate c WHERE s.id=c.id RETURNING s.id,s.actor,s.platform,s.sealed_state,s.pilot_modules`,[node,job]);
   if (!claim) return;
@@ -32,6 +32,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   const reads:Read[]=[];
   const {platform}=claim;
   const scanOrders=olderThanQuarterHour(claim.pilot_modules.ORDERS?.sweepAttemptedAt);
+  const readAfterSales=olderThanQuarterHour(claim.pilot_modules.AFTER_SALES?.attemptedAt);
   const readProducts=platform==='SHOPEE'||olderThanQuarterHour(claim.pilot_modules.PRODUCTS?.attemptedAt);
   const binding=[claim.id,claim.actor,node,platform];
   let profile:Awaited<ReturnType<Open>>|undefined;
@@ -48,6 +49,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     const page=profile.context.pages()[0]??await profile.context.newPage();
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
+      if (module==='AFTER_SALES'&&!readAfterSales) continue;
       try {
         const result=await readShopListing(page,platform,identity,module,scanOrders);
         reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
@@ -73,24 +75,25 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   const paused=['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP'].includes(status);
   await transaction(db,async client=>{
     // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
-    const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ObservationModule,Prior>>}>(`SELECT s.pilot_modules
+    const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ShopModule,Prior>>}>(`SELECT s.pilot_modules
       FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
       WHERE s.id=$1 AND s.owner_node=$2 AND s.pilot_job=$3 AND s.pilot_lease_until>now()
       AND s.expires_at>now() AND s.state='REVIEW' AND a.active AND a.role='ADMIN' FOR UPDATE OF s,a`,[claim.id,node,job]);
     if (!current) return;
     const modules=current.pilot_modules;
     const table=observationTables[platform];
-    for (const {module,state,records,observedAt,scope,pages,sweep} of reads) {
+    for (const {module,state,records,observedAt,scope,pages,caseCount,sweep} of reads) {
       const attemptedAt=new Date().toISOString();
       modules[module]={...modules[module],state,attemptedAt,
-        ...(records?{count:records.length,successfulAt:observedAt,scope,pages}:{}),
+        ...(records?{count:records.length,successfulAt:observedAt,scope,pages,caseCount}:{}),
         ...(sweep?{sweepAttemptedAt:attemptedAt,...(records&&scope&&observedAt?{sweep:{scope,count:records.length,pages,successfulAt:observedAt}}:{})}:{})};
       if (!records?.length||!identity||!observedAt) continue;
       await client.query(`INSERT INTO ${table}(shop,module,remote_id,data,observed_at)
         SELECT $1,$2,item->>'remoteId',item-'remoteId',$4 FROM jsonb_array_elements($3::jsonb) AS item
         ORDER BY item->>'remoteId'
         ON CONFLICT(shop,module,remote_id) DO UPDATE SET data=${table}.data||EXCLUDED.data,observed_at=EXCLUDED.observed_at
-        WHERE ${table}.observed_at<=EXCLUDED.observed_at`,[identity.code,module,JSON.stringify(records),observedAt]);
+        WHERE ${table}.observed_at<=EXCLUDED.observed_at AND ($2<>'AFTER_SALES' OR $5='AFTER_SALES_TAB')`,
+        [identity.code,module,JSON.stringify(records),observedAt,scope]);
       if (module==='ORDERS') for (const order of records) {
         if (order.orderState==='PENDING_SHIPMENT'||order.orderState==='PENDING') await recordOrderNotice(client,platform,identity.code,order.remoteId);
       }
