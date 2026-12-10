@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { nodeKey,MAX_FILE_BYTES,type Location,type SyncFolderAnchor,type SyncEntry } from '../../packages/contracts/host-ops.js';
 import { RuleError } from './fault.js';
+import { igam3Hosts } from '../../packages/contracts/igam3-hosts.js';
 
 const target=z.object({
   id:nodeKey,label:z.string(),origin:z.url(),certificate:z.string(),tokenFile:z.string(),
@@ -83,7 +84,10 @@ export class HostOps {
   }
 
   async nodes() {
-    return Promise.all(this.targets.map(async ({id,label})=>{
+    const order=new Map<string,number>(igam3Hosts.map((item,index)=>[item.id,index]));
+    const targets=[...this.targets].sort((a,b)=>(order.get(a.id)??order.size)-(order.get(b.id)??order.size));
+    return Promise.all(targets.map(async ({id,label:configured})=>{
+      const label=igam3Hosts.find(item=>item.id===id)?.label??configured;
       try {
         const info=await this.json(id,'/info');
         return {id,label,available:true,info};

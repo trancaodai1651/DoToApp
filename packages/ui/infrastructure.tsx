@@ -1,8 +1,8 @@
 import { useEffect,useState } from 'react';
 import type { ClusterOverview,HardwareSnapshot,SwitchProgress } from '../contracts/infrastructure.js';
 import { api } from './api.js';
+import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 
-const nodes=[['master','dotoaicloud02'],['backup','dotoaicloud01']] as const;
 const bytes=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1});
 const roleLabels={primary:'Máy ghi',standby:'Dự phòng',stopped:'Đã khóa máy ghi',unknown:'Chưa xác minh'};
 const steps:Record<SwitchProgress['phase'],string>={verifying:'Xác minh',draining:'Tạm dừng ghi',matching:'Đối soát WAL',
@@ -31,7 +31,7 @@ export function DatabaseTopology() {
     const timer=setInterval(()=>void poll(),3000);
     return ()=>{clearInterval(timer);controller.abort();};
   },[]);
-  async function switchTo(target:typeof nodes[number][0],name:string) {
+  async function switchTo(target:Igam3Id,name:string) {
     if (!data?.canSwitch||sending||
       !window.confirm('Chuyển quyền ghi sang '+name+'? DotoApp sẽ tạm dừng ghi để đối soát PostgreSQL.')) return;
     setSending(true);setRequestError('');
@@ -48,7 +48,8 @@ export function DatabaseTopology() {
     {requestError&&<p className="error" role="alert">{requestError}</p>}
     {readError&&<p className="error" role="status">{busy?'Đang chờ kết nối lại sau khi tạm dừng ghi…':readError}</p>}
     <div className="hardware-grid">
-      {nodes.map(([id,name])=>{
+      {igam3Hosts.map(({id,label,hostname})=>{
+        const name=label+' · '+hostname;
         const current=data?.nodes[id];
         return <section className="studio-card" key={id}>
           <div className="studio-card-head"><h3>{name}</h3><strong>{current?roleLabels[current.role]:'Đang tải…'}</strong></div>
@@ -73,12 +74,13 @@ function size(value:number) {
 }
 
 export function HostHardware() {
-  const [node,setNode]=useState<'master'|'backup'>('master');
+  const [node,setNode]=useState<Igam3Id>(igam3Hosts[0].id);
   return <section className="screen-studio">
     <header className="studio-header">
       <div><h2>Phần cứng và mạng</h2><p>Sức khỏe ổ đĩa, đường truyền và thiết bị được máy chủ phát hiện.</p></div>
       <div className="studio-switch" aria-label="Chọn máy">
-        {nodes.map(([id,label])=><button key={id} aria-pressed={node===id} onClick={()=>setNode(id)}>{label}</button>)}
+        {igam3Hosts.map(({id,label,hostname})=><button key={id} title={hostname} aria-pressed={node===id}
+          onClick={()=>setNode(id)}>{label} · {hostname}</button>)}
       </div>
     </header>
     <HardwareNode key={node} node={node}/>

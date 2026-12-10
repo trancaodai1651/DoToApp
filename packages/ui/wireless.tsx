@@ -1,20 +1,20 @@
 import { useEffect,useState,type FormEvent } from 'react';
 import { api } from './api.js';
+import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 import type { WirelessAction,WirelessSnapshot } from '../contracts/wireless.js';
 
-const nodes=[['master','Máy A'],['backup','Máy B']] as const;
 const deviceType:Record<string,string>={
   'input-keyboard':'Bàn phím','input-mouse':'Chuột','audio-card':'Âm thanh','audio-headset':'Tai nghe',
   'audio-headphones':'Tai nghe','audio-speakers':'Loa','input-gaming':'Tay cầm','phone':'Điện thoại',
 };
 
 export function Wireless() {
-  const [node,setNode]=useState<'master'|'backup'>('master');
+  const [node,setNode]=useState<Igam3Id>(igam3Hosts[0].id);
   return <section className="screen-studio">
     <header className="studio-header">
       <div><h2>Kết nối không dây</h2><p>Bluetooth và Wi‑Fi trên hai máy IGAM3 M1.</p></div>
       <div className="studio-switch" aria-label="Chọn máy">
-        {nodes.map(([id,name])=><button key={id} aria-pressed={node===id} onClick={()=>setNode(id)}>{name}</button>)}
+        {igam3Hosts.map(({id,label,hostname})=><button key={id} title={hostname} aria-pressed={node===id} onClick={()=>setNode(id)}>{label}</button>)}
       </div>
     </header>
     <WirelessNode key={node} node={node}/>

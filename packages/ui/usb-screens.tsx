@@ -1,5 +1,6 @@
 import { useEffect,useRef,useState,type ChangeEvent,type DragEvent,type PointerEvent } from 'react';
 import { api } from './api.js';
+import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 import { emberThemes,screenAppDefaults,screenApps,screenAssetBytes,screenDefaults,type ScreenApp,type ScreenAsset,type ScreenOverlay,type ScreenRender,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
 import studio from '../../infra/usb-screen/themes/studio.json' with {type:'json'};
 import ember from '../../infra/usb-screen/themes/ember.json' with {type:'json'};
@@ -90,22 +91,23 @@ function widgetBox(w:Widget) {
 }
 
 export function UsbScreens() {
-  const [node,setNode]=useState<'master'|'backup'>('master');
+  const [node,setNode]=useState<Igam3Id>(igam3Hosts[0].id);
   const [live,setLive]=useState(false);
   return <section className="screen-studio">
     <header className="studio-header">
       <div><h2>Trình chỉnh màn hình</h2><p>Chọn máy để quản lý nội dung trên màn hình 480 × 320.</p></div>
       <div className="studio-switch" aria-label="Chọn máy">
-        {([['master','Máy A'],['backup','Máy B']] as const).map(([id,name])=>
-          <button key={id} aria-pressed={node===id} onClick={()=>setNode(id)}>{name}</button>)}
+        {igam3Hosts.map(({id,label,hostname})=>
+          <button key={id} title={hostname} aria-pressed={node===id} onClick={()=>setNode(id)}>{label}</button>)}
       </div>
     </header>
-    <div hidden={node!=='master'}><UsbScreen node="master" name="Máy A" active={node==='master'} live={live} setLive={setLive}/></div>
-    <div hidden={node!=='backup'}><UsbScreen node="backup" name="Máy B" active={node==='backup'} live={live} setLive={setLive}/></div>
+    {igam3Hosts.map(({id,label})=><div key={id} hidden={node!==id}>
+      <UsbScreen node={id} name={label} active={node===id} live={live} setLive={setLive}/>
+    </div>)}
   </section>;
 }
 
-function UsbScreen({node,name,active,live,setLive}:{node:string;name:string;active:boolean;live:boolean;setLive:(value:boolean)=>void}) {
+function UsbScreen({node,name,active,live,setLive}:{node:Igam3Id;name:string;active:boolean;live:boolean;setLive:(value:boolean)=>void}) {
   const route='/usb-screens/'+node;
   const [current,setCurrent]=useState<ScreenSnapshot>();
   const [assets,setAssets]=useState<ScreenAsset[]>([]);
@@ -297,7 +299,7 @@ function UsbScreen({node,name,active,live,setLive}:{node:string;name:string;acti
         <div className="app-screen-grid">{screenApps.map(app=>{
           const readiness=status?.appSources?.[app];
           const reading=status?.appReadings?.[app];
-          const origin=reading?.origin==='local'?name:node==='master'?'Máy B':'Máy A';
+          const origin=reading?.origin==='local'?name:igam3Hosts.find(item=>item.id!==node)?.label;
           return <div key={app} className="app-screen-option">
             <label className="studio-toggle"><input type="checkbox" disabled={!current||!!busy}
               checked={appConfig.sources.includes(app)} onChange={event=>updateApps({
