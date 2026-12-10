@@ -106,15 +106,19 @@ SQL
     conn="host=$PEER_HOST hostaddr=$PEER_ADDRESS port=55432 user=doto_backup_repl application_name=$NODE_NAME sslmode=verify-full sslrootcert=/run/doto-ha/ca.crt sslcert=/run/doto-ha/client.crt sslkey=/run/doto-ha/client.key"
     docker run --rm --network host --mount "type=volume,src=$mount,dst=/standby" \
       --mount "type=bind,src=$base/config,dst=/run/doto-ha,readonly" "$IMAGE" \
-      sh -ec 'chown postgres:postgres /standby; exec gosu postgres pg_basebackup -D /standby/pgdata -R -Xs -d "$1"' sh "$conn" >&2
+      sh -ec '
+        chown postgres:postgres /standby
+        gosu postgres pg_basebackup -D /standby/pgdata -R -Xs -d "$1"
+        printf "primary_slot_name = \047\047\n" >> /standby/pgdata/postgresql.auto.conf
+      ' sh "$conn" >&2
     if docker inspect "$current" >/dev/null 2>&1; then
       test "$id" = "$current"
       docker rename "$current" "doto-pg-ha-fenced-$(date +%s)"
     fi
     /usr/local/libexec/doto-pg-run "$mount"
-    rm -f /var/lib/doto-pg-ha/fenced
     for _ in {1..20}; do
       if [[ "$(printf 'SELECT pg_is_in_recovery() AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status=\x27streaming\x27);\n' | pg postgres 2>/dev/null)" == t ]]; then
+        rm -f /var/lib/doto-pg-ha/fenced
         postgres_status
         exit 0
       fi

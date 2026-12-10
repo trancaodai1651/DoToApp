@@ -3,6 +3,7 @@
 ## Chuyển quyền ghi PostgreSQL production và phần cứng
 
 - Thêm chuyển quyền ghi có kế hoạch từ Hạ tầng, kiểm WAL, checksum, fence và dựng lại standby. Trang phần cứng đọc SMART, cổng mạng, gateway, LLDP và USB/PCI. [Runbook](runbooks/postgres-production-switch.md)
+- Đã chuyển writer sang dotoaicloud01. dotoaicloud02 đã trở lại standby cùng cụm và bắt kịp WAL. SHA-256 của 32 bảng ứng dụng khớp trước và sau đợt chuyển. Bản ghi audit mới ghi vào writer đã đọc được từ standby. Lượt dựng standby mang tên slot cũ, đã gỡ tham chiếu và cập nhật bộ điều khiển hai máy. Domain, đăng nhập, dashboard, sản phẩm, topology và SMART đều đã kiểm. Linux CI đạt 27/27. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48556743540)
 
 ## Màn hình USB dùng dữ liệu trực tiếp
 

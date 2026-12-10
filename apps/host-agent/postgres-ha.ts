@@ -47,7 +47,7 @@ function status(ops:HostOps,id:Node):Promise<ClusterStatus> {
 }
 
 function roles(a:ClusterStatus,b:ClusterStatus) {
-  return !!a.cluster&&a.cluster===b.cluster&&a.role==='primary'&&b.role==='standby'&&b.promotionReady!==false&&!!a.streaming&&!!b.streaming;
+  return !!a.cluster&&a.cluster===b.cluster&&a.role==='primary'&&b.role==='standby'&&b.promotionReady===true&&!!a.streaming&&!!b.streaming;
 }
 
 export async function clusterOverview():Promise<ClusterOverview> {
