@@ -127,3 +127,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - PostgreSQL riêng và Chromium xác nhận lịch TikTok Shop/Shopee chỉ chạy trên owner, mã shop sai chặn ghi, và sản phẩm Shopee xuất hiện trong kết quả theo phiên. Phạm vi đọc là trang hiện tại. Cần lưu một phiên thật mỗi sàn để nghiệm thu dữ liệu.
 - Release `2bcb885124e0fb078af3211f336edb59ce1d74cb` sẵn sàng trên hai Ubuntu và domain. SHA-256 archive `74fa80b453413c6eafc298ad5654584c1398324f1b3907a7dd2002b9eb50adfb`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48458130169) đạt 21 bài. Hai bài có trình duyệt đã chạy riêng trên Ubuntu và Windows. Suite Chromium sandbox trên Ubuntu đạt cả bốn bài shop.
 - Gói giao diện public có form và danh sách sản phẩm. Edge với API tổng hợp xác nhận hai form chỉ gửi một lần và xóa ô mật khẩu sau thao tác. Kiểm PostgreSQL production sau rollout chưa có phiên thật đã lưu hoặc quan sát sản phẩm.
+
+### Xử lý thông báo cập nhật ở bước xác minh TikTok Shop
+
+- Phiên TikTok vẫn ở trạng thái đăng nhập khi Seller Center báo cần cập nhật tại bước xác minh hai bước. Đồng hồ Ubuntu được đồng bộ. Worker dùng Chrome for Testing `159.0.8154.6`, thấp hơn bản Stable `160.0.8195.19` của Google tại thời điểm kiểm tra. [Chỉ mục bản ổn định](https://googlechromelabs.github.io/chrome-for-testing/)
+- Đã thử Chrome 160 với sandbox và egress hiện có trên cả hai Ubuntu. Mở được hai biểu mẫu Seller Center thật trước đăng nhập. Bản thử nhận diện trạng thái xác minh và thông báo của TikTok trên fixture. Lượt nhập mã thật vẫn cần chủ tài khoản xác minh lại.

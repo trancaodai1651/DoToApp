@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import type { ShopLoginControls,ShopPlatform } from '../../packages/contracts/shop-browser.js';
+import type { ShopLoginControls,ShopPlatform,ShopVerification } from '../../packages/contracts/shop-browser.js';
 import { RuleError } from '../api/fault.js';
 
 export function shopLoginFields(platform:ShopPlatform,url:URL) {
@@ -18,6 +18,14 @@ export function shopLoginFields(platform:ShopPlatform,url:URL) {
 
 const passwordOption=/^(?:đăng nhập bằng mật khẩu|log in with password)$/i;
 const signIn=/^(?:đăng nhập|log in)$/i;
+
+export async function shopVerification(page:Page,platform:ShopPlatform):Promise<ShopVerification|undefined> {
+  if (platform!=='TIKTOK_SHOP'||new URL(page.url()).origin!=='https://seller-vn.tiktok.com') return;
+  const blocked=page.getByText(/không thể đăng nhập[.!]?\s*h[aã]y cập nhật lên phiên bản ứng dụng mới nhất|(?:couldn.t|can.t|unable to)\s+(?:log|sign) in[.!]?\s*(?:please )?(?:update|upgrade) (?:the |to the )?latest (?:app )?version/i);
+  if (await blocked.filter({visible:true}).count()) return 'UPDATE_REQUIRED';
+  const heading=page.getByText(/^(xác minh (?:2|hai) bước|2[- ]step verification|two[- ]step verification)$/i);
+  if (await heading.filter({visible:true}).count()) return 'VERIFY';
+}
 
 export async function shopLoginControls(page:Page,platform:ShopPlatform):Promise<ShopLoginControls|undefined> {
   const fields=shopLoginFields(platform,new URL(page.url()));

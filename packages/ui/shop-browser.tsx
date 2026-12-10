@@ -203,6 +203,11 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
     </form>}
     {sendingCredentials&&<p role="status">Worker đang gửi biểu mẫu đăng nhập của sàn…</p>}
     {notice&&<p className="notice" role="status">{notice}</p>}
+    {frame?.verification==='VERIFY'&&<p className="notice" role="status">TikTok đang xác minh hai bước. Nhập mã mới nhất và xác nhận trên trang của sàn.</p>}
+    {frame?.verification==='UPDATE_REQUIRED'&&<p className="error" role="alert">
+      TikTok báo không thể hoàn tất đăng nhập. Chrome trên worker{frame.browserVersion?' '+frame.browserVersion:''}.
+      Nếu vừa cập nhật trình duyệt, mở phiên TikTok Shop mới rồi xác minh lại bằng mã mới.
+    </p>}
     <p id="shop-browser-guide">Dùng cửa sổ của sàn để xem kết quả hoặc xác minh. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
     {frame?.login&&<div className="shop-browser-bar" aria-label="Đăng nhập bằng tài khoản và mật khẩu">
       {!showCredentials&&frame.login.account&&frame.login.password&&<button disabled={sendingCredentials} onClick={()=>setShowCredentials(true)}>Mở lại biểu mẫu</button>}
@@ -223,7 +228,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
         const text=event.clipboardData.getData('text');
         if(text.length&&text.length<=512)send({type:'text',text});
       }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
-    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||!!frame.verification||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
   </section>;
 }
 

@@ -13,7 +13,7 @@ import { runShopPilot } from '../apps/worker/shop-sync.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
 import { parseObservations } from '../packages/adapters/tiktok-observations.js';
-import { shopLoginControls,shopLoginFields,submitShopCredentials,useShopLoginControl } from '../apps/worker/shop-login.js';
+import { shopLoginControls,shopLoginFields,shopVerification,submitShopCredentials,useShopLoginControl } from '../apps/worker/shop-login.js';
 
 test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác của người dùng',()=>{
   assert.equal(sellerDestination('TIKTOK_SHOP','seller-vn.tiktok.com:443'),'seller-vn.tiktok.com');
@@ -67,6 +67,15 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
       assert.equal(await page.locator('[name="'+account+'"]').inputValue(),'fixture');
       await submitShopCredentials(page,platform,platform==='TIKTOK_SHOP'?'fixture@example.test':'fixture','fixture-password');
       assert.equal(await page.locator('#result').textContent(),'submitted');
+      if (platform==='TIKTOK_SHOP') {
+        await page.setContent('<h1>Xác minh 2 bước</h1><input type="text" name="verification-code">');
+        assert.equal(await shopVerification(page,platform),'VERIFY');
+        await page.setContent('<h1>Xác minh 2 bước</h1><div role="alert">Không thể đăng nhập. Hãy cập nhật lên phiên bản ứng dụng mới nhất để tiếp tục.</div>');
+        assert.equal(await shopVerification(page,platform),'UPDATE_REQUIRED');
+        assert.equal(await shopVerification(page,'SHOPEE'),undefined);
+        await page.setContent('<h1>Xác minh 2 bước</h1><div style="display:none">Không thể đăng nhập. Hãy cập nhật lên phiên bản ứng dụng mới nhất để tiếp tục.</div>');
+        assert.equal(await shopVerification(page,platform),'VERIFY');
+      }
     }
   } finally {await browser.close();}
 });

@@ -1,4 +1,5 @@
 import { access,chmod,lstat,mkdtemp,readFile,rm,unlink } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { createServer,type IncomingMessage,type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { chromium,type BrowserContext,type Page } from 'playwright';
@@ -12,11 +13,12 @@ import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
 import { readShopIdentity,shopeeProfile } from './shop-reader.js';
 import { sealShopState,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
-import { shopLoginControls,submitShopCredentials,useShopLoginControl } from './shop-login.js';
+import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
 type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;dispose:()=>Promise<void>};
 const limit=2;
 const interactionLease=20_000;
+const configuredChromium=process.env.SHOP_BROWSER_CHROMIUM_PATH;
 
 async function payload(req:IncomingMessage) {
   if (req.headers['content-type']!=='application/json') throw new RuleError('Yêu cầu không hợp lệ.',415);
@@ -47,6 +49,7 @@ async function launch(platform:ShopPlatform,storage?:StorageState):Promise<Profi
   try {
     egress=await shopEgress(platform);
     context=await chromium.launchPersistentContext(join(tmp,'profile'),{channel:'chromium',chromiumSandbox:true,timeout:8000,
+      ...(configuredChromium?{executablePath:configuredChromium}:{}),
       proxy:{server:egress.server,bypass:'<-loopback>'},viewport:browserViewport,locale:'vi-VN',timezoneId:'Asia/Ho_Chi_Minh',
       acceptDownloads:false,serviceWorkers:'block',
       env:{PATH:'/usr/bin:/bin',HOME:tmp,TMPDIR:tmp,LANG:'C.UTF-8',LD_LIBRARY_PATH:process.env.SHOP_BROWSER_LIBRARY_PATH,
@@ -94,7 +97,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       directory.uid!==process.getuid?.()||keyInfo.uid!==directory.uid) throw new Error('Cần thư mục và khóa riêng cho browser worker.');
   const key=await readFile(keyFile);
   if (key.length!==32) throw new Error('Khóa browser worker phải có 32 byte.');
-  await access(chromium.executablePath());
+  await access(configuredChromium||chromium.executablePath(),constants.X_OK);
 
   const profiles=new Map<string,Profile>();
   const running=new Map<string,Promise<unknown>>();
@@ -146,17 +149,22 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         // Live JPEG exists only in memory until the authenticated response is sent.
         const image=await page.screenshot({type:'jpeg',quality:78,timeout:4500});
         if (image.length>1_250_000) throw new RuleError('Khung hình quá lớn.',502);
-        const login=await shopLoginControls(page,platform);
-        return {frame:image.toString('base64'),host:url.hostname,...(login?{login}:{})};
+        const verification=await shopVerification(page,platform);
+        const login=verification?undefined:await shopLoginControls(page,platform);
+        const browserVersion=verification?profile.context.browser()?.version():undefined;
+        return {frame:image.toString('base64'),host:url.hostname,...(login?{login}:{}),
+          ...(verification?{verification,browserVersion}:{})};
       }
       if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
       if (value.action==='credentials') {
+        if (await shopVerification(page,platform)) throw new RuleError('TikTok đang xác minh đăng nhập. Hãy kiểm tra cửa sổ của sàn.',409);
         if (now-(profile.lastSubmit??0)<5000) throw new RuleError('Kiểm tra kết quả đăng nhập trên trang của sàn trước khi gửi lại.',429);
         profile.lastSubmit=now;
         await submitShopCredentials(page,platform,value.account,value.password);
         return {ok:true};
       }
       if (value.action==='input') {await input(page,platform,value.gesture);return {ok:true};}
+      if (await shopVerification(page,platform)) throw new RuleError('TikTok chưa hoàn tất xác minh hai bước. Chỉ lưu sau khi vào được Seller Center.',409);
       let identity=await readShopIdentity(page,platform);
       if (platform==='TIKTOK_SHOP'&&!identity)
         throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);

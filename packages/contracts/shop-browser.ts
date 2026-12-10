@@ -29,4 +29,5 @@ export type ShopPilot={state:ShopPilotStatus;job:string;attemptedAt:string;shop:
   products?:{id:string;name?:string;status?:string}[]};
 export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;pilot?:ShopPilot};
 export type ShopLoginControls={account:boolean;password:boolean;switchPassword:boolean};
-export type ShopBrowserFrame={frame:string;host:string;login?:ShopLoginControls};
+export type ShopVerification='VERIFY'|'UPDATE_REQUIRED';
+export type ShopBrowserFrame={frame:string;host:string;login?:ShopLoginControls;verification?:ShopVerification;browserVersion?:string};
