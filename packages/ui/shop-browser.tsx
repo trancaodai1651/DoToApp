@@ -29,6 +29,8 @@ function ShopProgress({pilot,platform}:{pilot:ShopPilot;platform:ShopPlatform}) 
   return <div className="table-scroll">
     <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
     {step&&<p>Điểm dừng gần nhất: <code>{[step.stage,step.state,step.host,step.route].filter(Boolean).join(' · ')}</code></p>}
+    {!!pilot.diagnostic?.egress?.length&&<p>Kết nối DotoApp đã chặn hoặc chưa mở được trong lượt này:{' '}
+      <code>{pilot.diagnostic.egress.map(item=>item.host+' · '+item.reason+' ×'+item.count).join(', ')}</code></p>}
     <table><thead><tr><th>Dữ liệu</th><th>Kết quả lần thử</th><th>Phạm vi</th><th>Đọc / lưu</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
       {modules.map(module=>{
         const result=pilot.modules[module];

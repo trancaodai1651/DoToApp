@@ -4,14 +4,17 @@ import { randomBytes,randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { chromium } from 'playwright';
 import { browserAction,type ShopPilot } from '../packages/contracts/shop-browser.js';
-import { sellerDestination } from '../apps/worker/shop-egress.js';
+import { connect } from 'node:net';
+import { refusalsSince,sellerDestination,shopEgress } from '../apps/worker/shop-egress.js';
+import { browserSaveAnswer,browserSaveTimeout } from '../packages/contracts/browser-socket.js';
+import { RuleError } from '../apps/api/fault.js';
 import { database } from '../apps/api/db.js';
 import { migrate } from '../apps/api/migrate.js';
 import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealBrowserCheckpoint,sealShopState } from '../apps/worker/shop-state.js';
 import { runShopPilot } from '../apps/worker/shop-sync.js';
 import { pinnedShop,shopeeView,ShopViewError,verifyShopeeLogin } from '../apps/worker/shop-reader.js';
-import { trackPages } from '../apps/worker/shop-browser.js';
+import { answerWithin,trackPages } from '../apps/worker/shop-browser.js';
 import { readShopeeCatalog,readShopeeRows } from '../apps/worker/shopee-reader.js';
 import { createMarketplaceDraft,editMarketplaceDraft } from '../packages/contracts/commerce.js';
 import { catalogSeo } from '../packages/domain/catalog-seo.js';
@@ -47,6 +50,41 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com/homepage')),undefined);
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://www.tiktok.com/login/phone-or-email/phone-password'))?.password,'input[type="password"]');
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://www.tiktok.com/login/phone-or-email/reset-password')),undefined);
+});
+
+test('egress ghi đích DotoApp tự chặn và lưu phiên trả lời trước hạn của host-agent',async()=>{
+  // Synthetic hostnames only. A refused CONNECT never reaches DNS or the network.
+  const egress=await shopEgress('SHOPEE');
+  try {
+    const port=Number(new URL(egress.server).port);
+    const tunnel=(authority:string)=>new Promise<string>((resolve,reject)=>{
+      const socket=connect(port,'127.0.0.1',()=>socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`));
+      let reply='';
+      socket.setEncoding('utf8');
+      socket.on('data',chunk=>{reply+=chunk;});
+      socket.on('close',()=>resolve(reply.split('\r\n')[0]??''));
+      socket.on('error',reject);
+    });
+    assert.match(await tunnel('fingerprint.example.invalid:443'),/ 403 /);
+    assert.match(await tunnel('fingerprint.example.invalid:443'),/ 403 /);
+    const before=egress.refused();
+    assert.match(await tunnel('banhang.shopee.vn:80'),/ 403 /);
+    assert.deepEqual(egress.refused(),[{host:'fingerprint.example.invalid',reason:'NOT_ALLOWED',count:2},
+      {host:'banhang.shopee.vn:80',reason:'NOT_ALLOWED',count:1}]);
+    assert.deepEqual(refusalsSince(egress.refused(),before),[{host:'banhang.shopee.vn:80',reason:'NOT_ALLOWED',count:1}]);
+    for (let index=0;index<20;index++) await tunnel(`tracker-${index}.example.invalid:443`);
+    assert.equal(egress.refused().length,12,'Danh sách có giới hạn');
+  } finally {egress.close();}
+
+  // The worker answers a slow save itself; the browser work keeps going and the caller keeps its fence until it ends.
+  assert.ok(browserSaveAnswer<=browserSaveTimeout-3000);
+  let finished=false;
+  const slow=new Promise<string>(resolve=>setTimeout(()=>{finished=true;resolve('saved');},150));
+  const answer=await answerWithin(slow,20,()=>new RuleError('late',409)).then(()=>undefined,(error:unknown)=>error);
+  assert.ok(answer instanceof RuleError&&answer.status===409);
+  assert.equal(finished,false);
+  assert.equal(await slow,'saved');
+  assert.equal(await answerWithin(Promise.resolve('fast'),20,()=>new Error('late')),'fast');
 });
 
 test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sàn',{
@@ -126,8 +164,8 @@ test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục h
   const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
   try {
     const context=await browser.newContext();
-    type Mode='ok'|'error-once'|'error-always'|'expired'|'challenge'|'verification-unavailable'|'slow-profile';
-    let mode:Mode='ok',roots=0,profiles=0;
+    type Mode='ok'|'error-once'|'error-always'|'expired'|'challenge'|'verification-unavailable'|'slow-profile'|'button-profile';
+    let mode:Mode='ok',roots=0,profiles=0,storefronts=0,catalogLinks=true;
     // The redirect starts after domcontentloaded, like the Seller Center SPA. The fixture store code is synthetic.
     const later=(target:string)=>`<p>Đang tải</p><script>setTimeout(()=>location.replace(${JSON.stringify(target)}),250)</script>`;
     await context.route('**/*',async route=>{
@@ -139,16 +177,22 @@ test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục h
           profiles++;
           const store='<h2>Hồ sơ Shop</h2><a href="https://shopee.vn/shop/123456">Xem Shop</a>'+
             '<button onclick="window.open(\'https://shopee.vn/shop/123456\')">Mở tab</button>';
-          body=mode==='slow-profile'?'<h1>Hồ sơ Shop</h1><div id="profile"></div><script>setTimeout(()=>document.querySelector("#profile").innerHTML='+
+          // Real Shopee: "Xem Shop" is a button that opens the public storefront in a new tab.
+          body=mode==='button-profile'?'<h2>Hồ sơ Shop</h2><button onclick="window.open(\'https://shopee.vn/shop/123456\')">Xem Shop</button>':
+            mode==='slow-profile'?'<h1>Hồ sơ Shop</h1><div id="profile"></div><script>setTimeout(()=>document.querySelector("#profile").innerHTML='+
             JSON.stringify(store)+',5200)</script>':mode==='ok'||(mode==='error-once'&&profiles>1)?store:
             mode==='expired'?later('https://accounts.shopee.vn/seller/login?next=fixture-next'):
             mode==='challenge'||mode==='verification-unavailable'?later('https://shopee.vn/verify/traffic?fixture=1'):
             later('https://banhang.shopee.vn/portal/fixture-error');
         }
         else if (url.pathname==='/portal/fixture-error') body='<h1>Trang không khả dụng</h1><button>Trang chủ</button>';
+        else if (url.pathname==='/portal/product/list/live/all') body=catalogLinks?
+          '<h1>Tất cả sản phẩm</h1><a href="https://shopee.vn/product/123456/20000000">Xem trên Shopee</a>'+
+          '<a href="https://shopee.vn/product/123456/20000001">Xem trên Shopee</a>':'<h1>Tất cả sản phẩm</h1><p>Chưa có sản phẩm</p>';
       } else if (url.origin==='https://accounts.shopee.vn'&&url.pathname==='/seller/login') {
         body='<form><input name="loginKey"><input name="password" type="password"><button>Đăng nhập</button></form>';
       } else if (url.origin==='https://shopee.vn') {
+        if (url.pathname==='/shop/123456') storefronts++;
         body={'/':'<h1>Shopee</h1>','/shop/123456':'<h1>Trang không khả dụng</h1>','/verify/traffic':mode==='verification-unavailable'?
           '<h1>Trang không khả dụng</h1><button>Trở về trang chủ</button>':'<h1>Xác minh bảo mật</h1>'}[url.pathname];
       }
@@ -206,7 +250,25 @@ test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục h
     mode='slow-profile';
     await page.goto('https://banhang.shopee.vn/portal/settings/shop/profile');
     assert.equal((await verifyShopeeLogin(page)).code,'123456');
-    mode='ok';
+
+    // "Xem Shop" has no readable link. Catalog product links prove the shop without opening the public storefront,
+    // and the identity points at the catalog so the checks around each read do not reopen it either.
+    mode='button-profile';catalogLinks=true;storefronts=0;
+    await page.goto('https://banhang.shopee.vn/portal/settings/shop/profile');
+    const fromCatalog=await verifyShopeeLogin(page);
+    assert.deepEqual({code:fromCatalog.code,path:new URL(fromCatalog.url).pathname,storefronts},
+      {code:'123456',path:'/portal/product/list/live/all',storefronts:0});
+    for (let check=0;check<3;check++) assert.equal((await verifyShopeeLogin(page)).code,'123456');
+    assert.equal(storefronts,0,'Kiểm lại mã shop không mở gian hàng công khai');
+    // An empty catalog still has the storefront as a single fallback, then returns to the profile.
+    catalogLinks=false;
+    await page.goto('https://banhang.shopee.vn/portal/settings/shop/profile');
+    const fromStore=await verifyShopeeLogin(page);
+    assert.deepEqual({code:fromStore.code,path:new URL(page.url()).pathname,storefronts},
+      {code:'123456',path:'/portal/settings/shop/profile',storefronts:1});
+    assert.equal(context.pages().length,1);
+    catalogLinks=true;mode='ok';
+    await page.goto('https://banhang.shopee.vn/portal/settings/shop/profile');
 
     // The live window follows the "Xem Shop" popup and can return to the Seller Center tab without reloading it.
     const tabs=trackPages(context,page);
@@ -289,7 +351,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
     const commerce=new Commerce(db);
     let code='VN123ABC',orderState='Đang chờ lấy hàng',shopeeCatalogError=false;
-    let shopeeCatalogAlreadyOpen=false,shopeeCatalogVisits=0,shopeeProfileVisits=0;
+    let shopeeCatalogAlreadyOpen=false,shopeeCatalogVisits=0,shopeeProfileVisits=0,shopeeStorefrontVisits=0;
     const shopeeFixtureIds=Array.from({length:5},(_,index)=>String(20000000+index));
     const open=async()=>{
       const context=await browser!.newContext();
@@ -340,7 +402,8 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
               `<tr class="eds-table__row"><td><a href="/portal/product/${id}">${index?'Sản phẩm mẫu '+index:'Sản phẩm mẫu'}</a><br>ID sản phẩm: ${id}</td>
                 <td><a href="https://shopee.vn/product/123456/${id}">Xem trên Shopee</a></td></tr>`).join('')+'</tbody></table></div>':
             `<table><tr><th>Sản phẩm</th><th>Kho hàng</th></tr>
-            <tr><td><a href="/portal/product/edit/20000000">Sản phẩm mẫu</a><br>SKU: SP-MAU</td><td>15</td></tr></table>`,
+            <tr><td><a href="/portal/product/edit/20000000">Sản phẩm mẫu</a><br>SKU: SP-MAU</td><td>15</td>
+              <td><a href="https://shopee.vn/product/123456/20000000">Xem trên Shopee</a></td></tr></table>`,
           '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
             <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
           '/portal/marketing/vouchers/list':`<table><tr><th>Tên chương trình</th><th>Trạng thái</th></tr>
@@ -352,6 +415,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
           '/verify/traffic':'<h1>Trang không khả dụng</h1><button>Trở về trang chủ</button>',
         };
         if (request.origin==='https://shopee.vn'&&request.pathname==='/shop/123456') {
+          shopeeStorefrontVisits++;
           return route.fulfill({status:302,headers:{location:'https://shopee.vn/fixture-store'}});
         }
         const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:
@@ -421,7 +485,10 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     const binding=[shopeeSession.id,'fixture','backup','SHOPEE'];
     const shopeeState=sealShopState(key,binding,{storage:{cookies:[],origins:[]}});
     await db.query("UPDATE shop_browser_sessions SET sealed_state=$2,state='REVIEW' WHERE id=$1",[shopeeSession.id,shopeeState]);
+    shopeeStorefrontVisits=0;
     await runShopPilot(db,'backup',key,open);
+    // Seven identity checks (login, before and after three reads) read the catalog links, never the public storefront.
+    assert.equal(shopeeStorefrontVisits,0,'Lượt đọc nền không mở gian hàng công khai');
     const {rows:[verified]}=await db.query('SELECT sealed_state FROM shop_browser_sessions WHERE id=$1',[shopeeSession.id]);
     assert.equal(openShopState(key,binding,verified?.sealed_state).identity?.code,'123456');
     const report=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE');

@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## Bớt mở gian hàng công khai và chẩn đoán lưu phiên Shopee ngày 10/12/2026
+
+- Khi **Hồ sơ Shop** chỉ có nút **Xem Shop** không kèm liên kết, worker xác minh mã shop từ liên kết sản phẩm trong **Tất cả sản phẩm** trước. Gian hàng công khai chỉ còn là phương án cuối khi danh mục không có liên kết. Mã đã xác minh gắn với danh mục nên mỗi lần kiểm trước và sau khi đọc không mở lại gian hàng. Bản trước mở gian hàng công khai tối đa 7 lần mỗi lượt đọc Shopee, trong khi tuyến này đã bị Shopee chuyển sang xác minh.
+- Lưu phiên trả kết quả trong 30 giây với thông báo riêng khi Shopee phản hồi chậm. Worker giữ khóa phiên tới khi kiểm xong. Bản trước bị host-agent cắt ở 34 giây và báo worker ngoại tuyến.
+- Egress của worker ghi tối đa 12 hostname mà DotoApp chặn hoặc không mở được, kèm lý do và số lần. Audit `SHOP_BROWSER_SAVE_REJECTED` và `pilot_diagnostic.egress` của lượt lỗi hiển thị dữ liệu này, không có URL, query hay dữ liệu trang.
+- Claude Code Opus High thực hiện bản sửa. `pnpm check`, `pnpm build` và `pnpm test` với Edge và PostgreSQL kiểm thử riêng đạt 19 bài. 7 bài cần Linux. Trình kiểm thử giữ lượt lưu với 5 sản phẩm tổng hợp ngay cả khi trang đọc tiếp theo trả lỗi xác minh. Kiểm trước triển khai ghi nhận 31 sản phẩm TikTok Shop và 0 sản phẩm Shopee đã lưu.
+
 ## Giữ lượt đọc sản phẩm Shopee khi xác minh gián đoạn ngày 10/12/2026
 
 - Tab **Tất cả sản phẩm** có thể xác minh trực tiếp mã shop từ liên kết sản phẩm đang hiển thị. Lượt đọc đầu dùng tab đã xác minh, ưu tiên danh mục và giữ quan sát đã đối chiếu trước và sau khi đọc nếu trang tiếp theo yêu cầu đăng nhập hoặc xác minh lại. Phát hiện sai shop vẫn dừng ghi. Lỗi tại trang xác minh dừng lịch và hiện nút đăng nhập lại.

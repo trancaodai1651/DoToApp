@@ -5,18 +5,18 @@ import { join } from 'node:path';
 import { chromium,type BrowserContext,type Page } from 'playwright';
 import { z } from 'zod';
 import { browserAction,browserViewport,type BrowserGesture,type ShopPlatform } from '../../packages/contracts/shop-browser.js';
-import { browserDirectory,browserSocket } from '../../packages/contracts/browser-socket.js';
+import { browserDirectory,browserSaveAnswer,browserSocket } from '../../packages/contracts/browser-socket.js';
 import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
-import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
+import { refusalsSince,sellerDestination,sellerEntry,shopEgress,type EgressRefusal } from './shop-egress.js';
 import { isShopeeProfileReady,pinnedShop,readShopIdentity,shopeeView,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
 import { sealBrowserCheckpoint,ShopStateLimitError,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
 type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;lastHome?:number;
-  tabs:ReturnType<typeof trackPages>;retainedPage?:Page;dispose:()=>Promise<void>};
+  tabs:ReturnType<typeof trackPages>;retainedPage?:Page;refused:()=>EgressRefusal[];dispose:()=>Promise<void>};
 
 /**
  * The live window follows the tab the owner is using. A popup (QR, "Xem Shop") becomes the selected tab,
@@ -64,6 +64,16 @@ export function trackPages(context:BrowserContext,initial?:Page) {
     },
   };
 }
+/**
+ * Answer before `ms` with `late()`, while `work` keeps running. The caller keeps its fence until `work` settles, so a slow
+ * Shopee save is neither cut off by the host agent as "worker offline" nor overlapped by the next action.
+ */
+export function answerWithin<T>(work:Promise<T>,ms:number,late:()=>Error):Promise<T> {
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(late()),ms);});
+  return Promise.race([work,deadline]).finally(()=>clearTimeout(timer));
+}
+
 const limit=2;
 const interactionLease=20_000;
 const configuredChromium=process.env.SHOP_BROWSER_CHROMIUM_PATH;
@@ -106,7 +116,8 @@ async function launch(platform:ShopPlatform,storage?:StorageState):Promise<Profi
     const page=context.pages()[0]??await context.newPage();
     if (storage) await context.setStorageState(storage);
     else await page.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
-    const profile:Profile={context,closed:false,lease:0,lastFrame:0,tabs:trackPages(context,page),dispose};
+    const tunnel=egress;
+    const profile:Profile={context,closed:false,lease:0,lastFrame:0,tabs:trackPages(context,page),refused:()=>tunnel.refused(),dispose};
     context.on('close',()=>{profile.closed=true;});
     return profile;
   } catch {
@@ -228,15 +239,19 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
       let identityPending=false;
       if (platform==='SHOPEE'&&!identity) {
+        const egressBefore=profile.refused();
         try {identity=await verifyShopeeLogin(page);}
         catch (error) {
           const state=error instanceof ShopViewError?error.state:'RETRY';
           const detail=error instanceof ShopViewError?error.detail:undefined;
           if (state==='NEEDS_PROFILE') identityPending=await isShopeeProfileReady(page).catch(()=>false);
           if (!identityPending) {
-            // Keep a sanitized trace of where Shopee stopped: fixed state, host and route labels only.
+            // Keep a sanitized trace of where Shopee stopped: fixed state, host and route labels only. Egress lists
+            // what DotoApp itself refused since login started, so a blocked dependency is not mistaken for Shopee's answer.
+            const egress=refusalsSince(profile.refused());
+            const during=refusalsSince(profile.refused(),egressBefore);
             await audit(db,actor,'SHOP_BROWSER_SAVE_REJECTED',id,
-              {platform,state,...(detail?{detail}:{})}).catch(()=>undefined);
+              {platform,state,...(detail?{detail}:{}),...(egress.length?{egress,egressDuringSave:during}:{})}).catch(()=>undefined);
             const messages:Record<string,[string,number]>={
               NEEDS_LOGIN:['Shopee đã đưa phiên về trang đăng nhập. Hãy đăng nhập lại trên trang Shopee rồi lưu.',409],
               VERIFY:['Shopee đang chờ xác minh OTP, CAPTCHA hoặc QR. Chủ shop hoàn tất trên trang Shopee rồi lưu lại.',409],
@@ -280,8 +295,11 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       return {ok:true};
     })();
     running.set(id,operation);
-    try {return await operation;}
-    finally {running.delete(id);}
+    // The fence follows the browser work, not the HTTP answer.
+    void operation.then(()=>undefined,()=>undefined).finally(()=>{if (running.get(id)===operation) running.delete(id);});
+    if (value.action!=='save') return await operation;
+    return await answerWithin(operation,browserSaveAnswer,()=>new RuleError(
+      'Worker vẫn đang kiểm tra phiên shop. Chờ khoảng 30 giây, rồi xem lại cửa sổ hoặc mục Shop.',409));
   }
 
   const server=createServer({requestTimeout:12_000},async (req,res)=>{
@@ -332,13 +350,13 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       sync=runShopPilot(db,node,key,async (platform,storage,id)=>{
         const retained=profiles.get(id);
         if (platform==='SHOPEE'&&retained&&!retained.closed&&retained.retainedPage&&!retained.retainedPage.isClosed()) {
-          return {context:retained.context,page:retained.retainedPage,dispose:async()=>{}};
+          return {context:retained.context,page:retained.retainedPage,refused:retained.refused,dispose:async()=>{}};
         }
         if (slots>=limit) throw new Error('Đã dùng hết chỗ trình duyệt.');
         slots++;
         try {
           const profile=await launch(platform,storage);
-          return {context:profile.context,dispose:async()=>{
+          return {context:profile.context,refused:profile.refused,dispose:async()=>{
             try {await profile.dispose();} finally {slots--;}
           }};
         } catch (error) {slots--;throw error;}

@@ -187,20 +187,35 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
   const observed=await readShopIdentity(page,platform);
   const url=page.url(),current=new URL(url),path=current.pathname.replace(/\/$/,'');
   if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===shopeeProfile) {
-    let code=await readLinkedShopeeStore(page);
-    if (page.url()!==url) await visit(page,platform,url);
-    if (!code&&await isShopeeProfileReady(page)) {
-      await visit(page,platform,origins.SHOPEE+routes.SHOPEE.PRODUCTS);
-      if (new URL(page.url()).pathname.replace(/\/$/,'')===routes.SHOPEE.PRODUCTS) {
-        code=await codeFromShopeeSellerCatalog(page);
-        if (code) return {code,url:page.url()};
-      }
+    // "Xem Shop" without a readable link opens the public storefront, which Shopee answers with its verification
+    // route. Seller Center product links name the same shop without leaving banhang.shopee.vn, and the identity then
+    // points at the catalog, so every later check before and after a read stays there instead of reopening the storefront.
+    if (await isShopeeProfileReady(page)) {
+      const fromCatalog=await catalogIdentity(page);
+      if (fromCatalog) return fromCatalog;
       await visit(page,platform,url);
     }
+    // Last resort, e.g. an empty catalog: one storefront navigation read from the request itself.
+    const code=await readLinkedShopeeStore(page);
+    if (page.url()!==url) await visit(page,platform,url);
     if (code) return {code,url};
   }
   if (!observed) throw new ShopViewError('NEEDS_PROFILE',platform==='SHOPEE'?await shopeeView(page):undefined);
   return observed;
+}
+
+async function catalogIdentity(page:Page) {
+  try {
+    await visit(page,'SHOPEE',origins.SHOPEE+routes.SHOPEE.PRODUCTS);
+  } catch (error) {
+    // A slow or generic error page on the catalog falls back to the profile. Login, verification and access stop here.
+    if (error instanceof ShopViewError&&(error.state==='RETRY'||error.state==='UI_CHANGED'||
+      error.state==='SELLER_ERROR'&&error.detail?.route!=='VERIFY')) return;
+    throw error;
+  }
+  if (new URL(page.url()).pathname.replace(/\/$/,'')!==routes.SHOPEE.PRODUCTS) return;
+  const code=await codeFromShopeeSellerCatalog(page);
+  return code?{code,url:page.url()}:undefined;
 }
 
 async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:string}) {

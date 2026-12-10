@@ -29,10 +29,12 @@ export type BrowserGesture=z.infer<typeof browserGesture>;
 export type ShopPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|'WRONG_SHOP'|'UI_CHANGED'|'RETRY'|'DENIED'|'VERIFY'|'SELLER_ERROR';
 export type ShopModuleState='OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY'|'SELLER_ERROR'|'NEEDS_PROFILE';
 export type ShopPilotStep={state:string;stage:string;view?:string;host?:string;route?:string;hops?:number;recoveries?:number};
+/** Connections the worker egress refused or could not open during one run. Hostname and fixed reason only. */
+export type ShopEgressRefusal={host:string;reason:'NOT_ALLOWED'|'LIMIT'|'DNS'|'PRIVATE'|'UPSTREAM';count:number};
 export type ShopPilot={state:ShopPilotStatus;job:string;attemptedAt:string;shop:string|null;
   modules:Partial<Record<'PRODUCTS'|'ORDERS'|'AFTER_SALES'|'VOUCHERS',{state:ShopModuleState;count?:number;stored?:number;
     scope?:string;pages?:number;successfulAt?:string}>>;
-  diagnostic?:{status:string;steps:ShopPilotStep[]}|null;
+  diagnostic?:{status:string;steps:ShopPilotStep[];egress?:ShopEgressRefusal[]}|null;
   products?:{id:string;name?:string;status?:string}[]};
 export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;node?:string;pilot?:ShopPilot};
 export type ShopLoginControls={account:boolean;password:boolean;switchPassword:boolean};

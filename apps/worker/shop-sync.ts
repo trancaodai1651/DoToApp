@@ -5,6 +5,7 @@ import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
 import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
+import { refusalsSince,type EgressRefusal } from './shop-egress.js';
 import { pinnedShop,readShopListing,shopeeProductsPath,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule,type ViewDetail } from './shop-reader.js';
 
 type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;stored?:number;pages?:number;caseCount?:number;successfulAt?:string;
@@ -13,7 +14,8 @@ type Diagnostic={state:string;stage:'IDENTITY'|ShopModule}&Partial<ViewDetail>;
 const ownerStates=new Set(['NEEDS_LOGIN','WRONG_SHOP','VERIFY']);
 type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ShopModule,Prior>>};
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
-type Open=(platform:ShopPlatform,storage:StorageState,id:string)=>Promise<{context:BrowserContext;page?:Page;dispose:()=>Promise<void>}>;
+type Open=(platform:ShopPlatform,storage:StorageState,id:string)=>Promise<{context:BrowserContext;page?:Page;
+  refused?:()=>EgressRefusal[];dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
 const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['PRODUCTS','ORDERS','VOUCHERS']};
 const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
@@ -45,6 +47,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   let refreshed:Buffer|undefined;
   let listingPage:Page|undefined;
   let verificationUnavailable=false;
+  let egressBefore:EgressRefusal[]=[],egress:EgressRefusal[]=[];
   const diagnostics:Diagnostic[]=[];
   const pinned=pinnedShop(platform);
   let stage:Diagnostic['stage']='IDENTITY';
@@ -55,6 +58,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     identity=checkpoint.identity;
     if (pinned&&identity&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
     profile=await open(platform,checkpoint.storage,claim.id);
+    egressBefore=profile.refused?.()??[];
     const profilePage=profile.page??profile.context.pages()[0]??await profile.context.newPage();
     if (platform==='SHOPEE') {
       // Open Seller Center in the restored browser before navigating to any direct listing.
@@ -99,6 +103,8 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     // Each completed read has already checked the shop both before and after reading.
     if (platform!=='SHOPEE'||(!verificationUnavailable&&status!=='VERIFY'&&status!=='NEEDS_LOGIN')) reads.length=0;
   } finally {
+    // Only this run's refusals: a retained Shopee context keeps one egress across login and later runs.
+    egress=refusalsSince(profile?.refused?.()??[],egressBefore);
     await listingPage?.close().catch(()=>undefined);
     await profile?.dispose();
   }
@@ -131,7 +137,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
         ...(records?{count:records.length,stored,successfulAt:observedAt,scope,pages,caseCount}:{}),
         ...(sweep?{sweepAttemptedAt:attemptedAt,...(records&&scope&&observedAt?{sweep:{scope,count:records.length,pages,successfulAt:observedAt}}:{})}:{})};
     }
-    const diagnostic=diagnostics.length?{status,steps:diagnostics.slice(0,6)}:null;
+    const diagnostic=diagnostics.length?{status,steps:diagnostics.slice(0,6),...(egress.length?{egress}:{})}:null;
     await client.query(`UPDATE shop_browser_sessions SET pilot_status=$2,pilot_lease_until=NULL,
       pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+CASE WHEN platform='TIKTOK_SHOP' AND $2='PARTIAL'
         THEN interval '1 minute' WHEN platform='SHOPEE' AND $2='PARTIAL' THEN interval '2 minutes' ELSE interval '15 minutes' END END,

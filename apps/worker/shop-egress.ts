@@ -1,7 +1,7 @@
 import { lookup } from 'node:dns/promises';
 import { createServer } from 'node:http';
 import { BlockList,connect,type AddressInfo } from 'node:net';
-import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
+import type { ShopEgressRefusal,ShopPlatform } from '../../packages/contracts/shop-browser.js';
 
 export const sellerEntry={
   TIKTOK_SHOP:'https://seller-vn.tiktok.com/account/login',
@@ -23,10 +23,30 @@ export function sellerDestination(platform:ShopPlatform,authority:string) {
   return host&&destinations[platform].some(domain=>host===domain||host.endsWith('.'+domain))?host:undefined;
 }
 
+/** A tunnel DotoApp refused or could not open, by hostname and reason only: CONNECT carries no path, query or page data. */
+export type EgressRefusal=ShopEgressRefusal;
+const refusalLimit=12;
+
+/** Refusals added since `before`, for one save or one pilot run on a long-lived context. */
+export function refusalsSince(after:readonly EgressRefusal[],before:readonly EgressRefusal[]=[]) {
+  const seen=new Map(before.map(item=>[item.reason+' '+item.host,item.count]));
+  return after.map(item=>({...item,count:item.count-(seen.get(item.reason+' '+item.host)??0)})).filter(item=>item.count>0);
+}
+
 // Chromium sees an HTTPS tunnel. Only the browser and Seller Center see the plaintext.
 export async function shopEgress(platform:ShopPlatform) {
   const server=createServer((_req,res)=>res.writeHead(405).end());
   const connections=new Set<import('node:net').Socket>();
+  // Shopee answering with its verification page and DotoApp blocking a script Shopee needs look alike in the browser.
+  const refusals=new Map<string,EgressRefusal>();
+  const refuse=(authority:string,reason:EgressRefusal['reason'])=>{
+    const match=/^([a-z0-9.-]{1,253}):([0-9]{1,5})$/i.exec(authority);
+    const host=match?match[1]!.toLowerCase()+(match[2]==='443'?'':':'+match[2]):'INVALID';
+    const key=reason+' '+host;
+    const known=refusals.get(key);
+    if (known) known.count++;
+    else if (refusals.size<refusalLimit) refusals.set(key,{host,reason,count:1});
+  };
   server.on('connection',socket=>{
     connections.add(socket);
     socket.once('close',()=>connections.delete(socket));
@@ -34,17 +54,31 @@ export async function shopEgress(platform:ShopPlatform) {
   });
   server.on('connect',async (req,client,head)=>{
     const target=sellerDestination(platform,req.url??'');
-    if (!target||connections.size>96) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
+    if (!target||connections.size>96) {
+      refuse(req.url??'',target?'LIMIT':'NOT_ALLOWED');
+      client.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+      return;
+    }
+    let address:string;
+    try {({address}=await lookup(target,{family:4}));}
+    catch {refuse(req.url??'','DNS');client.destroy();return;}
     try {
-      const {address}=await lookup(target,{family:4});
       if (client.destroyed) return;
-      if (privateIPs.check(address)) {client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
+      if (privateIPs.check(address)) {refuse(req.url??'','PRIVATE');client.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
       const upstream=connect(443,address);
-      upstream.setTimeout(20_000,()=>upstream.destroy());
+      let established=false;
+      upstream.setTimeout(20_000,()=>{
+        if (!established) refuse(req.url??'','UPSTREAM');
+        upstream.destroy();
+      });
       client.once('close',()=>upstream.destroy());
       upstream.once('close',()=>client.destroy());
-      upstream.on('error',()=>client.destroy());
+      upstream.on('error',()=>{
+        if (!established) refuse(req.url??'','UPSTREAM');
+        client.destroy();
+      });
       upstream.once('connect',()=>{
+        established=true;
         upstream.setTimeout(0);
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head.length) upstream.write(head);
@@ -56,7 +90,8 @@ export async function shopEgress(platform:ShopPlatform) {
     server.once('error',reject);
     server.listen(0,'127.0.0.1',resolve);
   });
-  return {server:'http://127.0.0.1:'+(server.address() as AddressInfo).port,close:()=>{
+  return {server:'http://127.0.0.1:'+(server.address() as AddressInfo).port,
+    refused:():EgressRefusal[]=>[...refusals.values()].map(item=>({...item})),close:()=>{
     for (const socket of connections) socket.destroy();
     server.close();
   }};
