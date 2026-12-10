@@ -9,6 +9,7 @@ const issueLabels={
   youtubePlayback:'YouTube gặp lỗi phát video trên máy này. Bạn có thể tải lại trình phát hoặc mở video trên thiết bị đang dùng.',
   youtubeSignIn:'YouTube yêu cầu xác thực cho video này. Hãy mở video trên YouTube để đăng nhập bằng thiết bị đang dùng.',
   soundcloudRecommendations:'Widget SoundCloud đang hiện phần đề xuất. Mở trang bài hát trên máy chủ để tiếp tục.',
+  soundcloudConsent:'SoundCloud đang chờ lựa chọn cookie trước khi phát.',
 };
 
 export function HostMedia() {
@@ -99,6 +100,8 @@ function Player({node}:{node:Igam3Id}) {
               <button disabled={busy||!!player.issue} onClick={()=>void change({action:'pause'})}>Tạm dừng</button>
               {player.provider==='soundcloud'&&!player.view&&<button disabled={busy}
                 onClick={()=>void change({action:'open',link:player.url,view:'soundcloudPage'})}>Trang SoundCloud trên máy chủ</button>}
+              {player.issue==='soundcloudConsent'&&<button disabled={busy}
+                onClick={()=>void change({action:'soundcloudRejectOptional'})}>Chỉ dùng cookie cần thiết</button>}
               <button disabled={busy} onClick={()=>void change({action:'retry'})}>Tải lại</button>
               <button disabled={busy} onClick={()=>void change({action:'stop'})}>Đóng trình phát</button>
               <a href={player.url} target="_blank" rel="noreferrer">Mở trên {providers[player.provider]}</a>

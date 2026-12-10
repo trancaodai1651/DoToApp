@@ -71,12 +71,12 @@ async function start(entry:NonNullable<ReturnType<typeof mediaLink>>,view?:'soun
 
 function playbackButtons(page:Page,action:'play'|'pause') {
   const label=action==='play'?/^(play|phát)(?:$|\s)/i:/^(pause|tạm dừng)(?:$|\s)/i;
-  const trackButton=action==='play'?'.soundTitle__playButton.sc-button-play:not(.playing)':
-    '.soundTitle__playButton.sc-button-pause, .soundTitle__playButton.playing';
+  const trackButton=action==='play'?'.soundTitle__playButton button.sc-button-play:not(.playing):not(.sc-button-pause)':
+    '.soundTitle__playButton button.sc-button-pause, .soundTitle__playButton button.playing';
   return page.frames().flatMap(frame=>[
+    frame.locator(trackButton).filter({visible:true}).first(),
     frame.getByRole('button',{name:label}).first(),
     frame.getByTitle(label).and(frame.locator('button')).first(),
-    frame.locator(trackButton).filter({visible:true}).first(),
   ]);
 }
 
@@ -102,9 +102,13 @@ async function playbackIssue(active:Player):Promise<MediaIssue|undefined> {
       return /sign in|đăng nhập/i.test(text)?'youtubeSignIn':'youtubePlayback';
     }
   }
-  if (active.entry.provider==='soundcloud'&&!active.view) {
-    const overlay=active.page.getByText(/hear more on soundcloud|explore more music & audio|nghe thêm trên soundcloud/i).first();
-    if (await overlay.isVisible().catch(()=>false)) return 'soundcloudRecommendations';
+  if (active.entry.provider==='soundcloud') {
+    if (active.view) {
+      if (await active.page.locator('#onetrust-reject-all-handler').isVisible().catch(()=>false)) return 'soundcloudConsent';
+    } else {
+      const overlay=active.page.getByText(/hear more on soundcloud|explore more music & audio|nghe thêm trên soundcloud/i).first();
+      if (await overlay.isVisible().catch(()=>false)) return 'soundcloudRecommendations';
+    }
   }
 }
 
@@ -124,6 +128,12 @@ async function controls(value:MediaAction) {
     return;
   }
   if (!player||player.page.isClosed()) return 'Chưa mở trình phát.';
+  if (value.action==='soundcloudRejectOptional') {
+    if (player.entry.provider!=='soundcloud'||!player.view) return 'Không có lựa chọn cookie trên trang này.';
+    const reject=player.page.locator('#onetrust-reject-all-handler');
+    if (await reject.isVisible()) await reject.click({timeout:2200});
+    return;
+  }
   if (value.action==='retry') {
     await player.page.reload({waitUntil:'commit',timeout:8500});
     player={...player,frame:undefined,frameAt:0,playing:null,issue:undefined,generation:randomUUID()};
