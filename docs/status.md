@@ -5,7 +5,7 @@
 - Release `244776d` chạy trên A/B và domain. Chiếu thông số chỉ hiện trong app desktop. API trả 403 với phiên web. Đã dùng mẫu tổng hợp qua đường xác thực desktop để kiểm khung USB trên cả hai máy, xác nhận dùng đúng scene Ember đang phát và nút dừng trả màn hình về cấu hình đã lưu. Kiểm bộ vẽ cũng bao gồm scene Latte có vị trí widget tùy chỉnh.
 - YouTube ghi thời điểm phát nội dung thực ở worker và **Tải lại** tiếp tục từ thời điểm đó. Với liên kết cần nghiệm thu, bản đang chạy ghi 43 giây rồi YouTube báo lỗi. Đã kiểm tải lại từ giây 43. Chrome độc lập, Chromium, Firefox, trình nhúng chính thức, mức 360p và Chrome qua TCP đều tái hiện dừng sớm. Chưa đạt 5 phút liên tục.
 - Spotifyd đang chạy và quảng bá tên riêng trên A/B. DotoApp phân biệt trạng thái đang chờ, đã kết nối và đang phát, có nút khởi động lại thiết bị Connect. Đã đo tín hiệu tổng hợp trên USB Audio Máy A và Bluetooth Máy B. Hai luồng cấp quyền Spotify chưa hoàn tất, nên chưa nghiệm thu âm thanh Spotify thật trên cả hai máy.
-- Linux CI đạt 30/30 với PostgreSQL riêng. Chín kiểm thử Python đạt trên từng máy và Cargo kiểm biên dịch trên Windows. Bộ cài Windows x64 khớp SHA-256. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48581110077) · [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48581105957)
+- Linux CI đạt 30/30 với PostgreSQL riêng. Chín kiểm thử Python đạt trên từng máy và Cargo kiểm biên dịch trên Windows. Các bộ cài thử nghiệm Windows x64 và macOS Universal đều build thành công và khớp SHA-256. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48581110077) · [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48581105957)
 
 ## Phát nhạc và thông số thiết bị đang dùng DotoApp
 
