@@ -19,6 +19,7 @@ import { Pilots } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
+import { screenSettings } from '../../packages/contracts/usb-screen.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
@@ -438,6 +439,22 @@ export class Api {
   async hostServices(@Req() req:Request,@Param('node') node:string) {
     await this.actor(req,admin);
     return this.hostOps.json(ops.nodeKey.parse(node),'/services');
+  }
+
+  @Get('usb-screens/:node')
+  async usbScreen(@Req() req:Request,@Param('node') node:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/usb-screen');
+  }
+
+  @Post('usb-screens/:node')
+  async updateUsbScreen(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=ops.nodeKey.parse(node);
+    const settings=screenSettings.parse(body);
+    const result=await this.hostOps.json(id,'/usb-screen',settings);
+    await audit(this.pool,user.login,'USB_SCREEN_UPDATED',id,{layout:settings.layout,enabled:settings.enabled});
+    return result;
   }
 
   @Post('hosts/:node/services')

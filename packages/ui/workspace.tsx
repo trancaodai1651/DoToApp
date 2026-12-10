@@ -1,6 +1,7 @@
 import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
+import { UsbScreens } from './usb-screens.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { catalogSeo } from '../domain/catalog-seo.js';
@@ -10,7 +11,7 @@ import { evidenceField,localNow,mappingFields,platformField,productFields,propos
 
 type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
 type Row=Record<string,unknown>;
-type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp';
+type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp'|'Màn hình USB';
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
@@ -23,7 +24,7 @@ const status:Record<string,string>={
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
     ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
-  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server']]},
+  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Màn hình USB','server']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -494,7 +495,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+      <p>{group.label}</p>{group.items.filter(([name])=>name!=='Màn hình USB'||admin).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
         aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
@@ -560,6 +561,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         {!('__TAURI_INTERNALS__' in window)&&<PasswordForm changed={signOut}/>}
         <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
       {screen==='Tệp'&&<FileStation revision={revision} admin={admin}/>}
+      {screen==='Màn hình USB'&&admin&&<UsbScreens/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"

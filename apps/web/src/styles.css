@@ -118,3 +118,5 @@ form label.check input { width:auto }
  .page-title,.hero { align-items:start; flex-direction:column } .hero { padding:18px } .signin-brand { padding:28px; gap:23px }
  .signin-panel { padding:30px 20px } .form-grid { grid-template-columns:1fr }
 }
+.usb-screens {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:1rem}
+.usb-screen img {width:min(100%,480px);aspect-ratio:3/2;display:block;background:#101114;border-radius:12px;margin:0 0 1rem}

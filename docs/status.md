@@ -1,5 +1,9 @@
 # Trạng thái DotoApp
 
+## Màn hình USB IGAM3 M1
+
+- Hai máy nhận Turing Rev A `1a86:5722`. Chuyển giao thức serial từ Ember sang daemon Ubuntu. Trang **Màn hình USB** cho quản trị viên xem khung gần nhất, đổi bố cục, màu, nội dung, độ sáng, xoay và bật/tắt độc lập mỗi máy. [Runbook màn hình USB](runbooks/usb-screen.md)
+
 ## Bớt mở gian hàng công khai và chẩn đoán lưu phiên Shopee ngày 10/12/2026
 
 - Khi **Hồ sơ Shop** chỉ có nút **Xem Shop** không kèm liên kết, worker xác minh mã shop từ liên kết sản phẩm trong **Tất cả sản phẩm** trước. Gian hàng công khai chỉ còn là phương án cuối khi danh mục không có liên kết. Mã đã xác minh gắn với danh mục nên mỗi lần kiểm trước và sau khi đọc không mở lại gian hàng. Bản trước mở gian hàng công khai tối đa 7 lần mỗi lượt đọc Shopee, trong khi tuyến này đã bị Shopee chuyển sang xác minh.

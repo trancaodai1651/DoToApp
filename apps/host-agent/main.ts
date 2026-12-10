@@ -13,6 +13,8 @@ import { diskInventory } from './disks.js';
 import { FolderReplicas } from './folder-replicas.js';
 import { FolderPairs } from './folder-pairs.js';
 import { browserWorker } from './shop-browser.js';
+import { readScreen,writeScreen } from './usb-screen.js';
+import { screenSettings } from '../../packages/contracts/usb-screen.js';
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -106,6 +108,8 @@ const server=createServer({
     const route=req.method+' '+url.pathname;
     if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
+      case 'GET /usb-screen': return json(res,200,await readScreen());
+      case 'POST /usb-screen': return json(res,200,await writeScreen(screenSettings.parse(await requestBody(req,2048))));
       case 'GET /shop-browser/ready':
       case 'POST /shop-browser/action': {
         const response=await browserWorker(req.method==='POST'?await requestBody(req,8192):undefined);
