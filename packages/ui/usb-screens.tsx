@@ -12,7 +12,7 @@ import neon from '../../infra/usb-screen/themes/neon.json' with {type:'json'};
 import terminal from '../../infra/usb-screen/themes/terminal.json' with {type:'json'};
 
 type ThemeName=typeof emberThemes[number];
-type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color?:string;colors?:string[];angle?:number;
+type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color?:string;colors?:string[];angle?:number;stroke?:string;
   track?:string;radius?:number;text?:string;size?:number;weight?:number;align?:string;thickness?:number;segments?:number;
   sweep?:number;start?:number;spacing?:number;stretch?:number;mode?:string;points?:number;gap?:number;sensor?:string;min?:number;max?:number};
 type Theme={name:string;font:string;bg:string;palette:Record<string,string>;widgets:Widget[]};
@@ -74,7 +74,8 @@ function artwork(w:Widget,t:Theme,key:string) {
   return <>{colors.length>1&&<defs><linearGradient id={key} x1={.5-Math.cos(angle)/2} x2={.5+Math.cos(angle)/2}
     y1={.5-Math.sin(angle)/2} y2={.5+Math.sin(angle)/2}>
     {colors.map((value,i)=><stop key={i} offset={i/(colors.length-1)} stopColor={color(t,value)}/>)}</linearGradient></defs>}
-    <rect width={width} height={height} rx={w.radius} fill={w.type==='bar'?track:fill}/>
+    <rect width={width} height={height} rx={w.radius}
+      fill={w.type==='bar'?track:w.color||w.colors?fill:'none'} stroke={w.stroke?color(t,w.stroke):undefined}/>
     {w.type==='bar'&&<rect width={width*.62} height={height} rx={w.radius} fill={fill}/>}</>;
 }
 

@@ -15,7 +15,7 @@ SCALE = (480, 320)
 FONT_DIR = ROOT/'fonts'
 THEMES = ('studio','ember','aurora','clock','cores','latte','mono','neon','terminal')
 PREVIOUS = {'cpu': [], 'net': None}
-HISTORY = deque(maxlen=60)
+HISTORIES = {key:deque(maxlen=104) for key in ('net.down','cpu.load','gpu.load')}
 SAMPLE_NO = 0
 
 def files(pattern):
@@ -53,14 +53,13 @@ def sensors():
         stamp, counters = PREVIOUS['net']
         rates = [max(0, (value - old) / max(.1, current - stamp)) for value, old in zip(traffic, counters)]
     PREVIOUS['net'] = current, traffic
-    HISTORY.append(rates[0])
     SAMPLE_NO += 1
     values = {'cpu.load': loads[0] if loads else 0, 'cpu.t': loads[1:], 'cpu.loadmax': max(loads[1:], default=0),
               'cpu.threads': max(0, len(processors)-1), 'ram.used':used,'ram.total':total,'ram.load':100*used/total,
               'disk.free': disk.f_bavail*disk.f_frsize/1024**3,'disk.used':100*(1-disk.f_bavail/disk.f_blocks),
               'sys.uptime':f'{int(float(stat))//3600}h {int(float(stat))//60%60}m',
               'time':now,'date':now,'time.sec':now.second,'net.down':rates[0],'net.up':rates[1],
-              '_history':tuple(HISTORY),'_sequence':SAMPLE_NO,'_sample_at':current}
+              '_sequence':SAMPLE_NO,'_sample_at':current}
     cpu = re.search(r'^model name\s*:\s*(.+)$', Path('/proc/cpuinfo').read_text(), re.M)
     if cpu:
         values['cpu.name'] = cpu[1].replace('Intel(R) ', '')
@@ -76,6 +75,9 @@ def sensors():
             pass
     if temps:
         values['cpu.temp'] = max(temps)
+    for name,history in HISTORIES.items():
+        history.append(values.get(name))
+    values['_histories']={name:tuple(history) for name,history in HISTORIES.items()}
     return values
 
 def display(value, fmt):
@@ -255,17 +257,17 @@ def paint_glow(base,box,points,width,blur,color):
 
 def paint_graph(base,draw,w,values,box,scale,colors,track):
     x,y,right,bottom=box
-    history=values.get('_history',())[-w.get('points',60):]
-    if len(history)<2:
-        return
+    history=values.get('_histories',{}).get(w.get('sensor'),())[-w.get('points',60):]
     modes=w.get('mode','').split()
     count=w.get('points',60)
     lower=w.get('min',0)
-    upper=w.get('max',0) or max(131072,max(history)*1.15)
+    upper=w.get('max',0) or max(131072,max((v for v in history if v is not None),default=0)*1.15)
     if 'grid' in modes:
         for i in range(1,4):
             yy=y+(bottom-y)*i/4
             draw.line((x,yy,right,yy),fill=track,width=max(1,round(scale)))
+    if len(history)<2:
+        return
     runs=[[]]
     seq=values.get('_sequence',len(history))
     sweep='sweep' in modes
@@ -274,11 +276,13 @@ def paint_graph(base,draw,w,values,box,scale,colors,track):
     for i,v in enumerate(visible):
         index=seq-len(history)+gap+i
         slot=index%count if sweep else count-len(history)+i
-        if slot==0 and runs[-1]:
+        if (slot==0 or v is None) and runs[-1]:
             runs.append([])
+        if v is None:
+            continue
         runs[-1].append((x+(right-x)*slot/(count-1),
                          bottom-(bottom-y)*max(0,min(1,(v-lower)/max(1,upper-lower)))))
-    if sweep and runs[-1] and (seq-2)%count<count-1:
+    if sweep and runs[-1] and history[-1] is not None and history[-2] is not None and (seq-2)%count<count-1:
         head=runs[-1][-1]
         step=max(0,min(1,time.monotonic()-values.get('_sample_at',time.monotonic())))
         target_y=bottom-(bottom-y)*max(0,min(1,(history[-1]-lower)/max(1,upper-lower)))
@@ -340,8 +344,9 @@ def paint_theme(scene, values, motion=None):
                 shadow=Image.new('L',(wide+2*pad,high+2*pad))
                 ImageDraw.Draw(shadow).rounded_rectangle((pad,pad,pad+wide-1,pad+high-1),radius,fill=tint[3])
                 base.paste(tint[:3],(x-pad,y-pad+pad//4,x+wide+pad,y+high+pad+pad//4),shadow.filter(ImageFilter.GaussianBlur(pad*.5)))
-            graphic,mask=tile(wide,high,radius,tones,w.get('angle',90))
-            base.paste(graphic,(x,y),mask)
+            if w.get('color') or w.get('colors'):
+                graphic,mask=tile(wide,high,radius,tones,w.get('angle',90))
+                base.paste(graphic,(x,y),mask)
             if w.get('stroke'):
                 draw.rounded_rectangle(bounds,radius,outline=rgba(palette,w['stroke']),width=max(1,round(scale)))
         elif kind=='text':
@@ -378,8 +383,10 @@ def paint_theme(scene, values, motion=None):
                 draw.rounded_rectangle((xx,y,xx+max(1,width)-1,y+high),radius,fill=track)
                 if load>0:
                     length=max(1,round(high*load/100))
-                    graphic,mask=tile(max(1,round(width)),length,radius,tones,270)
-                    base.paste(graphic,(round(xx),y+high-length),mask)
+                    ww=max(1,round(width))
+                    graphic,_=tile(ww,high,0,tones,270)
+                    _,mask=tile(ww,length,radius,((0,0,0,255),),0)
+                    base.paste(graphic.crop((0,high-length,ww,high)),(round(xx),y+high-length),mask)
         elif kind=='icon':
             sz=w.get('size',12)*scale
             direction=-1 if w.get('glyph') in ('E74A','E898') else 1
