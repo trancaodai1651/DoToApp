@@ -16,14 +16,17 @@ export const browserGesture=z.discriminatedUnion('type',[
 export const browserAction=z.discriminatedUnion('action',[
   z.object({action:z.literal('frame'),id:z.uuid(),controller:z.uuid()}).strict(),
   z.object({action:z.literal('input'),id:z.uuid(),controller:z.uuid(),gesture:browserGesture}).strict(),
+  z.object({action:z.literal('credentials'),id:z.uuid(),controller:z.uuid(),
+    account:z.string().trim().min(1).max(160).regex(/^[^\u0000-\u001f\u007f]+$/),password:z.string().min(1).max(256)}).strict(),
   z.object({action:z.literal('save'),id:z.uuid(),controller:z.uuid()}).strict(),
   z.object({action:z.literal('cancel'),id:z.uuid()}).strict(),
 ]);
 export type BrowserAction=z.infer<typeof browserAction>;
 export type BrowserGesture=z.infer<typeof browserGesture>;
-export type TikTokPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|'WRONG_SHOP'|'UI_CHANGED'|'RETRY'|'DENIED';
-export type TikTokPilot={state:TikTokPilotStatus;job:string;attemptedAt:string;shop:string|null;
-  modules:Partial<Record<'PRODUCTS'|'ORDERS',{state:'OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY';count?:number;successfulAt?:string}>>};
-export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;pilot?:TikTokPilot};
+export type ShopPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|'WRONG_SHOP'|'UI_CHANGED'|'RETRY'|'DENIED';
+export type ShopPilot={state:ShopPilotStatus;job:string;attemptedAt:string;shop:string|null;
+  modules:Partial<Record<'PRODUCTS'|'ORDERS',{state:'OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY';count?:number;successfulAt?:string}>>;
+  products?:{id:string;name?:string;status?:string}[]};
+export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;pilot?:ShopPilot};
 export type ShopLoginControls={account:boolean;password:boolean;switchPassword:boolean};
 export type ShopBrowserFrame={frame:string;host:string;login?:ShopLoginControls};

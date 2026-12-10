@@ -1,7 +1,7 @@
-import { useEffect,useRef,useState,type KeyboardEvent,type PointerEvent } from 'react';
+import { useEffect,useRef,useState,type FormEvent,type KeyboardEvent,type PointerEvent } from 'react';
 import { api,ApiError } from './api.js';
 import { browserViewport,type BrowserAction,type BrowserGesture,type ShopBrowserFrame,
-  type ShopBrowserSession,type ShopPlatform,type TikTokPilot } from '../contracts/shop-browser.js';
+  type ShopBrowserSession,type ShopPlatform,type ShopPilot } from '../contracts/shop-browser.js';
 
 const platforms={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
 type Session=ShopBrowserSession & {online:boolean};
@@ -12,17 +12,23 @@ const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'�
   NEEDS_LOGIN:'Cần đăng nhập lại',WRONG_SHOP:'Mã cửa hàng đã thay đổi',UI_CHANGED:'Giao diện cần kiểm tra',RETRY:'Đang chờ thử lại',DENIED:'Thiếu quyền đọc'};
 const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại'};
 
-function TikTokProgress({pilot}:{pilot:TikTokPilot}) {
+function ShopProgress({pilot,platform}:{pilot:ShopPilot;platform:ShopPlatform}) {
+  const modules=platform==='SHOPEE'?['PRODUCTS'] as const:['ORDERS','PRODUCTS'] as const;
   return <div className="table-scroll">
     <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
     <table><thead><tr><th>Phạm vi trang hiện tại</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
-      {(['ORDERS','PRODUCTS'] as const).map(module=>{
+      {modules.map(module=>{
         const result=pilot.modules[module];
         return <tr key={module}><th scope="row">{module==='ORDERS'?'Đơn hàng':'Sản phẩm'}</th>
           <td>{result?readStatus[result.state]:'Chưa có kết quả'}</td>
           <td>{result?.successfulAt?time.format(new Date(result.successfulAt))+' · '+result.count+' bản ghi':'—'}</td></tr>;
       })}
     </tbody></table>
+    {!!pilot.products?.length&&<details><summary>Sản phẩm đã đọc gần đây</summary>
+      <table><thead><tr><th>Mã sản phẩm</th><th>Tên</th><th>Trạng thái</th></tr></thead><tbody>
+        {pilot.products.map(product=><tr key={product.id}><td>{product.id}</td><td>{product.name??'—'}</td><td>{product.status??'—'}</td></tr>)}
+      </tbody></table>
+    </details>}
   </div>;
 }
 
@@ -30,8 +36,11 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
   const [controller]=useState(()=>crypto.randomUUID());
   const [frame,setFrame]=useState<ShopBrowserFrame>();
   const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
   const [saving,setSaving]=useState(false);
   const [focusing,setFocusing]=useState(false);
+  const [sendingCredentials,setSendingCredentials]=useState(false);
+  const [showCredentials,setShowCredentials]=useState(true);
   const queue=useRef<Promise<unknown>>(Promise.resolve());
   const waiting=useRef(0);
   const typed=useRef('');
@@ -90,7 +99,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
   }
 
   function send(gesture:BrowserGesture) {
-    if (saving||focusing||!frame?.frame) return;
+    if (saving||focusing||sendingCredentials||!frame?.frame) return;
     if (gesture.type==='text') {
       if (typed.current.length+gesture.text.length>512) void flushTyping();
       typed.current+=gesture.text;
@@ -162,18 +171,47 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
     finally {setSaving(false);}
   }
 
+  async function signIn(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form=event.currentTarget;
+    if (sendingCredentials||!frame?.login?.account||!frame.login.password) return;
+    const account=(form.elements.namedItem('seller-account') as HTMLInputElement).value.trim();
+    const password=(form.elements.namedItem('seller-password') as HTMLInputElement).value;
+    if (!account||!password) return;
+    form.reset();
+    setSendingCredentials(true);setShowCredentials(false);setError('');setNotice('');
+    try {
+      await flushTyping();
+      await enqueue({action:'credentials',id,controller,account,password});
+      setNotice('Đã gửi biểu mẫu. Xem kết quả trên trang của sàn và hoàn tất xác minh nếu được yêu cầu.');
+    } catch (failure) {setError((failure as Error).message);}
+    finally {setSendingCredentials(false);}
+  }
+
   return <section className="shop-seller-window" aria-label={'Đăng nhập '+platforms[platform]}>
     <div className="shop-browser-bar">
       <strong>{platforms[platform]}{frame?.host?' · '+frame.host:''}</strong>
       <button onClick={close}>Đóng cửa sổ</button>
     </div>
-    <p id="shop-browser-guide">Chọn ô tài khoản hoặc mật khẩu trên trang của sàn, nhập bằng bàn phím rồi bấm Đăng nhập trên trang đó. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
+    {frame?.login?.account&&frame.login.password&&showCredentials&&<form method="post" autoComplete="off" onSubmit={signIn}>
+      <fieldset className="form-grid" disabled={sendingCredentials||saving||focusing}>
+        <label>Tài khoản <input name="seller-account" required maxLength={160} autoComplete="off" autoCapitalize="none" spellCheck={false}
+          placeholder={platform==='TIKTOK_SHOP'?'Email hoặc số điện thoại Seller Center':'Email, số điện thoại hoặc tên đăng nhập'}/></label>
+        <label>Mật khẩu <input name="seller-password" type="password" required maxLength={256} autoComplete="off"/></label>
+      </fieldset>
+      <button className="primary" disabled={sendingCredentials||saving||focusing}>Đăng nhập {platforms[platform]}</button>
+    </form>}
+    {sendingCredentials&&<p role="status">Worker đang gửi biểu mẫu đăng nhập của sàn…</p>}
+    {notice&&<p className="notice" role="status">{notice}</p>}
+    <p id="shop-browser-guide">Dùng cửa sổ của sàn để xem kết quả hoặc xác minh. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
     {frame?.login&&<div className="shop-browser-bar" aria-label="Đăng nhập bằng tài khoản và mật khẩu">
-      {frame.login.account&&<button disabled={focusing||saving} onClick={()=>void focusLogin('account')}>Ô tài khoản</button>}
-      {frame.login.password&&<button disabled={focusing||saving} onClick={()=>void focusLogin('password')}>Ô mật khẩu</button>}
-      {frame.login.switchPassword&&<button disabled={focusing||saving} onClick={()=>void focusLogin('switch-password')}>Dùng mật khẩu</button>}
+      {!showCredentials&&frame.login.account&&frame.login.password&&<button disabled={sendingCredentials} onClick={()=>setShowCredentials(true)}>Mở lại biểu mẫu</button>}
+      {frame.login.account&&<button disabled={focusing||saving||sendingCredentials} onClick={()=>void focusLogin('account')}>Ô tài khoản</button>}
+      {frame.login.password&&<button disabled={focusing||saving||sendingCredentials} onClick={()=>void focusLogin('password')}>Ô mật khẩu</button>}
+      {frame.login.switchPassword&&<button disabled={focusing||saving||sendingCredentials} onClick={()=>void focusLogin('switch-password')}>Dùng mật khẩu</button>}
     </div>}
-    {platform==='TIKTOK_SHOP'&&<p>Sau khi đăng nhập, mở <strong>Hồ sơ người bán → Thông tin người bán</strong> để thấy mã cửa hàng rồi lưu phiên.</p>}
+    {platform==='TIKTOK_SHOP'?<p>Sau khi đăng nhập, mở <strong>Hồ sơ người bán → Thông tin người bán</strong> để thấy mã cửa hàng rồi lưu phiên.</p>:
+      <p>Sau khi đăng nhập, chọn đúng shop rồi lưu phiên để worker kiểm <strong>Hồ sơ Shop</strong>.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {frame?.frame?<img ref={surface} className="shop-browser-frame" draggable={false} tabIndex={0} alt={'Trang Seller Center của '+platforms[platform]}
       aria-describedby="shop-browser-guide" src={'data:image/jpeg;base64,'+frame.frame} onPointerDown={pointer} onPointerUp={pointer}
@@ -185,7 +223,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
         const text=event.clipboardData.getData('text');
         if(text.length&&text.length<=512)send({type:'text',text});
       }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
-    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving||focusing} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving||focusing||sendingCredentials} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
   </section>;
 }
 
@@ -196,7 +234,11 @@ export function ShopBrowser() {
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   const reload=()=>void api<BrowserRegistry>('/shop-browser').then(setRegistry).catch((failure:Error)=>setError(failure.message));
-  useEffect(reload,[]);
+  useEffect(()=>{
+    reload();
+    const timer=window.setInterval(()=>{if(!document.hidden)reload();},5000);
+    return ()=>window.clearInterval(timer);
+  },[]);
 
   async function add() {
     setBusy(true);setError('');
@@ -232,7 +274,7 @@ export function ShopBrowser() {
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
       <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
-    </div>{item.pilot&&<TikTokProgress pilot={item.pilot}/>}</div>)}
+    </div>{item.pilot&&<ShopProgress pilot={item.pilot} platform={item.platform}/>}</div>)}
     {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
   </section>;
 }

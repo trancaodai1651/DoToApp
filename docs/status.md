@@ -120,3 +120,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Đã kiểm cả đường dẫn mật khẩu số điện thoại và đường dẫn email/tên người dùng của tài khoản TikTok cá nhân. Edge gửi đủ ký tự tổng hợp theo thứ tự qua giao diện DotoApp.
 - Hai Ubuntu và domain trả readiness cho `4f288cfa668f9c85ce119dba198fb1345ad6ef61`. SHA-256 archive `35b2577d507a940d01b7b7bfd7866a9503fd4d5351728c645b167ffc3f26fd1e`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48456310162) và kiểm kiểu, build, Chromium/Edge cùng PostgreSQL riêng đều đạt.
 - [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48455844639) đóng gói cùng giao diện cho Windows x64 và macOS Universal. Đã đối chiếu SHA-256 hai bộ cài thử chưa ký. Nghiệm thu liên kết tài khoản thật cần thao tác của chủ tài khoản trên Seller Center.
+
+### Biểu mẫu tài khoản trong DotoApp và pilot sản phẩm hai sàn
+
+- Worker chỉ điền và bấm Đăng nhập trên biểu mẫu chính thức đã nhận diện, dùng tài khoản và mật khẩu trong một yêu cầu. Đã đối chiếu nút thật trước đăng nhập và kiểm thử gửi tài khoản tổng hợp. Chưa thử gửi thông tin tài khoản thật.
+- PostgreSQL riêng và Chromium xác nhận lịch TikTok Shop/Shopee chỉ chạy trên owner, mã shop sai chặn ghi, và sản phẩm Shopee xuất hiện trong kết quả theo phiên. Phạm vi đọc là trang hiện tại. Cần lưu một phiên thật mỗi sàn để nghiệm thu dữ liệu.

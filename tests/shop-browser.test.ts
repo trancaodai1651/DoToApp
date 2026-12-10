@@ -9,9 +9,11 @@ import { database } from '../apps/api/db.js';
 import { migrate } from '../apps/api/migrate.js';
 import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealShopState } from '../apps/worker/shop-state.js';
-import { runTikTokPilot } from '../apps/worker/tiktok-sync.js';
+import { runShopPilot } from '../apps/worker/shop-sync.js';
+import { ShopBrowser } from '../apps/api/shop-browser.js';
+import { HostOps } from '../apps/api/host-ops.js';
 import { parseObservations } from '../packages/adapters/tiktok-observations.js';
-import { shopLoginControls,shopLoginFields,useShopLoginControl } from '../apps/worker/shop-login.js';
+import { shopLoginControls,shopLoginFields,submitShopCredentials,useShopLoginControl } from '../apps/worker/shop-login.js';
 
 test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác của người dùng',()=>{
   assert.equal(sellerDestination('TIKTOK_SHOP','seller-vn.tiktok.com:443'),'seller-vn.tiktok.com');
@@ -26,6 +28,7 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(browserAction.safeParse({...action,gesture:{type:'goto',url:'https://example.invalid'}}).success,false);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password'}}).success,true);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password',password:'fixture'}}).success,false);
+  assert.equal(browserAction.safeParse({action:'credentials',id:action.id,controller:action.controller,account:'fixture',password:'fixture'}).success,true);
   assert.equal(shopLoginFields('SHOPEE',new URL('https://accounts.shopee.vn/seller/login'))?.password,'input[name="password"][type="password"]');
   assert.equal(shopLoginFields('SHOPEE',new URL('https://seller-vn.tiktok.com/account/login')),undefined);
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com.account.test/account/login')),undefined);
@@ -45,7 +48,14 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
       {platform:'SHOPEE',url:'https://accounts.shopee.vn/seller/login',account:'loginKey',input:'type="text"'},
     ] as const;
     for (const {platform,url,account,input} of forms) {
-      await page.route(url,route=>route.fulfill({body:`<form><input name="${account}" ${input}><input name="password" type="password"></form>`,contentType:'text/html'}));
+      await page.route(url,route=>route.fulfill({body:`<!doctype html><meta charset="utf-8">
+        <form><input name="${account}" ${input}><input name="password" type="password"><button>Đăng nhập</button></form>
+        <output id="result"></output><script>
+          document.querySelector('form').onsubmit=event=>{
+            event.preventDefault();
+            document.querySelector('#result').textContent=event.target.elements.password.value==='fixture-password'?'submitted':'wrong';
+          };
+        </script>`,contentType:'text/html; charset=utf-8'}));
       await page.goto(url);
       assert.deepEqual(await shopLoginControls(page,platform),{account:true,password:true,switchPassword:false});
       await useShopLoginControl(page,platform,'account');
@@ -55,6 +65,8 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
       assert.equal(await page.locator(':focus').getAttribute('type'),'password');
       assert.equal(await page.locator(':focus').inputValue(),'');
       assert.equal(await page.locator('[name="'+account+'"]').inputValue(),'fixture');
+      await submitShopCredentials(page,platform,platform==='TIKTOK_SHOP'?'fixture@example.test':'fixture','fixture-password');
+      assert.equal(await page.locator('#result').textContent(),'submitted');
     }
   } finally {await browser.close();}
 });
@@ -69,7 +81,7 @@ test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{
   assert.throws(()=>parseObservations('ORDERS',[['ID đơn hàng: 10000000\nID đơn hàng: 10000001','','Đã giao']]));
 });
 
-test('worker đọc hai bảng TikTok qua Chromium, kiểm mã shop và lặp lại không trùng',{
+test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và lặp lại không trùng',{
   skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:70_000,
 },async()=>{
   const url=new URL(process.env.TEST_DATABASE_URL!);
@@ -100,29 +112,42 @@ test('worker đọc hai bảng TikTok qua Chromium, kiểm mã shop và lặp l�
       };
       await context.route('**/*',async route=>{
         const request=new URL(route.request().url());
-        const body=request.origin===origin?documents[request.pathname]:undefined;
+        const shopee:Record<string,string>={
+          '/portal/settings/shop/profile':'<a href="https://shopee.vn/shop/123456">Xem Shop</a>',
+          '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm Shopee mẫu</a></td></tr></table>`,
+        };
+        const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:undefined;
         if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
         else await route.abort();
       });
       return {context,dispose:()=>context.close()};
     };
     const ready=()=>db.query('UPDATE shop_browser_sessions SET pilot_due_at=now() WHERE id=$1',[id]);
-    await runTikTokPilot(db,'backup',key,async()=>{assert.fail('Worker khác owner không được đọc.');});
-    await runTikTokPilot(db,'master',key,open);
+    await runShopPilot(db,'backup',key,async()=>{assert.fail('Worker khác owner không được đọc.');});
+    await runShopPilot(db,'master',key,open);
     let result=await db.query(`SELECT pilot_status,pilot_shop FROM shop_browser_sessions WHERE id=$1`,[id]);
     assert.deepEqual(result.rows,[{pilot_status:'PARTIAL',pilot_shop:'VN123ABC'}]);
     orderState='Đã giao';
     await ready();
-    await runTikTokPilot(db,'master',key,open);
+    await runShopPilot(db,'master',key,open);
     result=await db.query('SELECT module,remote_id,data FROM shop_tiktok_observations ORDER BY module');
     assert.deepEqual(result.rows,[{module:'ORDERS',remote_id:'20000000',data:{status:'Đã giao'}},
       {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu'}}]);
     code='VN789ABC';
     await ready();
-    await runTikTokPilot(db,'master',key,open);
+    await runShopPilot(db,'master',key,open);
     result=await db.query('SELECT pilot_status,pilot_due_at FROM shop_browser_sessions WHERE id=$1',[id]);
     assert.deepEqual(result.rows,[{pilot_status:'WRONG_SHOP',pilot_due_at:null}]);
     assert.equal((await db.query('SELECT count(*)::int AS total FROM shop_tiktok_observations')).rows[0].total,2);
+    const shopeeId=randomUUID();
+    const shopeeState=sealShopState(key,[shopeeId,'fixture','master','SHOPEE'],{storage:{cookies:[],origins:[]},
+      identity:{code:'123456',url:'https://banhang.shopee.vn/portal/settings/shop/profile'}});
+    await db.query(`INSERT INTO shop_browser_sessions(id,actor,owner_node,platform,state,sealed_state)
+      VALUES($1,'fixture','master','SHOPEE','REVIEW',$2)`,[shopeeId,shopeeState]);
+    await runShopPilot(db,'master',key,open);
+    const report=(await new ShopBrowser(db,new HostOps('')).list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
+    assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm Shopee mẫu'}]);
+    assert.equal(report?.pilot?.modules?.ORDERS,undefined);
   } finally {
     await browser?.close();
     await db.end();

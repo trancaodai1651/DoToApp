@@ -16,7 +16,7 @@ export function observationColumns(module:ObservationModule,headers:string[]) {
   })) as Record<'id'|'name'|'status',number|undefined>;
 }
 
-export function parseObservations(module:ObservationModule,rows:string[][]):Observation[] {
+export function parseObservations(module:ObservationModule,rows:string[][],minimumIdLength=8):Observation[] {
   const key=module==='PRODUCTS'?'id sản phẩm|mã sản phẩm|product id':'id đơn hàng|mã đơn hàng|order id';
   const labelledId=new RegExp('(?:^|\\n)\\s*(?:'+key+'|id)\\s*[:#]\\s*(\\d{8,30})(?=\\s*(?:\\n|$))','gi');
   const byId=new Map<string,Observation>();
@@ -24,7 +24,7 @@ export function parseObservations(module:ObservationModule,rows:string[][]):Obse
   for (const [rawId,rawName,rawStatus] of rows) {
     const value=rawId?.trim()??'';
     const ids=[...new Set([...value.matchAll(labelledId)].map(match=>match[1]!))];
-    const remoteId=/^\d{8,30}$/.test(value)?value:ids.length===1?ids[0]:undefined;
+    const remoteId=value.length>=minimumIdLength&&value.length<=30&&/^\d+$/.test(value)?value:ids.length===1?ids[0]:undefined;
     if (!remoteId) throw new Error('Thiếu mã bản ghi TikTok Shop.');
     const name=module==='PRODUCTS'?rawName?.normalize('NFC').trim():undefined;
     const status=rawStatus?.normalize('NFC').trim();

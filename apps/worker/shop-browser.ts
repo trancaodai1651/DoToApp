@@ -9,12 +9,12 @@ import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
-import { readShopIdentity } from './tiktok-reader.js';
+import { readShopIdentity,shopeeProfile } from './shop-reader.js';
 import { sealShopState,type StorageState } from './shop-state.js';
-import { runTikTokPilot } from './tiktok-sync.js';
-import { shopLoginControls,useShopLoginControl } from './shop-login.js';
+import { runShopPilot } from './shop-sync.js';
+import { shopLoginControls,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
-type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;dispose:()=>Promise<void>};
+type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;dispose:()=>Promise<void>};
 const limit=2;
 const interactionLease=20_000;
 
@@ -150,12 +150,27 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         return {frame:image.toString('base64'),host:url.hostname,...(login?{login}:{})};
       }
       if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
+      if (value.action==='credentials') {
+        if (now-(profile.lastSubmit??0)<5000) throw new RuleError('Kiểm tra kết quả đăng nhập trên trang của sàn trước khi gửi lại.',429);
+        profile.lastSubmit=now;
+        await submitShopCredentials(page,platform,value.account,value.password);
+        return {ok:true};
+      }
       if (value.action==='input') {await input(page,platform,value.gesture);return {ok:true};}
-      const identity=platform==='TIKTOK_SHOP'?await readShopIdentity(page):undefined;
+      let identity=await readShopIdentity(page,platform);
       if (platform==='TIKTOK_SHOP'&&!identity)
         throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);
       if ((!identity&&!eligiblePage(platform,url))||await page.locator('input[type=password]:visible').count())
         throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
+      if (platform==='SHOPEE'&&!identity) {
+        if (url.pathname.replace(/\/$/,'')!==shopeeProfile) {
+          await page.goto('https://banhang.shopee.vn'+shopeeProfile,{waitUntil:'domcontentloaded',timeout:8500});
+          await page.getByText(/^(mã (cửa hàng|shop)|id (cửa hàng|shop)|shop id|xem shop|view shop)/i)
+            .filter({visible:true}).first().waitFor({timeout:3500}).catch(()=>undefined);
+          identity=await readShopIdentity(page,platform);
+        }
+        if (!identity) throw new RuleError('Chưa tìm thấy mã Shopee trong Hồ sơ Shop. Kiểm tra quyền vào hồ sơ hoặc xác minh lại trên trang Shopee.',409);
+      }
       const storage=await profile.context.storageState({indexedDB:true});
       const sealed=sealShopState(key,[id,actor,node,platform],{storage,...(identity?{identity}:{})});
       await transaction(db,async client=>{
@@ -216,16 +231,16 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       }
     })().catch(()=>console.error('Worker chưa kiểm tra được hạn phiên Seller Center.')).finally(()=>{maintenance=undefined;});
     if (!sync&&slots<limit) {
-      sync=runTikTokPilot(db,node,key,async storage=>{
+      sync=runShopPilot(db,node,key,async (platform,storage)=>{
         if (slots>=limit) throw new Error('Đã dùng hết chỗ trình duyệt.');
         slots++;
         try {
-          const profile=await launch('TIKTOK_SHOP',storage);
+          const profile=await launch(platform,storage);
           return {context:profile.context,dispose:async()=>{
             try {await profile.dispose();} finally {slots--;}
           }};
         } catch (error) {slots--;throw error;}
-      }).catch(()=>console.error('Worker chưa cập nhật được pilot TikTok Shop.')).finally(()=>{sync=undefined;});
+      }).catch(()=>console.error('Worker chưa cập nhật được pilot dữ liệu shop.')).finally(()=>{sync=undefined;});
     }
   },8000);
   timer.unref();

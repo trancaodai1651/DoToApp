@@ -13,8 +13,15 @@ export class ShopBrowser {
   async list(actor:string) {
     const [nodes,{rows}]=await Promise.all([this.hosts.browserNodes(),this.db.query<Session>(
       `SELECT ${columns},CASE WHEN pilot_status IS NOT NULL THEN jsonb_build_object('state',pilot_status,'job',pilot_job,
-      'attemptedAt',pilot_attempt_at,'shop',pilot_shop,'modules',pilot_modules) END AS pilot
-      FROM shop_browser_sessions WHERE actor=$1 AND expires_at>now() ORDER BY created_at`,[actor])]);
+      'attemptedAt',pilot_attempt_at,'shop',pilot_shop,'modules',pilot_modules,'products',COALESCE((
+        SELECT jsonb_agg(jsonb_build_object('id',remote_id)||data ORDER BY observed_at DESC,remote_id) FROM (
+          (SELECT remote_id,data,observed_at FROM shop_tiktok_observations
+           WHERE s.platform='TIKTOK_SHOP' AND shop=s.pilot_shop AND module='PRODUCTS' ORDER BY observed_at DESC,remote_id LIMIT 12)
+          UNION ALL
+          (SELECT remote_id,data,observed_at FROM shop_shopee_observations
+           WHERE s.platform='SHOPEE' AND shop=s.pilot_shop AND module='PRODUCTS' ORDER BY observed_at DESC,remote_id LIMIT 12)
+        ) recent),'[]'::jsonb)) END AS pilot
+      FROM shop_browser_sessions s WHERE actor=$1 AND expires_at>now() ORDER BY created_at`,[actor])]);
     return {available:nodes.length>0,sessions:rows.map(row=>({...publicSession(row),online:nodes.includes(row.node),
       ...(row.pilot?{pilot:row.pilot}:{})}))};
   }
