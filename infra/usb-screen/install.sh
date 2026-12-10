@@ -29,6 +29,8 @@ case "$mode" in
     install -m 0600 "$(dirname "$0")/panel.py" "$base/panel.py"
     install -m 0600 "$(dirname "$0")/ember_render.py" "$(dirname "$0")/media.py" "$base/"
     install -m 0600 "$(dirname "$0")/app_panel.py" "$(dirname "$0")/app_usage.py" "$base/"
+    install -m 0600 "$(dirname "$0")/render_preview.py" "$base/"
+    install -m 0600 "$(dirname "$0")/configure_usage.py" "$base/"
     install -d -m 0700 "$base/themes"
     install -m 0600 "$(dirname "$0")"/themes/*.json "$base/themes/"
     if test -d "$(dirname "$0")/fonts"; then

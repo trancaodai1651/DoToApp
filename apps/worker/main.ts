@@ -3,6 +3,7 @@ import { database,transaction } from '../api/db.js';
 import { Jobs } from '../api/jobs.js';
 import { HostOps } from '../api/host-ops.js';
 import { FolderSyncs } from '../api/folder-syncs.js';
+import { readPeerUsbApps } from './usb-app-feed.js';
 
 const pool = database();
 const jobs = new Jobs(pool);
@@ -16,7 +17,9 @@ function stop() {
 }
 process.on('SIGINT',stop);
 process.on('SIGTERM',stop);
-const folderSyncs=new FolderSyncs(pool,new HostOps());
+const hostOps=new HostOps();
+const folderSyncs=new FolderSyncs(pool,hostOps);
+const usbApps=readPeerUsbApps(hostOps,process.env.SHOP_BROWSER_NODE,syncShutdown.signal);
 let closeShopBrowser:(()=>Promise<void>)|undefined;
 if (process.env.SHOP_BROWSER_NODE) {
   try {
@@ -56,5 +59,6 @@ try {
   stop();
   await closeShopBrowser?.();
   await replication;
+  await usbApps;
   await pool.end();
 }

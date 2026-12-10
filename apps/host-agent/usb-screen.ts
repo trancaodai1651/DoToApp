@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash,randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenApp,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
+import { screenAppFeed,screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenApp,type ScreenRender,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
 import { HostFault } from './storage.js';
 
 const root=join(homedir(),'.local','share','doto-usb-screen','state');
@@ -13,6 +13,13 @@ const runtime=join(root,'..');
 const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
 const exec=promisify(execFile);
 let uploading=false;
+let rendering=false;
+
+export async function readAppFeed() {
+  const data=await readFile(join(root,'app-feed.json'),'utf8').catch(error=>{if (!missing(error)) throw error;return null;});
+  if (!data) return {at:Date.now()/1000,sources:{}};
+  return screenAppFeed.parse(JSON.parse(data));
+}
 
 export async function readScreen():Promise<ScreenSnapshot> {
   const [config,result,frame]=await Promise.all([
@@ -56,6 +63,24 @@ export async function writeScreen(settings:ScreenSettings) {
   await storeScreen('settings.json',settings);
   await unlink(join(root,'trial.json')).catch(error=>{if (!missing(error)) throw error;});
   return {settings};
+}
+
+export async function renderScreen(value:ScreenRender) {
+  if (rendering) throw new HostFault('Máy đang vẽ một khung khác.',409);
+  rendering=true;
+  try {
+    if (value.scene) await checkAssets({...value.settings,playlist:[value.scene]});
+    const task=exec(join(runtime,'venv','bin','python'),['-B',join(runtime,'render_preview.py'),root],{
+      encoding:'buffer',timeout:4000,maxBuffer:512*1024,
+    });
+    task.child.stdin!.on('error',()=>undefined).end(JSON.stringify(value));
+    const {stdout}=await task;
+    if (stdout.subarray(0,8).toString('hex')!=='89504e470d0a1a0a') throw new Error();
+    return {preview:stdout.toString('base64')};
+  } catch (error) {
+    if (error instanceof HostFault) throw error;
+    throw new HostFault('Máy chưa vẽ được bản xem trước.',503);
+  } finally {rendering=false;}
 }
 
 export async function tryScreen(settings:ScreenSettings|null,app?:ScreenApp) {

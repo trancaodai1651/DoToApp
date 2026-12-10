@@ -20,7 +20,7 @@ import { Pilots } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
-import { screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
@@ -480,6 +480,12 @@ export class Api {
   async usbAssets(@Req() req:Request,@Param('node') node:string) {
     await this.actor(req,admin);
     return this.hostOps.json(ops.nodeKey.parse(node),'/usb-screen/assets');
+  }
+
+  @Post('usb-screens/:node/render')
+  async renderUsbScreen(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/usb-screen/render',screenRender.parse(body),{timeout:5500});
   }
 
   @Post('usb-screens/:node/trial')

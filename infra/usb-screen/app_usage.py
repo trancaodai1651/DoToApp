@@ -34,7 +34,33 @@ def safe_summary(value):
     return dict(at=observed,model=clean(value.get('model'),38),tokens=number(value.get('tokens')),
                 cost=number(value.get('cost')),context=number(value.get('context'),100),usage=number(value.get('usage'),100),
                 reset=timestamp(value.get('reset')),estimated=value.get('estimated') is True,
-                partial=value.get('partial') is True,activity=value.get('activity') is True)
+                partial=value.get('partial') is True,activity=value.get('activity') is True,
+                title=clean(value.get('title')),artist=clean(value.get('artist')),album=clean(value.get('album')),
+                position=number(value.get('position')),duration=number(value.get('duration')))
+
+
+def fresh(app, summary, now):
+    age=now-summary['at']
+    return -10<=age<(8 if app=='music' else 900)
+
+
+def attach_peer(state, sources, local, now):
+    merged={name:{**value,'origin':'local'} for name,value in local.items()}
+    try:
+        path=state/'peer-app-feed.json'
+        if path.stat().st_size>8192:
+            return merged
+        feed=json.loads(path.read_text())
+        if abs(now-feed['at'])>=10:
+            return merged
+        for name in sources:
+            if name in feed['sources'] and (name not in merged or not fresh(name,merged[name],now)):
+                value=safe_summary(feed['sources'][name])
+                if value and fresh(name,value,now) and (name!='music' or value['title']):
+                    merged[name]={**value,'origin':'peer'}
+    except (OSError, ValueError, TypeError, AttributeError, KeyError):
+        pass
+    return merged
 
 
 def status_line(app, data, now):
@@ -205,7 +231,7 @@ def collect(state, sources):
             else:
                 source=state/'usage'/(app+'.json')
                 value=safe_summary(json.loads(source.read_text())) if source.is_file() and source.stat().st_size<=4096 else None
-                if app in ('claude','codex') and (not value or now-value['at']>900):
+                if app in ('claude','codex') and (not value or now-value['at']>8):
                     local=(claude if app=='claude' else codex)(home,now)
                     if local and (not value or local['at']>value['at']):
                         value=safe_summary(local)
@@ -235,9 +261,15 @@ if __name__=='__main__':
                 sys.exit(3)
             write_summary(state/'usage',app,summary)
         elif not mode and app in ('claude','antigravity'):
-            data=json.loads(sys.stdin.buffer.read(65536))
-            write_summary(state/'usage',app,status_line(app,data,time.time()))
+            raw=sys.stdin.buffer.read(128*1024)
+            data=json.loads(raw)
+            write_summary(state/'usage',app,{**status_line(app,data,time.time()),'local':True})
+            original_file=state/'usage-hooks'/(app+'.json')
+            if original_file.is_file():
+                original=json.loads(original_file.read_text()).get('original')
+                if isinstance(original,dict) and isinstance(original.get('command'),str) and original.get('enabled') is not False:
+                    subprocess.run(original['command'],shell=True,input=raw,timeout=3,check=False)
         else:
             sys.exit(2)
-    except (OSError, ValueError, TypeError, AttributeError):
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
         sys.exit(1)

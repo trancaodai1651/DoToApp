@@ -20,7 +20,7 @@ fn allowed(path: &str, write: bool) -> bool {
     if matches!(path, "/hosts/master/wireless" | "/hosts/backup/wireless") {
         return true;
     }
-    if write && matches!(path, "/usb-screens/master/trial" | "/usb-screens/backup/trial") {
+    if write && matches!(path, "/usb-screens/master/trial" | "/usb-screens/backup/trial" | "/usb-screens/master/render" | "/usb-screens/backup/render") {
         return true;
     }
     if matches!(path, "/usb-screens/master" | "/usb-screens/backup" | "/usb-screens/master/assets" | "/usb-screens/backup/assets") {

@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from app_panel import paint_app
-from app_usage import collect, music, safe_summary, status_line, write_summary
+from app_usage import attach_peer, collect, music, safe_summary, status_line, write_summary
+from configure_usage import install
 from ember_render import THEMES
 from panel import app_cycle
 
@@ -32,6 +33,30 @@ class AppScreens(unittest.TestCase):
             self.assertEqual(collect(state,['antigravity']),{})
             write_summary(state/'usage','antigravity',{'at':time.time(),'tokens':98})
             self.assertEqual(collect(state,['antigravity'])['antigravity']['tokens'],98)
+
+    def test_peer_does_not_override_a_fresh_local_app(self):
+        now=time.time()
+        with tempfile.TemporaryDirectory() as folder:
+            state=Path(folder)
+            peer={'at':now,'sources':{'codex':{'at':now,'tokens':12},'music':{'at':now,'title':'Fixture song'}}}
+            write_summary(state,'peer-app-feed',peer)
+            data=attach_peer(state,['codex','music'],{'codex':{'at':now,'tokens':8}},now)
+            self.assertEqual((data['codex']['tokens'],data['codex']['origin']),(8,'local'))
+            self.assertEqual(data['music']['origin'],'peer')
+            self.assertEqual(attach_peer(state,['music'],{},now+15),{})
+
+    def test_configure_usage_keeps_existing_statusline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home=Path(folder)
+            old={'statusLine':{'type':'command','command':'printf fixture'},'otherSetting':True}
+            write_summary(home/'.claude','settings',old)
+            install(home)
+            install(home)
+            config=json.loads((home/'.claude/settings.json').read_text())
+            self.assertTrue(config['otherSetting'])
+            self.assertIn('app_usage.py',config['statusLine']['command'])
+            backup=home/'.local/share/doto-usb-screen/state/usage-hooks/claude.json'
+            self.assertEqual(json.loads(backup.read_text())['original'],old['statusLine'])
 
     def test_mpris_uses_playing_metadata_and_position(self):
         with patch('app_usage.bus',side_effect=[

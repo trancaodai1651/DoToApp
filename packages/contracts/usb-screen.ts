@@ -5,6 +5,16 @@ export const emberThemes=['studio','ember','aurora','clock','cores','latte','mon
 const duration=z.number().int().min(5).max(3600);
 export const screenApps=['claude','codex','antigravity','music'] as const;
 export type ScreenApp=typeof screenApps[number];
+const seconds=z.number().finite().min(0).max(4_102_444_800);
+const measure=z.number().finite().min(0).max(10**13).nullish();
+const percent=z.number().finite().min(0).max(100).nullish();
+const appSummary=z.object({
+  at:seconds,model:z.string().max(38).optional(),tokens:measure,cost:measure,context:percent,usage:percent,
+  reset:seconds.nullish(),estimated:z.boolean().optional(),partial:z.boolean().optional(),activity:z.boolean().optional(),
+  title:z.string().max(70).optional(),artist:z.string().max(70).optional(),album:z.string().max(70).optional(),
+  position:measure,duration:measure,
+});
+export const screenAppFeed=z.object({at:seconds,sources:z.partialRecord(z.enum(screenApps),appSummary)}).strict();
 const appConfig=z.object({
   sources:z.array(z.enum(screenApps)).max(4).refine(items=>new Set(items).size===items.length),
   auto:z.boolean(),
@@ -43,6 +53,11 @@ export const screenSettings=z.object({
   apps:appConfig.optional(),
 }).strict();
 export const screenTrial=z.object({settings:screenSettings.nullable(),app:z.enum(screenApps).optional()}).strict();
+export const screenRender=z.object({
+  settings:screenSettings.pick({enabled:true,layout:true,theme:true,title:true,message:true,brightness:true,flipped:true}),
+  scene:screenScene.optional(),
+}).strict();
+export type ScreenRender=z.infer<typeof screenRender>;
 export type ScreenSettings=z.infer<typeof screenSettings>;
 export const screenDefaults:ScreenSettings={enabled:true,layout:'metrics',theme:'ember',title:'IGAM3 M1',message:'',
   brightness:65,flipped:true,defaultSeconds:60};
@@ -52,5 +67,6 @@ export const screenStatus=z.object({
   trialUntil:z.number().nullable().optional(),
   app:z.enum(screenApps).nullable().optional(),
   appSources:z.partialRecord(z.enum(screenApps),z.enum(['available','idle','missing'])).optional(),
+  appReadings:z.partialRecord(z.enum(screenApps),z.object({at:seconds,origin:z.enum(['local','peer'])})).optional(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};

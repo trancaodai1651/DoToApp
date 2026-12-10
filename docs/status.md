@@ -1,5 +1,9 @@
 # Trạng thái DotoApp
 
+## Màn hình USB dùng dữ liệu trực tiếp
+
+- Hai chế độ của trình chỉnh dùng chung bộ vẽ Ubuntu. Canvas dùng đúng khung USB khi khớp cảnh đang phát và vẽ riêng bản chỉnh sửa với cảm biến A/B. Worker nhận số liệu ứng dụng đã lọc từ máy còn lại qua host-agent. Đã bổ sung thiết lập status line trên máy nguồn, tuyên bố nguồn cũ khi ứng dụng ngừng hoạt động. [Runbook](runbooks/usb-screen.md)
+
 ## Màn hình ứng dụng và kết nối không dây IGAM3 M1
 
 - Bổ sung màn hình Claude Code, Codex, Antigravity và Spotify/MPRIS cho trình USB. Xem thử và tự luân phiên theo dữ liệu thật. Khi thiếu nguồn, hiển thị rõ trạng thái. [Runbook màn hình USB](runbooks/usb-screen.md)

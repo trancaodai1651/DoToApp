@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState,type ChangeEvent,type DragEvent,type PointerEvent } from 'react';
 import { api } from './api.js';
-import { emberThemes,screenAppDefaults,screenApps,screenAssetBytes,screenDefaults,type ScreenApp,type ScreenAsset,type ScreenOverlay,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
+import { emberThemes,screenAppDefaults,screenApps,screenAssetBytes,screenDefaults,type ScreenApp,type ScreenAsset,type ScreenOverlay,type ScreenRender,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
 import studio from '../../infra/usb-screen/themes/studio.json' with {type:'json'};
 import ember from '../../infra/usb-screen/themes/ember.json' with {type:'json'};
 import aurora from '../../infra/usb-screen/themes/aurora.json' with {type:'json'};
@@ -21,6 +21,7 @@ const labels={DISPLAYING:'Đang hiển thị',OFF:'Đã tắt',DISCONNECTED:'M�
 const appLabels={claude:'Claude Code',codex:'Codex',antigravity:'Antigravity',music:'Spotify / Nhạc'};
 const appDetails={claude:'Token, chi phí phiên và hạn mức khi có dữ liệu.',codex:'Token phiên và hạn mức quan sát được.',
   antigravity:'Token, ngữ cảnh và hạn mức từ status line của CLI.',music:'Bài hát, nghệ sĩ và tiến độ từ trình phát trên Ubuntu.'};
+const readingClock=new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
 const sample:Record<string,string>={'cpu.load':'34','cpu.temp':'48','cpu.name':'Intel N100','cpu.power':'—','cpu.clock':'2.8',
   'cpu.threads':'4','cpu.loadmax':'48','ram.load':'39','ram.used':'6.2','ram.total':'16','disk.free':'128','sys.uptime':'4h 12m',
   'net.down':'2.4 MB/s','net.up':'110 KB/s',time:'15:04',date:'10 Tháng 12'};
@@ -90,6 +91,7 @@ function widgetBox(w:Widget) {
 
 export function UsbScreens() {
   const [node,setNode]=useState<'master'|'backup'>('master');
+  const [live,setLive]=useState(false);
   return <section className="screen-studio">
     <header className="studio-header">
       <div><h2>Trình chỉnh màn hình</h2><p>Chọn máy để quản lý nội dung trên màn hình 480 × 320.</p></div>
@@ -98,19 +100,20 @@ export function UsbScreens() {
           <button key={id} aria-pressed={node===id} onClick={()=>setNode(id)}>{name}</button>)}
       </div>
     </header>
-    <div hidden={node!=='master'}><UsbScreen node="master" name="Máy A" active={node==='master'}/></div>
-    <div hidden={node!=='backup'}><UsbScreen node="backup" name="Máy B" active={node==='backup'}/></div>
+    <div hidden={node!=='master'}><UsbScreen node="master" name="Máy A" active={node==='master'} live={live} setLive={setLive}/></div>
+    <div hidden={node!=='backup'}><UsbScreen node="backup" name="Máy B" active={node==='backup'} live={live} setLive={setLive}/></div>
   </section>;
 }
 
-function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) {
+function UsbScreen({node,name,active,live,setLive}:{node:string;name:string;active:boolean;live:boolean;setLive:(value:boolean)=>void}) {
   const route='/usb-screens/'+node;
   const [current,setCurrent]=useState<ScreenSnapshot>();
   const [assets,setAssets]=useState<ScreenAsset[]>([]);
   const [draft,setDraft]=useState<ScreenSettings>();
   const [selected,setSelected]=useState('');
   const [layer,setLayer]=useState<number>();
-  const [live,setLive]=useState(false);
+  const [canvas,setCanvas]=useState<{key:string;scene?:string;preview:string}>();
+  const [canvasError,setCanvasError]=useState('');
   const [library,setLibrary]=useState<'theme'|'media'>('theme');
   const [busy,setBusy]=useState('');
   const [error,setError]=useState('');
@@ -121,15 +124,23 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
   const settings=draft??current?.settings??screenDefaults;
   const appConfig=settings.apps??screenAppDefaults;
   const playlist=settings.playlist??[];
-  const scene=playlist.find(item=>item.id===selected)??playlist.find(item=>item.id===settings.defaultScene)??playlist[0];
-  const theme=scene?.kind==='theme'?themes[scene.theme]:undefined;
-  const asset=scene?.kind==='media'?assets.find(item=>item.id===scene.asset):undefined;
   const status=current?.status;
+  const scene=playlist.find(item=>item.id===selected)??(!draft&&status?.applied?.playlist?.length?
+    playlist.find(item=>item.id===status.scene):undefined)??playlist.find(item=>item.id===settings.defaultScene)??playlist[0];
+  const theme=scene?.kind==='theme'?themes[scene.theme]:undefined;
   const actual=playlist.indexOf(scene!);
   const trial=status?.trialUntil&&status.trialUntil>Date.now();
   const pending=!trial&&status?.applied&&JSON.stringify(status.applied)!==JSON.stringify(current?.settings);
   const defaultSeconds=settings.defaultSeconds??60;
   const overlay=scene?.kind==='media'&&layer!==undefined?scene.overlays?.[layer]:undefined;
+  const exact=!!current?.preview&&status?.state==='DISPLAYING'&&!status.app&&!draft&&!pending&&!trial&&
+    (status.scene??undefined)===scene?.id;
+  const renderKey=!active||!current||live||exact?'':JSON.stringify({
+    scene,settings:{enabled:true,layout:settings.layout,theme:settings.theme,title:settings.title,message:settings.message,
+      brightness:settings.brightness,flipped:settings.flipped},
+  } satisfies ScreenRender);
+  const canvasFrame=exact?current?.preview:canvas&&canvas.scene===scene?.id?canvas.preview:
+    status&&!status.app&&(status.scene??undefined)===scene?.id?current?.preview:undefined;
   useEffect(()=>{
     if (!active) return;
     let running=true,polling=false;
@@ -143,9 +154,30 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     void poll();
     void api<ScreenAsset[]>(route+'/assets').then(items=>{if (running) setAssets(items);})
       .catch(err=>{if (running) setError(err.message);});
-    const timer=window.setInterval(()=>void poll(),3000);
+    const timer=window.setInterval(()=>void poll(),2000);
     return ()=>{running=false;window.clearInterval(timer);};
   },[route,active]);
+  useEffect(()=>{
+    if (!renderKey) return;
+    const controller=new AbortController();
+    let busy=false;
+    function draw() {
+      if (busy) return;
+      busy=true;
+      const input=JSON.parse(renderKey) as ScreenRender;
+      void api<{preview:string}>(route+'/render',input,controller.signal).then(value=>{
+        if (!controller.signal.aborted) {setCanvas({key:renderKey,scene:input.scene?.id,preview:value.preview});setCanvasError('');}
+      }).catch(reason=>{if (!controller.signal.aborted&&reason.status!==409) setCanvasError(reason.message);})
+        .finally(()=>{busy=false;});
+    }
+    const first=window.setTimeout(draw,150);
+    const timer=window.setInterval(draw,2000);
+    return ()=>{controller.abort();window.clearTimeout(first);window.clearInterval(timer);};
+  },[route,renderKey]);
+  useEffect(()=>{
+    drag.current=undefined;
+    setLayer(undefined);
+  },[scene?.id]);
   function edit(update:Partial<ScreenSettings>) {setDraft({...settings,...update});}
   function updateApps(update:Partial<typeof appConfig>) {edit({apps:{...appConfig,...update}});}
   function pick(id:string) {setSelected(id);setLayer(undefined);setLive(false);}
@@ -264,6 +296,8 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
       <div className="app-screens-body">
         <div className="app-screen-grid">{screenApps.map(app=>{
           const readiness=status?.appSources?.[app];
+          const reading=status?.appReadings?.[app];
+          const origin=reading?.origin==='local'?name:node==='master'?'Máy B':'Máy A';
           return <div key={app} className="app-screen-option">
             <label className="studio-toggle"><input type="checkbox" disabled={!current||!!busy}
               checked={appConfig.sources.includes(app)} onChange={event=>updateApps({
@@ -274,6 +308,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
                 readiness==='idle'?'Có dữ liệu cũ':readiness==='missing'?'Chưa có dữ liệu':'Chưa kiểm tra'}</small>
               <button disabled={!current||!!busy||!!loadError} onClick={()=>void preview(false,app)}>Xem thử</button>
             </div>
+            {reading&&<small>{origin} · {readingClock.format(reading.at*1000)}</small>}
           </div>;
         })}</div>
         <div className="app-screen-timing">
@@ -288,7 +323,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     </details>
     <div className="studio-grid">
       <section className="studio-card studio-library">
-        <div className="studio-card-head"><h3>Thư viện</h3>
+          <div className="studio-card-head"><h3>Thư viện</h3>
           <div className="studio-switch"><button aria-pressed={library==='theme'} onClick={()=>setLibrary('theme')}>Theme Ember</button>
             <button aria-pressed={library==='media'} onClick={()=>setLibrary('media')}>Ảnh & GIF</button></div>
         </div>
@@ -319,34 +354,29 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
             <button onClick={()=>addOverlay('clock')} disabled={(scene.overlays?.length??0)>=8}>＋ Đồng hồ</button>
           </div>}
           <div className="studio-stage">
-            {(live||!scene)?current?.preview?<img alt={'Khung hình USB '+name} src={'data:image/png;base64,'+current.preview}/>:<p>Chưa có khung hình</p>:
+            {live?current?.preview?<img alt={'Khung hình USB '+name} src={'data:image/png;base64,'+current.preview}/>:<p>Chưa có khung hình</p>:
               <svg ref={svg} viewBox="0 0 480 320" aria-label="Canvas bố cục" className="studio-canvas"
                 onPointerMove={dragging} onPointerCancel={()=>{drag.current=undefined;}} onPointerUp={()=>{drag.current=undefined;}}
                 style={{background:theme?.bg??'#0a0c13'}}>
+                {canvasFrame?<image data-testid="node-rendered-canvas" width="480" height="320" href={'data:image/png;base64,'+canvasFrame}/>:
+                  <text x="240" y="160" textAnchor="middle" fill="#c2cee5" fontSize="13">{canvasError||'Đang tải khung từ '+name+'…'}</text>}
                 {theme?.widgets.map((w,i)=>{
                   const pos=position(i),{left,width,height}=widgetBox(w);
-                  const scale=scene.kind==='theme'?scene.positions[i]?.scale??1:1;
+                  const scale=scene?.kind==='theme'?scene.positions[i]?.scale??1:1;
                   return <g key={i} transform={'translate('+pos.x+' '+pos.y+') scale('+scale+')'} onPointerDown={e=>start(e,i)}>
-                    {artwork(w,theme,node+'-canvas-'+i)}
-                    {(layer===i||w.type!=='glow'&&w.type!=='rect')&&<rect x={left} width={width} height={height}
+                    {(layer===i||w.type!=='glow')&&<rect x={left} width={width} height={height}
                       fill="transparent" stroke={layer===i?'#7df9d4':'transparent'} strokeWidth="1" strokeDasharray="4 3"/>}
                   </g>;
                 })}
-                {scene.kind==='media'&&<g onPointerDown={e=>start(e,-1)}>
-                  <image href={imageUrl(asset)} x={scene.x} y={scene.y} width={scene.width} height={scene.height}
-                    preserveAspectRatio={scene.fit==='cover'?'xMidYMid slice':'xMidYMid meet'}/>
+                {scene?.kind==='media'&&<g onPointerDown={e=>start(e,-1)}>
                   <rect x={scene.x} y={scene.y} width={scene.width} height={scene.height} fill="transparent" stroke="#7df9d4"
                     strokeDasharray="4 3"/>
                 </g>}
-                {scene.kind==='media'&&scene.overlays?.map((item,i)=><g key={item.id} onPointerDown={e=>start(e,i)}>
+                {scene?.kind==='media'&&scene.overlays?.map((item,i)=><g key={item.id} onPointerDown={e=>start(e,i)}>
                   <rect x={item.x} y={item.y} width={item.width} height={item.height} fill="transparent"
                     stroke={layer===i?'#7df9d4':'transparent'} strokeDasharray="4 3"/>
-                  <text x={item.x} y={item.y} dominantBaseline="hanging" fill={item.color} fontWeight="600"
-                    stroke="#161923" strokeWidth="1" paintOrder="stroke"
-                    fontSize={Math.min(item.height,item.width/(Math.max(1,item.kind==='clock'?8:item.text.length)*.53))}>
-                    {item.kind==='clock'?'15:04:28':item.text}</text>
                 </g>)}
-                {layer!==undefined&&(()=>{
+                {scene&&layer!==undefined&&(()=>{
                   const widget=theme?.widgets[layer], pos=position(layer);
                   const shape=widget?widgetBox(widget):scene.kind==='media'?overlay??scene:undefined;
                   if (!shape) return null;
@@ -358,7 +388,11 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
                 })()}
               </svg>}
           </div>
-          <footer className="studio-stage-foot"><span>480 × 320 px</span><span>{live?'Khung gần nhất từ máy':scene?'Kéo nội dung trực tiếp để di chuyển':'Thêm một theme hoặc ảnh để bắt đầu'}</span></footer>
+          <footer className="studio-stage-foot"><span>480 × 320 px · {name}</span>
+            <span>{live?'Khung gần nhất gửi qua USB':exact?'Cùng khung đang phát · kéo để chỉnh':
+              canvasError|| (renderKey&&canvas?.key!==renderKey?'Đang vẽ khung chỉnh sửa':'Khung chỉnh sửa do máy vẽ')}</span>
+            {!live&&selected&&<button onClick={()=>pick('')}>Theo cảnh đang phát</button>}
+          </footer>
         </section>
         <section className="studio-card">
           <div className="studio-card-head"><h3>Danh sách phát {settings.rotate&&<small>{playlist.length}</small>}</h3>
