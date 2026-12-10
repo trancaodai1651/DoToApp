@@ -106,3 +106,9 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Edge qua domain mở được khung hình của cả hai trang bán hàng thật. Đã gửi phím tới TikTok Shop, đóng rồi mở lại cùng phiên và thử quyền điều khiển từ thêm một cửa sổ. Phép thử dùng trang trước đăng nhập, đã hủy các phiên thử.
 - Hai bộ cài chưa ký cùng commit đã qua đối chiếu kích thước và SHA-256. [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48432269263) xác minh Windows x64 và macOS Universal. Rust IPC trên Windows qua kiểm thử allowlist. Còn chờ nghiệm thu đăng nhập bằng app native trên hai hệ điều hành.
 - Còn cần đăng nhập shop thật để kiểm danh tính, quyền đọc, chọn shop và nghiệm thu đồng bộ sản phẩm/đơn. Bản nhập CSV tiếp tục phục vụ đối soát. Xem [phạm vi pilot](shop-browser-sync.md).
+
+### Worker đọc TikTok Shop sau khi lưu phiên
+
+- PostgreSQL production chưa có phiên TikTok Shop lúc bắt đầu kiểm tra. Hai worker báo sẵn sàng. Luồng mới yêu cầu hiển thị **Mã cửa hàng** trong **Thông tin người bán** lúc lưu phiên.
+- Chromium và PostgreSQL kiểm thử đã xác nhận worker chỉ chạy ở node sở hữu, đọc hai bảng tổng hợp khi client đã đóng, nhập lặp vẫn giữ hai mã duy nhất, và dừng với trạng thái sai shop khi mã đổi. Fixture không kết nối tới tài khoản thật.
+- Phạm vi hiện tại là các bảng nhận diện được trên trang đang xem. Chờ phiên thật để đối chiếu giao diện, số đơn và sản phẩm, quyền đọc và kết quả sau khi đóng DotoApp. Xem [phạm vi pilot](shop-browser-sync.md).

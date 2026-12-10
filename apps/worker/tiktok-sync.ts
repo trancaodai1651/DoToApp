@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto';
+import type { BrowserContext } from 'playwright';
+import { audit,transaction,type Database } from '../api/db.js';
+import type { Observation,ObservationModule } from '../../packages/adapters/tiktok-observations.js';
+import { openShopState,sealShopState,type StorageState } from './shop-state.js';
+import { readTikTokListing,TikTokViewError } from './tiktok-reader.js';
+
+type Claim={id:string;actor:string;sealed_state:Buffer};
+type Read={module:ObservationModule;state:string;records?:Observation[];observedAt?:string};
+type Open= (storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
+
+export async function runTikTokPilot(db:Database,node:string,key:Buffer,open:Open) {
+  const job=randomUUID();
+  const {rows:[claim]}=await db.query<Claim>(`WITH candidate AS (
+    SELECT s.id FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
+    WHERE s.owner_node=$1 AND s.platform='TIKTOK_SHOP' AND s.state='REVIEW' AND s.expires_at>now()
+    AND a.active AND a.role='ADMIN' AND s.pilot_due_at<=now()
+    AND (s.pilot_lease_until IS NULL OR s.pilot_lease_until<=now())
+    ORDER BY s.pilot_due_at,s.id FOR UPDATE OF s SKIP LOCKED LIMIT 1
+  ) UPDATE shop_browser_sessions s SET pilot_job=$2,pilot_lease_until=now()+interval '150 seconds',
+    pilot_attempt_at=now(),pilot_status='RUNNING'
+    FROM candidate c WHERE s.id=c.id RETURNING s.id,s.actor,s.sealed_state`,[node,job]);
+  if (!claim) return;
+
+  const reads:Read[]=[];
+  const binding=[claim.id,claim.actor,node,'TIKTOK_SHOP'];
+  let profile:Awaited<ReturnType<Open>>|undefined;
+  let status='RETRY';
+  let identity:ReturnType<typeof openShopState>['identity'];
+  let refreshed:Buffer|undefined;
+  try {
+    let checkpoint;
+    try {checkpoint=openShopState(key,binding,claim.sealed_state);}
+    catch {throw new TikTokViewError('NEEDS_LOGIN');}
+    identity=checkpoint.identity;
+    if (!identity) throw new TikTokViewError('NEEDS_PROFILE');
+    profile=await open(checkpoint.storage);
+    const page=profile.context.pages()[0]??await profile.context.newPage();
+    for (const module of ['ORDERS','PRODUCTS'] as const) {
+      try {
+        const records=await readTikTokListing(page,identity,module);
+        reads.push({module,state:records.length?'OBSERVED':'EMPTY',records,observedAt:new Date().toISOString()});
+      } catch (error) {
+        const state=error instanceof TikTokViewError?error.state:'RETRY';
+        if (state==='NEEDS_LOGIN'||state==='NEEDS_PROFILE'||state==='WRONG_SHOP') throw error;
+        reads.push({module,state});
+      }
+    }
+    status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
+      reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
+    if (status==='PARTIAL') refreshed=sealShopState(key,binding,{storage:await profile.context.storageState({indexedDB:true}),identity});
+  } catch (error) {
+    status=error instanceof TikTokViewError?error.state:'RETRY';
+    reads.length=0;
+  } finally {
+    await profile?.dispose();
+  }
+  const paused=['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP'].includes(status);
+  await transaction(db,async client=>{
+    // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
+    const {rows:[current]}=await client.query<{pilot_modules:Record<string,object>}>(`SELECT s.pilot_modules
+      FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
+      WHERE s.id=$1 AND s.owner_node=$2 AND s.pilot_job=$3 AND s.pilot_lease_until>now()
+      AND s.expires_at>now() AND s.state='REVIEW' AND a.active AND a.role='ADMIN' FOR UPDATE OF s,a`,[claim.id,node,job]);
+    if (!current) return;
+    const modules=current.pilot_modules;
+    for (const {module,state,records,observedAt} of reads) {
+      modules[module]={...modules[module],state,...(records?{count:records.length,successfulAt:observedAt}:{}),scope:'VISIBLE_PAGE'};
+      if (!records?.length||!identity||!observedAt) continue;
+      await client.query(`INSERT INTO shop_tiktok_observations(shop,module,remote_id,data,observed_at)
+        SELECT $1,$2,item->>'remoteId',item-'remoteId',$4 FROM jsonb_array_elements($3::jsonb) AS item
+        ORDER BY item->>'remoteId'
+        ON CONFLICT(shop,module,remote_id) DO UPDATE SET data=shop_tiktok_observations.data||EXCLUDED.data,observed_at=EXCLUDED.observed_at
+        WHERE shop_tiktok_observations.observed_at<=EXCLUDED.observed_at`,[identity.code,module,JSON.stringify(records),observedAt]);
+    }
+    await client.query(`UPDATE shop_browser_sessions SET pilot_status=$2,pilot_lease_until=NULL,
+      pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+interval '15 minutes' END,
+      pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,
+      sealed_state=COALESCE($6,sealed_state),expires_at=CASE WHEN $6::bytea IS NULL THEN expires_at ELSE now()+interval '7 days' END
+      WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null]);
+    await audit(client,claim.actor,'TIKTOK_BROWSER_PILOT',job,{status,modules});
+  });
+}

@@ -5,9 +5,9 @@
 | Nhóm | TikTok Shop | Shopee |
 | --- | --- | --- |
 | Đăng nhập trình duyệt | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu |
-| Ngữ cảnh shop và vai trò | Chờ phiên shop thật để kiểm ID và quyền | Chờ phiên shop thật để kiểm ID và quyền |
-| Đơn hàng | CSV đối soát. Pilot thật 449 mã đơn trong [trạng thái](status.md) | Parser CSV và fixture. Còn thiếu pilot thật |
-| Sản phẩm, tồn hiển thị, kho và tài chính | Chưa đọc từ trình duyệt | Chưa đọc từ trình duyệt |
+| Ngữ cảnh shop và vai trò | Worker kiểm mã cửa hàng từ Hồ sơ người bán. Đã kiểm bằng fixture | Chờ phiên shop thật để kiểm ID và quyền |
+| Đơn hàng | CSV đối soát, pilot thật 449 mã đơn. Lịch đọc DOM đã kiểm bằng fixture | Parser CSV và fixture. Còn thiếu pilot thật |
+| Sản phẩm, tồn hiển thị, kho và tài chính | Đã thử đọc mã sản phẩm trên bảng DOM mẫu. Tồn hiển thị, kho và tài chính còn mở | Chưa đọc từ trình duyệt |
 | Flash Sale và voucher | Có nghiệp vụ nội bộ. Chưa xác minh đọc dữ liệu UI | Chưa xác minh đọc dữ liệu UI |
 | Ads, affiliate, hiệu suất, chăm sóc khách hàng và logistics | Chưa nghiệm thu dữ liệu hay quyền | Chưa nghiệm thu dữ liệu hay quyền |
 
@@ -25,6 +25,7 @@ API `/capabilities` và màn hình đối soát công bố phạm vi hiện có.
 
 - Quản trị mở **Kho & Đơn → Shop → Mở đăng nhập**. Khung hình và thao tác đi qua HTTPS same-origin hoặc IPC JSON Tauri, sau đó qua host-agent riêng trên Tailscale tới Unix socket của worker. Mỗi lượt đọc hoặc thao tác tra owner trong PostgreSQL. Browser automation và phiên xem dùng cùng máy chủ được ghi trong registry.
 - Phiên tương tác hết hạn sau 20 phút. Chuyển cửa sổ điều khiển cần chờ lease tối đa 20 giây. Đóng client vẫn giữ Chromium trên worker trong thời hạn này. Worker khởi động lại có thể cần đăng nhập lại. Phiên tương tác chưa hỗ trợ tiếp quản chéo node.
-- Nút **Lưu phiên để xác minh shop** chỉ khả dụng trong luồng tương tác. Worker kiểm vùng trang Seller Center, mã hóa state bằng AES-256-GCM với khóa riêng từng node, rồi chuyển phiên sang **Chờ xác minh shop và quyền đọc**. Checkpoint này hết hạn sau 24 giờ. Vùng tải tạm của Chromium nằm trên RAM. Khung JPEG chỉ truyền trực tiếp trong phản hồi xác thực `no-store`.
-- Pilot mở trang đăng nhập thật; còn cần chủ shop đăng nhập một shop mỗi sàn. Nghiệm thu tiếp theo cần xác minh ID và vai trò trong UI, kiểm xuất sản phẩm và đơn gần đây, rồi mới bật worker đọc dữ liệu. Hiện chưa có tác vụ đồng bộ sản phẩm hoặc đơn sau khi lưu phiên.
+- Khi kết nối TikTok Shop, chọn shop trong Seller Center rồi mở **Hồ sơ người bán → Thông tin người bán** để thấy **Mã cửa hàng** trước khi bấm **Lưu phiên để xác minh shop**. Nút lưu mã hóa state bằng AES-256-GCM với khóa riêng của node. Checkpoint chờ xác minh hết hạn sau 24 giờ. Vùng tải tạm nằm trên RAM, và JPEG chỉ truyền trực tiếp qua phản hồi xác thực `no-store`. [Hướng dẫn mã cửa hàng](https://seller-my.tiktok.com/university/essay?knowledge_id=7648084575536912&lang=en)
+- Sau khi lưu, worker của phiên tự lấy lịch trong PostgreSQL và mở ngữ cảnh chỉ đọc. Nó đối chiếu mã cửa hàng trước và sau khi đọc từng bảng đơn hàng/sản phẩm, rồi ghi quan sát theo mã shop và mã bản ghi. Bảng hiện tại là phạm vi pilot. Lượt tiếp theo chạy sau 15 phút. Lượt thành công gia hạn checkpoint lên 7 ngày. Nếu cần đăng nhập lại, thiếu hồ sơ hoặc sai mã cửa hàng, worker dừng lịch phiên đó. Cần mở phiên mới trên đúng shop.
+- Dữ liệu quan sát dùng các trường đã nhận diện trong bảng, lưu mã cùng tên sản phẩm hoặc trạng thái nếu hiển thị rõ. Dữ liệu thiếu trong một lượt vẫn giữ nguyên. Chưa nghiệm thu phân trang, biến thể, dòng đơn, bộ lọc thời gian, export, watermark và cấp vai trò chi tiết. Sổ tồn chỉ thay đổi qua luồng nhập đơn riêng. [Quản lý sản phẩm](https://seller-vn.tiktok.com/university/essay?knowledge_id=10008556&lang=vi-VN) · [Xuất đơn hàng](https://seller-vn.tiktok.com/university/essay?knowledge_id=885076015728386&lang=en)
 - Mô tả cấu hình và kiểm tra trong [runbook trình duyệt shop](runbooks/shop-browser.md).

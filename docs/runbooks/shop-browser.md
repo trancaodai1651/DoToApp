@@ -10,5 +10,6 @@
 ## Nghiệm thu trong DotoApp
 
 - Đăng nhập DotoApp bằng tài khoản quản trị, mở **Kho & Đơn → Shop**. Mở lần lượt TikTok Shop và Shopee, kiểm đúng hostname và tương tác được. Đóng cửa sổ, chờ tối đa 20 giây, mở lại cùng phiên. Thử tài khoản thiếu quyền và API origin khác.
-- Chủ shop tự nhập mật khẩu, QR, OTP hoặc CAPTCHA trên trang nền tảng. Khi đã vào trang quản lý, bấm **Lưu phiên để xác minh shop**. Ghi lại thời điểm, nền tảng và trạng thái. Giữ thông tin đăng nhập, state và dữ liệu đơn thật ngoài log và ảnh chụp.
+- Chủ shop tự nhập mật khẩu, QR, OTP hoặc CAPTCHA trên trang nền tảng. Với TikTok Shop, chọn đúng shop rồi tới **Hồ sơ người bán → Thông tin người bán** và để **Mã cửa hàng** hiện trên màn hình trước khi bấm **Lưu phiên để xác minh shop**. Ghi lại thời điểm, nền tảng và trạng thái. Giữ thông tin đăng nhập, state và dữ liệu đơn thật ngoài log và ảnh chụp.
+- Đóng DotoApp sau khi lưu rồi xem kết quả khi mở lại. Mục Shop hiển thị lần thử, số đọc từng nhóm và tác vụ. Với tài khoản TikTok Shop thật, đối chiếu số và mã quan sát với bảng đang hiển thị của chính shop trước khi nâng capability. Trạng thái **Đã đồng bộ một phần** chỉ áp dụng cho trang mà worker xác minh được.
 - Khi trang sàn từ chối hoặc yêu cầu xác thực lại, xử lý xác thực trong cửa sổ của sàn. Khi worker cũ mất truy cập, chờ worker trở lại hoặc hủy phiên rồi mở phiên mới. Ghi rõ lần thử tài khoản thật riêng với phép thử trước đăng nhập và fixture.

@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { randomBytes,randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { chromium } from 'playwright';
 import { browserAction } from '../packages/contracts/shop-browser.js';
 import { sellerDestination } from '../apps/worker/shop-egress.js';
+import { database } from '../apps/api/db.js';
+import { migrate } from '../apps/api/migrate.js';
+import { setAccount } from '../apps/api/identity.js';
+import { openShopState,sealShopState } from '../apps/worker/shop-state.js';
+import { runTikTokPilot } from '../apps/worker/tiktok-sync.js';
+import { parseObservations } from '../packages/adapters/tiktok-observations.js';
 
 test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác của người dùng',()=>{
   assert.equal(sellerDestination('TIKTOK_SHOP','seller-vn.tiktok.com:443'),'seller-vn.tiktok.com');
@@ -15,4 +23,76 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(browserAction.safeParse({...action,gesture:{type:'text',text:'fixture'}}).success,true);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'click',x:1200,y:0}}).success,false);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'goto',url:'https://example.invalid'}}).success,false);
+});
+
+test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{
+  const key=randomBytes(32);
+  const binding=[randomUUID(),'fixture','master','TIKTOK_SHOP'];
+  const state={storage:{cookies:[],origins:[]},identity:{code:'VN123ABC',url:'https://seller-vn.tiktok.com/fixture-profile'}};
+  const saved=sealShopState(key,binding,state);
+  assert.deepEqual(openShopState(key,binding,saved),state);
+  assert.throws(()=>openShopState(key,[binding[0]!,'fixture','backup','TIKTOK_SHOP'],saved));
+  assert.throws(()=>parseObservations('ORDERS',[['ID đơn hàng: 10000000\nID đơn hàng: 10000001','','Đã giao']]));
+});
+
+test('worker đọc hai bảng TikTok qua Chromium, kiểm mã shop và lặp lại không trùng',{
+  skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:70_000,
+},async()=>{
+  const url=new URL(process.env.TEST_DATABASE_URL!);
+  const admin=new pg.Pool({connectionString:url.href});
+  const name='doto_tiktok_'+randomUUID().replaceAll('-','');
+  await admin.query('CREATE DATABASE '+name);
+  url.pathname='/'+name;
+  process.env.DATABASE_URL=url.href;
+  const db=database();
+  let browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;
+  try {
+    await migrate(db);
+    await setAccount(db,'fixture','integration-only fixture!','ADMIN');
+    const key=randomBytes(32),id=randomUUID();
+    const origin='https://seller-vn.tiktok.com';
+    const sealed=sealShopState(key,[id,'fixture','master','TIKTOK_SHOP'],{storage:{cookies:[],origins:[]},
+      identity:{code:'VN123ABC',url:origin+'/account/profile'}});
+    await db.query(`INSERT INTO shop_browser_sessions(id,actor,owner_node,platform,state,sealed_state)
+      VALUES($1,'fixture','master','TIKTOK_SHOP','REVIEW',$2)`,[id,sealed]);
+    browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
+    let code='VN123ABC',orderState='Đang giao';
+    const open=async()=>{
+      const context=await browser!.newContext();
+      const documents:Record<string,string>={
+        '/account/profile':'<div>Shop Code: <span>'+code+'</span></div>',
+        '/product/manage':`<table><tr><th>ID sản phẩm</th><th>Tên sản phẩm</th></tr><tr><td>10000000</td><td>Sản phẩm mẫu</td></tr></table>`,
+        '/order':`<table><tr><th>Order ID</th><th>Order Status</th><th>Người nhận</th></tr><tr><td>20000000</td><td>${orderState}</td><td>Người nhận mẫu</td></tr></table>`,
+      };
+      await context.route('**/*',async route=>{
+        const request=new URL(route.request().url());
+        const body=request.origin===origin?documents[request.pathname]:undefined;
+        if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
+        else await route.abort();
+      });
+      return {context,dispose:()=>context.close()};
+    };
+    const ready=()=>db.query('UPDATE shop_browser_sessions SET pilot_due_at=now() WHERE id=$1',[id]);
+    await runTikTokPilot(db,'backup',key,async()=>{assert.fail('Worker khác owner không được đọc.');});
+    await runTikTokPilot(db,'master',key,open);
+    let result=await db.query(`SELECT pilot_status,pilot_shop FROM shop_browser_sessions WHERE id=$1`,[id]);
+    assert.deepEqual(result.rows,[{pilot_status:'PARTIAL',pilot_shop:'VN123ABC'}]);
+    orderState='Đã giao';
+    await ready();
+    await runTikTokPilot(db,'master',key,open);
+    result=await db.query('SELECT module,remote_id,data FROM shop_tiktok_observations ORDER BY module');
+    assert.deepEqual(result.rows,[{module:'ORDERS',remote_id:'20000000',data:{status:'Đã giao'}},
+      {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu'}}]);
+    code='VN789ABC';
+    await ready();
+    await runTikTokPilot(db,'master',key,open);
+    result=await db.query('SELECT pilot_status,pilot_due_at FROM shop_browser_sessions WHERE id=$1',[id]);
+    assert.deepEqual(result.rows,[{pilot_status:'WRONG_SHOP',pilot_due_at:null}]);
+    assert.equal((await db.query('SELECT count(*)::int AS total FROM shop_tiktok_observations')).rows[0].total,2);
+  } finally {
+    await browser?.close();
+    await db.end();
+    await admin.query('DROP DATABASE '+name);
+    await admin.end();
+  }
 });

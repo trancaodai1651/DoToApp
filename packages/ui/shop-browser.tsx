@@ -1,13 +1,30 @@
 import { useEffect,useRef,useState,type KeyboardEvent,type PointerEvent } from 'react';
 import { api,ApiError } from './api.js';
 import { browserViewport,type BrowserAction,type BrowserGesture,type ShopBrowserFrame,
-  type ShopBrowserSession,type ShopPlatform } from '../contracts/shop-browser.js';
+  type ShopBrowserSession,type ShopPlatform,type TikTokPilot } from '../contracts/shop-browser.js';
 
 const platforms={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
 type Session=ShopBrowserSession & {online:boolean};
 type BrowserRegistry={available:boolean;sessions:Session[]};
 const time=new Intl.DateTimeFormat('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit',timeZone:'Asia/Ho_Chi_Minh'});
 const keys=new Set(['Tab','Enter','Escape','Backspace','Delete','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown']);
+const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'Đã đồng bộ một phần',NEEDS_PROFILE:'Cần lưu từ Thông tin người bán',
+  NEEDS_LOGIN:'Cần đăng nhập lại',WRONG_SHOP:'Mã cửa hàng đã thay đổi',UI_CHANGED:'Giao diện cần kiểm tra',RETRY:'Đang chờ thử lại',DENIED:'Thiếu quyền đọc'};
+const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại'};
+
+function TikTokProgress({pilot}:{pilot:TikTokPilot}) {
+  return <div className="table-scroll">
+    <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
+    <table><thead><tr><th>Phạm vi trang hiện tại</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
+      {(['ORDERS','PRODUCTS'] as const).map(module=>{
+        const result=pilot.modules[module];
+        return <tr key={module}><th scope="row">{module==='ORDERS'?'Đơn hàng':'Sản phẩm'}</th>
+          <td>{result?readStatus[result.state]:'Chưa có kết quả'}</td>
+          <td>{result?.successfulAt?time.format(new Date(result.successfulAt))+' · '+result.count+' bản ghi':'—'}</td></tr>;
+      })}
+    </tbody></table>
+  </div>;
+}
 
 function SellerWindow({session,close,update}:{session:Session;close:()=>void;update:()=>void}) {
   const [controller]=useState(()=>crypto.randomUUID());
@@ -116,6 +133,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
       <button onClick={close}>Đóng cửa sổ</button>
     </div>
     <p id="shop-browser-guide">Chọn ô trên trang của sàn để nhập, hoặc mở mã QR và quét bằng điện thoại. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
+    {platform==='TIKTOK_SHOP'&&<p>Sau khi đăng nhập, mở <strong>Hồ sơ người bán → Thông tin người bán</strong> để thấy mã cửa hàng rồi lưu phiên.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {frame?.frame?<img ref={surface} className="shop-browser-frame" draggable={false} tabIndex={0} alt={'Trang Seller Center của '+platforms[platform]}
       aria-describedby="shop-browser-guide" src={'data:image/jpeg;base64,'+frame.frame} onPointerDown={pointer} onPointerUp={pointer}
@@ -169,12 +187,12 @@ export function ShopBrowser() {
     </div>
     {registry&&!registry.available&&<p role="status">Worker trình duyệt đang ngoại tuyến.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
-    {registry?.sessions.map(item=><div className="shop-browser-bar" key={item.id}>
-      <span><strong>{platforms[item.platform]}</strong> · {item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
+    {registry?.sessions.map(item=><div key={item.id}><div className="shop-browser-bar">
+      <span><strong>{platforms[item.platform]}</strong> · {item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
       <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
-    </div>)}
+    </div>{item.pilot&&<TikTokProgress pilot={item.pilot}/>}</div>)}
     {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
   </section>;
 }

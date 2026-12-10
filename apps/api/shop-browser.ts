@@ -12,8 +12,11 @@ export class ShopBrowser {
 
   async list(actor:string) {
     const [nodes,{rows}]=await Promise.all([this.hosts.browserNodes(),this.db.query<Session>(
-      `SELECT ${columns} FROM shop_browser_sessions WHERE actor=$1 AND expires_at>now() ORDER BY created_at`,[actor])]);
-    return {available:nodes.length>0,sessions:rows.map(row=>({...publicSession(row),online:nodes.includes(row.node)}))};
+      `SELECT ${columns},CASE WHEN pilot_status IS NOT NULL THEN jsonb_build_object('state',pilot_status,'job',pilot_job,
+      'attemptedAt',pilot_attempt_at,'shop',pilot_shop,'modules',pilot_modules) END AS pilot
+      FROM shop_browser_sessions WHERE actor=$1 AND expires_at>now() ORDER BY created_at`,[actor])]);
+    return {available:nodes.length>0,sessions:rows.map(row=>({...publicSession(row),online:nodes.includes(row.node),
+      ...(row.pilot?{pilot:row.pilot}:{})}))};
   }
 
   async create(actor:string,platform:ShopPlatform) {

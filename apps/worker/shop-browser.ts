@@ -1,4 +1,3 @@
-import { createCipheriv,randomBytes } from 'node:crypto';
 import { access,chmod,lstat,mkdtemp,readFile,rm,unlink } from 'node:fs/promises';
 import { createServer,type IncomingMessage,type ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -10,6 +9,9 @@ import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
+import { readShopIdentity } from './tiktok-reader.js';
+import { sealShopState,type StorageState } from './shop-state.js';
+import { runTikTokPilot } from './tiktok-sync.js';
 
 type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;dispose:()=>Promise<void>};
 const limit=2;
@@ -32,7 +34,7 @@ function send(res:ServerResponse,status:number,value:unknown) {
   res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'}).end(JSON.stringify(value));
 }
 
-async function launch(platform:ShopPlatform):Promise<Profile> {
+async function launch(platform:ShopPlatform,storage?:StorageState):Promise<Profile> {
   const tmp=await mkdtemp('/dev/shm/doto-seller-');
   let egress:Awaited<ReturnType<typeof shopEgress>>|undefined;
   let context:BrowserContext|undefined;
@@ -50,7 +52,8 @@ async function launch(platform:ShopPlatform):Promise<Profile> {
         FONTCONFIG_FILE:process.env.SHOP_BROWSER_FONTCONFIG},
       args:['--disable-breakpad','--disable-crash-reporter','--force-webrtc-ip-handling-policy=disable_non_proxied_udp']});
     const page=context.pages()[0]??await context.newPage();
-    await page.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
+    if (storage) await context.setStorageState(storage);
+    else await page.goto(sellerEntry[platform],{waitUntil:'commit',timeout:8500});
     const profile={context,closed:false,lease:0,lastFrame:0,dispose};
     context.on('close',()=>{profile.closed=true;});
     return profile;
@@ -145,19 +148,17 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       }
       if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
       if (value.action==='input') {await input(page,value.gesture);return {ok:true};}
-      if (!eligiblePage(platform,url)||await page.locator('input[type=password]:visible').count())
+      const identity=platform==='TIKTOK_SHOP'?await readShopIdentity(page):undefined;
+      if (platform==='TIKTOK_SHOP'&&!identity)
+        throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);
+      if ((!identity&&!eligiblePage(platform,url))||await page.locator('input[type=password]:visible').count())
         throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
-      const raw=Buffer.from(JSON.stringify(await profile.context.storageState({indexedDB:true})));
-      if (raw.length>4*1024*1024) throw new RuleError('Trạng thái phiên quá lớn.',413);
-      const nonce=randomBytes(12);
-      const cipher=createCipheriv('aes-256-gcm',key,nonce);
-      cipher.setAAD(Buffer.from(JSON.stringify([id,actor,node,platform])));
-      const ciphertext=Buffer.concat([cipher.update(raw),cipher.final()]);
-      raw.fill(0);
-      const sealed=Buffer.concat([nonce,cipher.getAuthTag(),ciphertext]);
+      const storage=await profile.context.storageState({indexedDB:true});
+      const sealed=sealShopState(key,[id,actor,node,platform],{storage,...(identity?{identity}:{})});
       await transaction(db,async client=>{
         const updated=await client.query(`UPDATE shop_browser_sessions SET state='REVIEW',sealed_state=$3,
-          expires_at=now()+interval '24 hours' WHERE id=$1 AND owner_node=$2 AND state='LOGIN' AND expires_at>now()`,[id,node,sealed]);
+          expires_at=now()+interval '24 hours',pilot_due_at=now()
+          WHERE id=$1 AND owner_node=$2 AND state='LOGIN' AND expires_at>now()`,[id,node,sealed]);
         if (!updated.rowCount) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',409);
         await audit(client,actor,'SHOP_BROWSER_SAVED',id,{platform});
       });
@@ -199,6 +200,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
   });
   await chmod(browserSocket,0o600);
   let maintenance:Promise<unknown>|undefined;
+  let sync:Promise<unknown>|undefined;
   const timer=setInterval(()=>{
     if (maintenance) return;
     maintenance=(async()=>{
@@ -210,6 +212,18 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         if (!result.rowCount&&!running.has(id)) await closeProfile(id);
       }
     })().catch(()=>console.error('Worker chưa kiểm tra được hạn phiên Seller Center.')).finally(()=>{maintenance=undefined;});
+    if (!sync&&slots<limit) {
+      sync=runTikTokPilot(db,node,key,async storage=>{
+        if (slots>=limit) throw new Error('Đã dùng hết chỗ trình duyệt.');
+        slots++;
+        try {
+          const profile=await launch('TIKTOK_SHOP',storage);
+          return {context:profile.context,dispose:async()=>{
+            try {await profile.dispose();} finally {slots--;}
+          }};
+        } catch (error) {slots--;throw error;}
+      }).catch(()=>console.error('Worker chưa cập nhật được pilot TikTok Shop.')).finally(()=>{sync=undefined;});
+    }
   },8000);
   timer.unref();
   return async()=>{
@@ -217,6 +231,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
     server.close();
     await Promise.allSettled(running.values());
     await maintenance;
+    await sync;
     await Promise.all([...profiles.keys()].map(closeProfile));
   };
 }

@@ -20,5 +20,8 @@ export const browserAction=z.discriminatedUnion('action',[
 ]);
 export type BrowserAction=z.infer<typeof browserAction>;
 export type BrowserGesture=z.infer<typeof browserGesture>;
-export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string};
+export type TikTokPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|'WRONG_SHOP'|'UI_CHANGED'|'RETRY'|'DENIED';
+export type TikTokPilot={state:TikTokPilotStatus;job:string;attemptedAt:string;shop:string|null;
+  modules:Partial<Record<'PRODUCTS'|'ORDERS',{state:'OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY';count?:number;successfulAt?:string}>>};
+export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;pilot?:TikTokPilot};
 export type ShopBrowserFrame={frame:string;host:string};
