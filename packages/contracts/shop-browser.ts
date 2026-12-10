@@ -5,6 +5,7 @@ export type ShopPlatform=z.infer<typeof shopPlatform>;
 export const browserViewport={width:1200,height:800};
 const point={x:z.number().int().min(0).max(browserViewport.width-1),y:z.number().int().min(0).max(browserViewport.height-1)};
 export const browserGesture=z.discriminatedUnion('type',[
+  z.object({type:z.literal('login'),field:z.enum(['account','password','switch-password'])}).strict(),
   z.object({type:z.literal('click'),...point}).strict(),
   z.object({type:z.literal('drag'),...point,to:z.object(point).strict()}).strict(),
   z.object({type:z.literal('scroll'),...point,delta:z.number().int().min(-900).max(900)}).strict(),
@@ -24,4 +25,5 @@ export type TikTokPilotStatus='RUNNING'|'PARTIAL'|'NEEDS_PROFILE'|'NEEDS_LOGIN'|
 export type TikTokPilot={state:TikTokPilotStatus;job:string;attemptedAt:string;shop:string|null;
   modules:Partial<Record<'PRODUCTS'|'ORDERS',{state:'OBSERVED'|'EMPTY'|'UI_CHANGED'|'DENIED'|'RETRY';count?:number;successfulAt?:string}>>};
 export type ShopBrowserSession={id:string;platform:ShopPlatform;state:'LOGIN'|'REVIEW';expiresAt:string;pilot?:TikTokPilot};
-export type ShopBrowserFrame={frame:string;host:string};
+export type ShopLoginControls={account:boolean;password:boolean;switchPassword:boolean};
+export type ShopBrowserFrame={frame:string;host:string;login?:ShopLoginControls};

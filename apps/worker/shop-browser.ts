@@ -12,6 +12,7 @@ import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
 import { readShopIdentity } from './tiktok-reader.js';
 import { sealShopState,type StorageState } from './shop-state.js';
 import { runTikTokPilot } from './tiktok-sync.js';
+import { shopLoginControls,useShopLoginControl } from './shop-login.js';
 
 type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;dispose:()=>Promise<void>};
 const limit=2;
@@ -63,8 +64,9 @@ async function launch(platform:ShopPlatform,storage?:StorageState):Promise<Profi
   }
 }
 
-async function input(page:Page,gesture:BrowserGesture) {
+async function input(page:Page,platform:ShopPlatform,gesture:BrowserGesture) {
   switch (gesture.type) {
+    case 'login': await useShopLoginControl(page,platform,gesture.field);break;
     case 'click': await page.mouse.click(gesture.x,gesture.y); break;
     case 'drag':
       await page.mouse.move(gesture.x,gesture.y);
@@ -144,10 +146,11 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         // Live JPEG exists only in memory until the authenticated response is sent.
         const image=await page.screenshot({type:'jpeg',quality:78,timeout:4500});
         if (image.length>1_250_000) throw new RuleError('Khung hình quá lớn.',502);
-        return {frame:image.toString('base64'),host:url.hostname};
+        const login=await shopLoginControls(page,platform);
+        return {frame:image.toString('base64'),host:url.hostname,...(login?{login}:{})};
       }
       if (!allowed) throw new RuleError('Trang ngoài phạm vi Seller Center.',409);
-      if (value.action==='input') {await input(page,value.gesture);return {ok:true};}
+      if (value.action==='input') {await input(page,platform,value.gesture);return {ok:true};}
       const identity=platform==='TIKTOK_SHOP'?await readShopIdentity(page):undefined;
       if (platform==='TIKTOK_SHOP'&&!identity)
         throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);

@@ -31,8 +31,11 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
   const [frame,setFrame]=useState<ShopBrowserFrame>();
   const [error,setError]=useState('');
   const [saving,setSaving]=useState(false);
+  const [focusing,setFocusing]=useState(false);
   const queue=useRef<Promise<unknown>>(Promise.resolve());
   const waiting=useRef(0);
+  const typed=useRef('');
+  const typingTimer=useRef<number|undefined>(undefined);
   const surface=useRef<HTMLImageElement>(null);
   const start=useRef<{x:number;y:number}|null>(null);
   const active=useRef(false);
@@ -66,14 +69,46 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
       if (!abort.signal.aborted) timer=window.setTimeout(()=>void refresh(),750);
     }
     void refresh();
-    return ()=>{active.current=false;abort.abort();window.clearTimeout(timer);};
+    return ()=>{
+      active.current=false;abort.abort();window.clearTimeout(timer);window.clearTimeout(typingTimer.current);typed.current='';
+    };
   },[id,controller]);
 
-  function send(gesture:BrowserGesture) {
-    if (saving||!frame?.frame||waiting.current>15) return;
-    void enqueue({action:'input',id,controller,gesture}).catch((failure:Error)=>{
+  function dispatch(gesture:BrowserGesture) {
+    return enqueue({action:'input',id,controller,gesture}).catch((failure:Error)=>{
       if (active.current) setError(failure.message);
     });
+  }
+
+  function flushTyping() {
+    window.clearTimeout(typingTimer.current);
+    typingTimer.current=undefined;
+    if (!typed.current) return;
+    const text=typed.current;
+    typed.current='';
+    return dispatch({type:'text',text});
+  }
+
+  function send(gesture:BrowserGesture) {
+    if (saving||focusing||!frame?.frame) return;
+    if (gesture.type==='text') {
+      if (typed.current.length+gesture.text.length>512) void flushTyping();
+      typed.current+=gesture.text;
+      if (typingTimer.current===undefined) typingTimer.current=window.setTimeout(()=>void flushTyping(),55);
+      return;
+    }
+    void flushTyping();
+    void dispatch(gesture);
+  }
+
+  async function focusLogin(field:'account'|'password'|'switch-password') {
+    setFocusing(true);setError('');
+    try {
+      await flushTyping();
+      await enqueue({action:'input',id,controller,gesture:{type:'login',field}});
+      if (field!=='switch-password') surface.current?.focus();
+    } catch (failure) {setError((failure as Error).message);}
+    finally {setFocusing(false);}
   }
 
   function point(clientX:number,clientY:number,element:HTMLElement) {
@@ -91,7 +126,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
     };
     image.addEventListener('wheel',scroll,{passive:false});
     return ()=>image.removeEventListener('wheel',scroll);
-  },[!!frame?.frame,saving]);
+  },[!!frame?.frame,saving,focusing]);
 
   function pointer(event:PointerEvent<HTMLImageElement>) {
     if (event.button!==0) return;
@@ -122,7 +157,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
 
   async function save() {
     setSaving(true);setError('');
-    try {if(await enqueue({action:'save',id,controller})) {close();update();}}
+    try {await flushTyping();if(await enqueue({action:'save',id,controller})) {close();update();}}
     catch (failure) {setError((failure as Error).message);}
     finally {setSaving(false);}
   }
@@ -132,7 +167,12 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
       <strong>{platforms[platform]}{frame?.host?' · '+frame.host:''}</strong>
       <button onClick={close}>Đóng cửa sổ</button>
     </div>
-    <p id="shop-browser-guide">Chọn ô trên trang của sàn để nhập, hoặc mở mã QR và quét bằng điện thoại. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
+    <p id="shop-browser-guide">Chọn ô tài khoản hoặc mật khẩu trên trang của sàn, nhập bằng bàn phím rồi bấm Đăng nhập trên trang đó. Nhấn Alt + Mũi tên xuống để thoát vùng điều khiển.</p>
+    {frame?.login&&<div className="shop-browser-bar" aria-label="Đăng nhập bằng tài khoản và mật khẩu">
+      {frame.login.account&&<button disabled={focusing||saving} onClick={()=>void focusLogin('account')}>Ô tài khoản</button>}
+      {frame.login.password&&<button disabled={focusing||saving} onClick={()=>void focusLogin('password')}>Ô mật khẩu</button>}
+      {frame.login.switchPassword&&<button disabled={focusing||saving} onClick={()=>void focusLogin('switch-password')}>Dùng mật khẩu</button>}
+    </div>}
     {platform==='TIKTOK_SHOP'&&<p>Sau khi đăng nhập, mở <strong>Hồ sơ người bán → Thông tin người bán</strong> để thấy mã cửa hàng rồi lưu phiên.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {frame?.frame?<img ref={surface} className="shop-browser-frame" draggable={false} tabIndex={0} alt={'Trang Seller Center của '+platforms[platform]}
@@ -145,7 +185,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
         const text=event.clipboardData.getData('text');
         if(text.length&&text.length<=512)send({type:'text',text});
       }}/>:!error&&<p role="status">Đang mở Seller Center trên Ubuntu…</p>}
-    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
+    <button id="shop-browser-save" className="primary" disabled={!frame?.frame||saving||focusing} onClick={()=>void save()}>Lưu phiên để xác minh shop</button>
   </section>;
 }
 

@@ -11,6 +11,7 @@ import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealShopState } from '../apps/worker/shop-state.js';
 import { runTikTokPilot } from '../apps/worker/tiktok-sync.js';
 import { parseObservations } from '../packages/adapters/tiktok-observations.js';
+import { shopLoginControls,shopLoginFields,useShopLoginControl } from '../apps/worker/shop-login.js';
 
 test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác của người dùng',()=>{
   assert.equal(sellerDestination('TIKTOK_SHOP','seller-vn.tiktok.com:443'),'seller-vn.tiktok.com');
@@ -23,6 +24,37 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(browserAction.safeParse({...action,gesture:{type:'text',text:'fixture'}}).success,true);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'click',x:1200,y:0}}).success,false);
   assert.equal(browserAction.safeParse({...action,gesture:{type:'goto',url:'https://example.invalid'}}).success,false);
+  assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password'}}).success,true);
+  assert.equal(browserAction.safeParse({...action,gesture:{type:'login',field:'password',password:'fixture'}}).success,false);
+  assert.equal(shopLoginFields('SHOPEE',new URL('https://accounts.shopee.vn/seller/login'))?.password,'input[name="password"][type="password"]');
+  assert.equal(shopLoginFields('SHOPEE',new URL('https://seller-vn.tiktok.com/account/login')),undefined);
+  assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com.account.test/account/login')),undefined);
+  assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com/homepage')),undefined);
+});
+
+test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sàn',{
+  skip:!process.env.TEST_BROWSER_CHANNEL,timeout:20_000,
+},async()=>{
+  const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
+  try {
+    const page=await browser.newPage();
+    const forms=[
+      {platform:'TIKTOK_SHOP',url:'https://seller-vn.tiktok.com/account/login',account:'email',input:'type="email" autocomplete="username"'},
+      {platform:'SHOPEE',url:'https://accounts.shopee.vn/seller/login',account:'loginKey',input:'type="text"'},
+    ] as const;
+    for (const {platform,url,account,input} of forms) {
+      await page.route(url,route=>route.fulfill({body:`<form><input name="${account}" ${input}><input name="password" type="password"></form>`,contentType:'text/html'}));
+      await page.goto(url);
+      assert.deepEqual(await shopLoginControls(page,platform),{account:true,password:true,switchPassword:false});
+      await useShopLoginControl(page,platform,'account');
+      assert.equal(await page.locator(':focus').getAttribute('name'),account);
+      await page.keyboard.insertText('fixture');
+      await useShopLoginControl(page,platform,'password');
+      assert.equal(await page.locator(':focus').getAttribute('type'),'password');
+      assert.equal(await page.locator(':focus').inputValue(),'');
+      assert.equal(await page.locator('[name="'+account+'"]').inputValue(),'fixture');
+    }
+  } finally {await browser.close();}
 });
 
 test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{

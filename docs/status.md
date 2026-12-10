@@ -113,3 +113,7 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Chromium và PostgreSQL kiểm thử đã xác nhận worker chỉ chạy ở node sở hữu, đọc hai bảng tổng hợp khi không có client, nhập lặp vẫn giữ hai mã duy nhất, và dừng với trạng thái sai shop khi mã đổi. Kiểm thử này chạy qua Edge trên Windows và Chromium sandbox trên Ubuntu, dùng DB riêng và trang fixture.
 - Hai Ubuntu và domain public trả readiness cho `3c1b9e73c46bbd9321c9a1db54083a7fcf6404cc`. SHA-256 archive `4aefd04763e64c502b44bcf903867498eb49ef58750dd21bbc2c0b5a9705aae9`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48444138175) đạt 21 bài, bài Chromium được chạy riêng. Đã xác nhận website phân phối giao diện tiến độ mới.
 - Phạm vi hiện tại là các bảng nhận diện được trên trang đang xem. Chờ phiên thật để đối chiếu giao diện, số đơn và sản phẩm, quyền đọc và kết quả sau khi đóng DotoApp. Xem [phạm vi pilot](shop-browser-sync.md).
+
+### Đăng nhập Seller Center bằng tài khoản và mật khẩu
+
+- Các nút chọn ô tài khoản và mật khẩu hoạt động trực tiếp trên biểu mẫu chính thức. Worker kiểm origin và ô đang hiển thị. Chromium Ubuntu xác nhận đặt con trỏ đúng trên cả hai trang thật, chưa gửi biểu mẫu. Edge kiểm thử phím tắt bằng biểu mẫu tổng hợp, và PostgreSQL kiểm thử hồi quy luồng shop.
