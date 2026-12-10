@@ -10,6 +10,7 @@ const issueLabels={
   youtubeSignIn:'YouTube yêu cầu xác thực cho video này. Hãy mở video trên YouTube để đăng nhập bằng thiết bị đang dùng.',
   soundcloudRecommendations:'Widget SoundCloud đang hiện phần đề xuất. Mở trang bài hát trên máy chủ để tiếp tục.',
   soundcloudConsent:'SoundCloud đang chờ lựa chọn cookie trước khi phát.',
+  soundcloudSignIn:'SoundCloud yêu cầu đăng nhập để phát bản này. Mở bản nhạc trên SoundCloud để tiếp tục trên thiết bị đang dùng.',
 };
 
 export function HostMedia() {

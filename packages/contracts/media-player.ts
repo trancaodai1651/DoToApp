@@ -45,7 +45,7 @@ export function mediaLink(input:string):{provider:MediaProvider;url:string;publi
 
 export type AudioOutput={id:string;label:string;kind:'usb'|'analog'|'bluetooth'|'hdmi'|'other';
   ports:{id:string;label:string;unavailable:boolean}[];port:string|null;volume:number;default:boolean};
-export type MediaIssue='youtubePlayback'|'youtubeSignIn'|'soundcloudRecommendations'|'soundcloudConsent';
+export type MediaIssue='youtubePlayback'|'youtubeSignIn'|'soundcloudRecommendations'|'soundcloudConsent'|'soundcloudSignIn';
 export type MediaSnapshot={audioReady:boolean;outputs:AudioOutput[];spotifyConnect:boolean;browserReady:boolean;
   spotifyService?:boolean;
   player:null|{provider:MediaProvider;url:string;generation:string;frame?:string;playing:boolean|null;

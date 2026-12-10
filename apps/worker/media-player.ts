@@ -69,25 +69,25 @@ async function start(entry:NonNullable<ReturnType<typeof mediaLink>>,view?:'soun
   } catch (error) {await context.close().catch(()=>undefined);throw error;}
 }
 
-function playbackButtons(page:Page,action:'play'|'pause') {
+function playbackButtons(active:Player,action:'play'|'pause') {
   const label=action==='play'?/^(play|phát)(?:$|\s)/i:/^(pause|tạm dừng)(?:$|\s)/i;
-  const trackButton=action==='play'?'.soundTitle__playButton button.sc-button-play:not(.playing):not(.sc-button-pause)':
-    '.soundTitle__playButton button.sc-button-pause, .soundTitle__playButton button.playing';
-  return page.frames().flatMap(frame=>[
-    frame.locator(trackButton).filter({visible:true}).first(),
+  if (active.view==='soundcloudPage') {
+    return [active.page.locator('.soundTitle__playButton').getByRole('button',{name:label}).first()];
+  }
+  return active.page.frames().flatMap(frame=>[
     frame.getByRole('button',{name:label}).first(),
     frame.getByTitle(label).and(frame.locator('button')).first(),
   ]);
 }
 
-async function playbackState(page:Page) {
-  const media=await page.locator('video,audio').evaluateAll(elements=>{
+async function playbackState(active:Player) {
+  const media=await active.page.locator('video,audio').evaluateAll(elements=>{
     const ready=(elements as HTMLMediaElement[]).filter(element=>element.readyState>=2);
     return ready.length?ready.some(element=>!element.paused&&!element.ended):null;
   }).catch(()=>null);
   if (media!==null) return media;
   for (const action of ['pause','play'] as const) {
-    for (const button of playbackButtons(page,action)) {
+    for (const button of playbackButtons(active,action)) {
       if (await button.isVisible().catch(()=>false)) return action==='pause';
     }
   }
@@ -105,6 +105,9 @@ async function playbackIssue(active:Player):Promise<MediaIssue|undefined> {
   if (active.entry.provider==='soundcloud') {
     if (active.view) {
       if (await active.page.locator('#onetrust-reject-all-handler').isVisible().catch(()=>false)) return 'soundcloudConsent';
+      if (await active.page.getByText('Create an account or sign in',{exact:true}).first().isVisible().catch(()=>false)) {
+        return 'soundcloudSignIn';
+      }
     } else {
       const overlay=active.page.getByText(/hear more on soundcloud|explore more music & audio|nghe thêm trên soundcloud/i).first();
       if (await overlay.isVisible().catch(()=>false)) return 'soundcloudRecommendations';
@@ -147,8 +150,8 @@ async function controls(value:MediaAction) {
   if (value.action!=='play'&&value.action!=='pause') return 'Thao tác trình phát không hợp lệ.';
   player.issue=await playbackIssue(player);
   if (player.issue) return 'Trình phát của dịch vụ đang báo lỗi hoặc đã hết nội dung. Hãy dùng tùy chọn trên DotoApp.';
-  if (await playbackState(player.page)===(value.action==='play')) return;
-  for (const button of playbackButtons(player.page,value.action)) {
+  if (await playbackState(player)===(value.action==='play')) return;
+  for (const button of playbackButtons(player,value.action)) {
     if (await button.isVisible().catch(()=>false)) {
       await button.click({timeout:1800});
       return;
@@ -166,7 +169,7 @@ async function state(withFrame:boolean) {
       if (frame.length<=450*1024) active.frame=frame.toString('base64');
       active.frameAt=Date.now();
       active.issue=await playbackIssue(active);
-      active.playing=active.issue?false:await playbackState(active.page);
+      active.playing=active.issue?false:await playbackState(active);
     } catch {} finally {drawing=false;}
   }
   return {ready:true,player:active&&!active.page.isClosed()?{provider:active.entry.provider,url:active.entry.publicUrl,

@@ -2,7 +2,7 @@
 
 Chọn **Vận hành → Phát nhạc**, chọn Máy A hoặc Máy B rồi chọn đầu ra âm thanh. Mở liên kết YouTube, SoundCloud hoặc Spotify công khai và dùng trình phát của dịch vụ trong khung. Nếu trang cần tương tác, bấm trực tiếp trên khung. Âm thanh đi qua PipeWire của máy được chọn.
 
-**Tải lại** khởi tạo lại trang phát trên máy đã chọn. DotoApp hiện trạng thái khi YouTube báo lỗi hoặc yêu cầu xác thực. Nút **Mở trên YouTube** mở dịch vụ trên thiết bị đang dùng. Khi widget hiện đề xuất, nút **Trang SoundCloud trên máy chủ** mở trang bài hát trên chính máy Ubuntu để phát qua đầu ra đã chọn. Nếu có bảng hỏi cookie, chọn trực tiếp trên khung hoặc bấm **Chỉ dùng cookie cần thiết** rồi bấm **Phát**.
+**Tải lại** khởi tạo lại trang phát trên máy đã chọn. DotoApp hiện trạng thái khi YouTube báo lỗi hoặc yêu cầu xác thực. Nút **Mở trên YouTube** mở dịch vụ trên thiết bị đang dùng. Khi widget hiện đề xuất, nút **Trang SoundCloud trên máy chủ** mở trang bài hát trên chính máy Ubuntu để phát qua đầu ra đã chọn. Nếu có bảng hỏi cookie, chọn trực tiếp trên khung hoặc bấm **Chỉ dùng cookie cần thiết** rồi bấm **Phát**. Với bài yêu cầu đăng nhập, DotoApp hiện trạng thái riêng và nút **Mở trên SoundCloud** để tiếp tục bằng trình duyệt của người dùng.
 
 Loa và tai nghe Bluetooth cần được ghép đôi trong **Kết nối không dây** trước khi xuất hiện ở danh sách đầu ra. Ubuntu hiển thị cổng analog hoặc HDMI theo khả năng phần cứng. Bộ USB Audio sẵn có trên hai máy được nhận diện bằng ALSA dưới tên `HID`.
 
