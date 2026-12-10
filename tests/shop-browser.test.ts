@@ -166,15 +166,22 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
         const request=new URL(route.request().url());
         const shopee:Record<string,string>={
           '/':'<h1>Kênh Người Bán</h1>',
-          '/portal/settings/shop/profile':'<a href="https://shopee.vn/shop/123456">Xem Shop</a>',
+          '/portal/settings/shop/profile':`<button onclick="window.open('https://shopee.vn/shop/123456')">Xem Shop</button>`,
           '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm mẫu</a></td></tr></table>`,
           '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
             <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
           '/portal/marketing/vouchers':`<table><tr><th>Tên chương trình</th><th>Trạng thái</th></tr>
             <tr><td><a href="/portal/marketing/vouchers/edit/54321">Voucher mẫu</a></td><td>Đang diễn ra</td></tr></table>`,
         };
+        const buyers:Record<string,string>={
+          '/fixture-unavailable':'<h1>Trang không khả dụng</h1>',
+          '/fixture-store':'<h1>Trang không khả dụng</h1>',
+        };
+        if (request.origin==='https://shopee.vn'&&request.pathname==='/shop/123456') {
+          return route.fulfill({status:302,headers:{location:'https://shopee.vn/fixture-store'}});
+        }
         const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:
-          request.origin==='https://shopee.vn'&&request.pathname==='/fixture-unavailable'?'<h1>Trang không khả dụng</h1>':undefined;
+          request.origin==='https://shopee.vn'?buyers[request.pathname]:undefined;
         if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
         else await route.abort();
       });
@@ -232,9 +239,12 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     const identity=await verifyShopeeLogin(shopeePage);
     assert.equal(identity.code,'123456');
     await profile.dispose();
-    const shopeeState=sealShopState(key,[shopeeSession.id,'fixture','backup','SHOPEE'],{storage:{cookies:[],origins:[]},identity});
+    const binding=[shopeeSession.id,'fixture','backup','SHOPEE'];
+    const shopeeState=sealShopState(key,binding,{storage:{cookies:[],origins:[]}});
     await db.query("UPDATE shop_browser_sessions SET sealed_state=$2,state='REVIEW' WHERE id=$1",[shopeeSession.id,shopeeState]);
     await runShopPilot(db,'backup',key,open);
+    const {rows:[verified]}=await db.query('SELECT sealed_state FROM shop_browser_sessions WHERE id=$1',[shopeeSession.id]);
+    assert.equal(openShopState(key,binding,verified?.sealed_state).identity?.code,'123456');
     const report=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
     assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm mẫu'}]);
     assert.equal(report?.pilot?.modules?.ORDERS?.count,1);

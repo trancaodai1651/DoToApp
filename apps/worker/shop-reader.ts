@@ -2,7 +2,7 @@
 import type { Locator,Page } from 'playwright';
 import { emptyListing,observationColumns,parseAfterSale,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
-import { readShopeeRows } from './shopee-reader.js';
+import { codeFromShopeeSellerCatalog,readLinkedShopeeStore,readShopeeRows,shopeeStoreControl,storefrontCode } from './shopee-reader.js';
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
 export type ShopModule=ObservationModule|'AFTER_SALES'|'VOUCHERS';
@@ -31,13 +31,12 @@ export async function readShopIdentity(page:Page,platform:ShopPlatform) {
     .map(element=>(element as HTMLElement|null)?.innerText.trim()).filter((value):value is string=>!!value&&value.length<=75)));
   const codes=new Set(values.map(value=>(inlineCode.exec(value.normalize('NFC'))??lineCode.exec(value.normalize('NFC')))?.[1]).filter(Boolean));
   if (platform==='SHOPEE') {
-    const hrefs=await page.getByRole('link',{name:/^(xem shop(?: của tôi)?|xem cửa hàng|view (?:my )?shop)$/i}).filter({visible:true})
-      .evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
+    const hrefs=await shopeeStoreControl(page).evaluateAll(nodes=>nodes.map(node=>node.getAttribute('href')));
     for (const href of hrefs) {
-      if (!href) continue;
-      const storefront=/^https:\/\/shopee\.vn\/shop\/([0-9]{3,22})(?:[/?#]|$)/.exec(href);
-      if (storefront) codes.add(storefront[1]);
+      const code=storefrontCode(href);
+      if (code) codes.add(code);
     }
+    if (codes.size>1) throw new ShopViewError('WRONG_SHOP');
   }
   if (codes.size===1) return {code:[...codes][0]!,url:url.href};
 }
@@ -54,6 +53,11 @@ export async function verifyShopeeLogin(page:Page) {
     await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);
   }
   return await waitShopIdentity(page,'SHOPEE');
+}
+
+export async function isShopeeProfileReady(page:Page) {
+  const url=new URL(page.url());
+  return url.origin===origins.SHOPEE&&url.pathname.replace(/\/$/,'')===shopeeProfile&&await shopeeStoreControl(page).count()===1;
 }
 
 async function visit(page:Page,platform:ShopPlatform,target:string) {
@@ -75,7 +79,24 @@ async function waitShopIdentity(page:Page,platform:ShopPlatform) {
   const labels=identityLabel[platform]+(platform==='SHOPEE'?'|xem shop|xem cửa hàng|view shop':'');
   const anchor=page.getByText(new RegExp('^(?:'+labels+')\\b','i')).filter({visible:true}).first();
   await anchor.waitFor({timeout:4500}).catch(()=>undefined);
-  const observed=await readShopIdentity(page,platform);
+  let observed=await readShopIdentity(page,platform);
+  const url=page.url(),current=new URL(url),path=current.pathname.replace(/\/$/,'');
+  if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===shopeeProfile) {
+    let code=await readLinkedShopeeStore(page);
+    if (page.url()!==url) await visit(page,platform,url);
+    if (!code&&await isShopeeProfileReady(page)) {
+      await visit(page,platform,origins.SHOPEE+routes.SHOPEE.PRODUCTS);
+      if (new URL(page.url()).pathname.replace(/\/$/,'')===routes.SHOPEE.PRODUCTS) {
+        code=await codeFromShopeeSellerCatalog(page);
+        if (code) return {code,url:page.url()};
+      }
+      await visit(page,platform,url);
+    }
+    if (code) return {code,url};
+  } else if (!observed&&platform==='SHOPEE'&&current.origin===origins.SHOPEE&&path===routes.SHOPEE.PRODUCTS) {
+    const code=await codeFromShopeeSellerCatalog(page);
+    if (code) observed={code,url};
+  }
   if (!observed) throw new ShopViewError('NEEDS_PROFILE');
   return observed;
 }

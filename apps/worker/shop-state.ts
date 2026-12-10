@@ -19,7 +19,7 @@ export function sealShopState(key:Buffer,binding:readonly string[],checkpoint:Ch
   } finally {raw.fill(0);}
 }
 
-export async function sealBrowserCheckpoint(context:BrowserContext,key:Buffer,binding:readonly string[],identity:Identity) {
+export async function sealBrowserCheckpoint(context:BrowserContext,key:Buffer,binding:readonly string[],identity?:Identity) {
   // Seller Center can cache its catalog in IndexedDB. Keep the cookies and local storage used to restore the session.
   return sealShopState(key,binding,{storage:await context.storageState(),identity});
 }

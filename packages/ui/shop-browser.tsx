@@ -276,7 +276,8 @@ export function ShopBrowser() {
     {registry&&!registry.available&&<p role="status">Worker trình duyệt đang ngoại tuyến.</p>}
     {error&&<p className="error" role="alert">{error}</p>}
     {registry?.sessions.map(item=><div key={item.id}><div className="shop-browser-bar">
-      <span><strong>{platforms[item.platform]}</strong> · {item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
+      <span><strong>{platforms[item.platform]}</strong> · {item.pilot?.state==='NEEDS_PROFILE'&&item.platform==='SHOPEE'?
+        'Đã lưu phiên · đang chờ xác minh mã shop':item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
         {item.node?' · Máy '+(item.node==='master'?'A':item.node==='backup'?'B':item.node):''}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}

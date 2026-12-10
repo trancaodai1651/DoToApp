@@ -10,7 +10,7 @@ import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
-import { readShopIdentity,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
+import { isShopeeProfileReady,readShopIdentity,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
 import { sealBrowserCheckpoint,ShopStateLimitError,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
@@ -160,11 +160,12 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       }
       if (value.action==='input') {await input(page,platform,value.gesture);return {ok:true};}
       if (await shopVerification(page,platform)) throw new RuleError('TikTok chưa hoàn tất xác minh hai bước. Chỉ lưu sau khi vào được Seller Center.',409);
-      let identity=await readShopIdentity(page,platform);
+      let identity=platform==='TIKTOK_SHOP'?await readShopIdentity(page,platform):undefined;
       if (platform==='TIKTOK_SHOP'&&!identity)
         throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);
       if (await page.locator('input[type=password]:visible').count())
         throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
+      let identityPending=false;
       if (platform==='SHOPEE'&&!identity) {
         try {identity=await verifyShopeeLogin(page);}
         catch (error) {
@@ -172,11 +173,13 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
             if (error.state==='NEEDS_LOGIN') throw new RuleError('Shopee chưa mở được Kênh Người Bán cho phiên này. Hãy hoàn tất đăng nhập trên trang Shopee.',409);
             if (error.state==='DENIED') throw new RuleError('Tài khoản Shopee chưa có quyền đọc Hồ sơ Shop.',403);
             if (error.state==='RETRY') throw new RuleError('Kênh Người Bán Shopee chưa khả dụng. Hãy thử lưu lại khi trang mở được.',503);
+            if (error.state==='WRONG_SHOP') throw new RuleError('Hồ sơ Shopee hiển thị nhiều mã cửa hàng. Hãy chọn đúng shop rồi lưu lại.',409);
+            if (error.state==='NEEDS_PROFILE') identityPending=await isShopeeProfileReady(page);
           }
-          throw new RuleError('Chưa tìm thấy mã Shopee trong Hồ sơ Shop. Hãy kiểm tra tài khoản đang chọn và quyền đọc hồ sơ.',409);
+          if (!identityPending) throw new RuleError('Chưa xác minh được Hồ sơ Shop Shopee. Hãy kiểm tra tài khoản đang chọn và quyền đọc hồ sơ.',409);
         }
       }
-      if (!identity) throw new RuleError('Chưa xác minh được mã cửa hàng của phiên.',409);
+      if (!identity&&!identityPending) throw new RuleError('Chưa xác minh được mã cửa hàng của phiên.',409);
       let sealed:Buffer;
       try {sealed=await sealBrowserCheckpoint(profile.context,key,[id,actor,node,platform],identity);}
       catch (error) {
@@ -188,7 +191,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
           expires_at=now()+interval '24 hours',pilot_due_at=now()
           WHERE id=$1 AND owner_node=$2 AND state='LOGIN' AND expires_at>now()`,[id,node,sealed]);
         if (!updated.rowCount) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',409);
-        await audit(client,actor,'SHOP_BROWSER_SAVED',id,{platform});
+        await audit(client,actor,'SHOP_BROWSER_SAVED',id,{platform,identityPending});
       });
       await closeProfile(id);
       return {ok:true};

@@ -5,7 +5,7 @@ import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
 import type { Observation } from '../../packages/adapters/tiktok-observations.js';
 import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
-import { readShopListing,ShopViewError,type ListingRead,type ShopModule } from './shop-reader.js';
+import { readShopListing,ShopViewError,verifyShopeeLogin,type ListingRead,type ShopModule } from './shop-reader.js';
 
 type Prior={attemptedAt?:string;state?:string;scope?:string;count?:number;pages?:number;caseCount?:number;successfulAt?:string;
   sweepAttemptedAt?:string;sweep?:{scope:string;count:number;pages?:number;successfulAt:string}};
@@ -45,9 +45,10 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     try {checkpoint=openShopState(key,binding,claim.sealed_state);}
     catch {throw new ShopViewError('NEEDS_LOGIN');}
     identity=checkpoint.identity;
-    if (!identity) throw new ShopViewError('NEEDS_PROFILE');
     profile=await open(platform,checkpoint.storage);
     const page=profile.context.pages()[0]??await profile.context.newPage();
+    if (!identity&&platform==='SHOPEE') identity=await verifyShopeeLogin(page);
+    if (!identity) throw new ShopViewError('NEEDS_PROFILE');
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
       if (module==='AFTER_SALES'&&!readAfterSales) continue;
@@ -64,7 +65,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     }
     status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
       reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
-    if (status==='PARTIAL'&&(readProducts||platform==='TIKTOK_SHOP'&&scanOrders)) {
+    if (status==='PARTIAL'&&(!checkpoint.identity||readProducts||platform==='TIKTOK_SHOP'&&scanOrders)) {
       try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
       catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}
     }
@@ -74,7 +75,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   } finally {
     await profile?.dispose();
   }
-  const paused=['NEEDS_LOGIN','NEEDS_PROFILE','WRONG_SHOP'].includes(status);
+  const paused=['NEEDS_LOGIN','WRONG_SHOP'].includes(status)||(status==='NEEDS_PROFILE'&&platform!=='SHOPEE');
   await transaction(db,async client=>{
     // Recheck the lease and account after the browser has finished. Cancel and owner fencing win over a stale result.
     const {rows:[current]}=await client.query<{pilot_modules:Partial<Record<ShopModule,Prior>>}>(`SELECT s.pilot_modules
