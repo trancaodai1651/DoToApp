@@ -57,6 +57,9 @@ export const screenTrial=z.object({settings:screenSettings.nullable(),app:z.enum
 export const clientDisplayTtlMs=20_000;
 const readingPercent=z.number().finite().min(0).max(100).nullable();
 const gibibytes=z.number().finite().positive().max(1_000_000).nullable();
+const rate=z.number().finite().min(0).max(10**12).nullable().optional();
+const celsius=z.number().finite().min(-50).max(150).nullable().optional();
+const vram=z.number().finite().min(0).max(10_000).nullable().optional();
 export const clientDisplaySample=z.object({
   mode:z.literal('desktop'),os:z.enum(['Windows','macOS','Linux','Android','iOS','Khác']),
   cores:z.number().int().min(1).max(4096).nullable(),
@@ -65,6 +68,14 @@ export const clientDisplaySample=z.object({
   cpuLoads:z.array(z.number().finite().min(0).max(100)).max(256).optional(),
   cpuName:text.optional(),
   diskFree:z.number().finite().min(0).max(1_000_000).nullable().optional(),
+  uptime:z.number().int().min(0).max(10**9).optional(),
+  netDown:rate,netUp:rate,
+  cpuClock:z.number().int().min(1).max(100_000).nullable().optional(),
+  cpuTemp:celsius,gpuTemp:celsius,
+  gpuName:text.optional(),
+  gpuLoad:readingPercent.optional(),
+  gpuVramUsed:vram,gpuVramTotal:vram,
+  gpuPower:z.number().finite().min(0).max(5000).nullable().optional(),
 }).strict();
 export const clientDisplayStored=z.object({id:z.uuid(),expires:z.number().int().positive(),sample:clientDisplaySample}).strict();
 export const clientDisplayRequest=z.discriminatedUnion('action',[

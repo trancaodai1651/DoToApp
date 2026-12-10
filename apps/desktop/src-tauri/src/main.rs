@@ -4,8 +4,9 @@ use reqwest::{Client, Url, header};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Mutex;
-use std::time::Duration;
-use sysinfo::{Disks, System};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use sysinfo::{Components, Disks, Networks, System};
 use tauri::Manager;
 
 const ORIGIN: &str = "https://doto.cloud09.id.vn";
@@ -110,7 +111,19 @@ fn allowed(path: &str, write: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, parse_gpu};
+
+    #[test]
+    fn reads_one_nvidia_smi_row() {
+        let gpu = parse_gpu("NVIDIA GeForce RTX 2070 SUPER, 7, 52, 5735, 8192, 16.95").unwrap();
+        assert_eq!(gpu.name.as_deref(), Some("GeForce RTX 2070 SUPER"));
+        assert_eq!((gpu.load, gpu.temp, gpu.vram_used, gpu.vram_total), (Some(7.0), Some(52.0), Some(5.6), Some(8.0)));
+        assert_eq!(gpu.power, Some(17.0));
+        let laptop = parse_gpu("Quadro T500, 3, 41, 100, 4096, [N/A]").unwrap();
+        assert_eq!((laptop.load, laptop.power), (Some(3.0), None));
+        assert_eq!(parse_gpu("broken"), None);
+        assert_eq!(parse_gpu("X, 900, 52, 1, 1, 1").unwrap().load, None);
+    }
 
     #[test]
     fn permits_only_the_existing_csv_pilot_routes() {
@@ -244,22 +257,172 @@ struct DeviceReading {
     cpu_loads: Vec<f32>,
     cpu_name: Option<String>,
     disk_free: Option<f64>,
+    uptime: u64,
+    net_down: Option<f64>,
+    net_up: Option<f64>,
+    cpu_clock: Option<u64>,
+    cpu_temp: Option<f32>,
+    gpu_name: Option<String>,
+    gpu_load: Option<f64>,
+    gpu_temp: Option<f64>,
+    gpu_vram_used: Option<f64>,
+    gpu_vram_total: Option<f64>,
+    gpu_power: Option<f64>,
+}
+
+struct Probe {
+    system: System,
+    networks: Networks,
+    components: Components,
+    traffic: Option<(Instant, u64, u64)>,
+    nvidia: Option<PathBuf>,
+}
+
+#[derive(Default, Debug, PartialEq)]
+struct Gpu {
+    name: Option<String>,
+    load: Option<f64>,
+    temp: Option<f64>,
+    vram_used: Option<f64>,
+    vram_total: Option<f64>,
+    power: Option<f64>,
+}
+
+const GPU_FIELDS: &str =
+    "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw";
+
+fn tidy(text: &str) -> String {
+    text.chars().filter(|character| !character.is_control()).take(80).collect()
+}
+
+fn round(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+// One CSV row from nvidia-smi. Fields such as "[N/A]" stay empty.
+fn parse_gpu(line: &str) -> Option<Gpu> {
+    let fields: Vec<&str> = line.split(',').map(str::trim).collect();
+    if fields.len() != 6 {
+        return None;
+    }
+    let number = |index: usize, low: f64, high: f64| {
+        fields[index]
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && (low..=high).contains(value))
+    };
+    let gibibytes = |index| number(index, 0.0, 10_000_000.0).map(|value| round(value / 1024.0));
+    Some(Gpu {
+        name: Some(tidy(fields[0].trim_start_matches("NVIDIA "))).filter(|name| !name.is_empty()),
+        load: number(1, 0.0, 100.0),
+        temp: number(2, -50.0, 150.0),
+        vram_used: gibibytes(3),
+        vram_total: gibibytes(4).filter(|total| *total > 0.0),
+        power: number(5, 0.0, 5000.0).map(round),
+    })
+}
+
+// Only fixed install locations, never a lookup through PATH.
+fn nvidia_tool() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            candidates.push(PathBuf::from(root).join("System32").join("nvidia-smi.exe"));
+        }
+        if let Some(files) = std::env::var_os("ProgramFiles") {
+            candidates.push(PathBuf::from(files).join("NVIDIA Corporation").join("NVSMI").join("nvidia-smi.exe"));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    candidates.push(PathBuf::from("/usr/bin/nvidia-smi"));
+    candidates.into_iter().find(|path| path.is_file())
+}
+
+fn read_gpu(tool: &PathBuf) -> Option<Gpu> {
+    let mut command = std::process::Command::new(tool);
+    command.args([GPU_FIELDS, "--format=csv,noheader,nounits"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().ok().filter(|output| output.status.success())?;
+    parse_gpu(String::from_utf8_lossy(&output.stdout).lines().next()?)
+}
+
+fn cpu_temperature(components: &Components) -> Option<f32> {
+    let readings: Vec<(String, f32)> = components
+        .list()
+        .iter()
+        .filter_map(|part| Some((part.label().to_lowercase(), part.temperature()?)))
+        .filter(|(_, value)| value.is_finite() && (1.0..=125.0).contains(value))
+        .collect();
+    let pick = |words: &[&str], wanted: bool| {
+        readings
+            .iter()
+            .filter(|(label, _)| words.iter().any(|word| label.contains(word)) == wanted)
+            .map(|(_, value)| *value)
+            .reduce(f32::max)
+    };
+    pick(&["cpu", "package", "tctl", "tdie", "core", "soc"], true)
+        .or_else(|| pick(&["gpu", "nvme", "ssd", "battery", "wifi", "drive"], false))
+        .map(|value| (value * 10.0).round() / 10.0)
+}
+
+fn traffic(networks: &Networks) -> (u64, u64) {
+    networks
+        .list()
+        .iter()
+        .filter(|(name, _)| {
+            let name = name.to_lowercase();
+            name != "lo" && !name.contains("loopback")
+        })
+        .fold((0, 0), |(down, up), (_, data)| {
+            (down + data.total_received(), up + data.total_transmitted())
+        })
 }
 
 #[tauri::command(async)]
 fn device_reading(
     window: tauri::WebviewWindow,
-    metrics: tauri::State<'_, Mutex<Option<System>>>,
+    metrics: tauri::State<'_, Mutex<Option<Probe>>>,
 ) -> Result<DeviceReading, String> {
     let mut sample = metrics.lock().map_err(|_| "Không đọc được thông số thiết bị.")?;
-    let system = sample.get_or_insert_with(|| {
-        let mut initial = System::new();
-        initial.refresh_cpu_usage();
+    let probe = sample.get_or_insert_with(|| {
+        let mut system = System::new();
+        system.refresh_cpu_usage();
+        let networks = Networks::new_with_refreshed_list();
+        let (down, up) = traffic(&networks);
+        let started = Instant::now();
         std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
-        initial
+        Probe {
+            system,
+            networks,
+            components: Components::new_with_refreshed_list(),
+            traffic: Some((started, down, up)),
+            nvidia: nvidia_tool(),
+        }
     });
-    system.refresh_cpu_usage();
-    system.refresh_memory();
+    probe.system.refresh_cpu_usage();
+    probe.system.refresh_cpu_frequency();
+    probe.system.refresh_memory();
+    probe.networks.refresh(true);
+    probe.components.refresh(false);
+    let now = Instant::now();
+    let (down, up) = traffic(&probe.networks);
+    let rates = probe.traffic.and_then(|(then, old_down, old_up)| {
+        let seconds = now.duration_since(then).as_secs_f64();
+        (seconds >= 0.1).then(|| {
+            (
+                round(down.saturating_sub(old_down) as f64 / seconds),
+                round(up.saturating_sub(old_up) as f64 / seconds),
+            )
+        })
+    });
+    probe.traffic = Some((now, down, up));
+    let gpu = probe.nvidia.as_ref().and_then(read_gpu).unwrap_or_default();
+    let system = &probe.system;
     let monitor = window.current_monitor().ok().flatten();
     let mount_info = Disks::new_with_refreshed_list();
     let disk = std::env::current_exe().ok().and_then(|path| {
@@ -277,10 +440,21 @@ fn device_reading(
         ram: (total > 0.0).then(|| (100.0 * system.used_memory() as f64 / total).clamp(0.0, 100.0)),
         ram_total: (total > 0.0).then(|| total / 1_073_741_824.0),
         disk: disk.map(|disk| (100.0 * (1.0 - disk.available_space() as f64 / disk.total_space() as f64)).clamp(0.0, 100.0)),
-        cpu_loads: system.cpus().iter().take(256).map(|cpu| cpu.cpu_usage().clamp(0.0, 100.0)).collect(),
-        cpu_name: system.cpus().first().map(|cpu| cpu.brand().chars()
-            .filter(|character| !character.is_control()).take(80).collect::<String>()),
+        cpu_loads: system.cpus().iter().take(256)
+            .map(|cpu| (cpu.cpu_usage().clamp(0.0, 100.0) * 10.0).round() / 10.0).collect(),
+        cpu_name: system.cpus().first().map(|cpu| tidy(cpu.brand())),
         disk_free: disk.map(|disk| disk.available_space() as f64 / 1_073_741_824.0),
+        uptime: System::uptime(),
+        net_down: rates.map(|rate| rate.0),
+        net_up: rates.map(|rate| rate.1),
+        cpu_clock: system.cpus().first().map(|cpu| cpu.frequency()).filter(|clock| (1..100_000).contains(clock)),
+        cpu_temp: cpu_temperature(&probe.components),
+        gpu_name: gpu.name,
+        gpu_load: gpu.load,
+        gpu_temp: gpu.temp,
+        gpu_vram_used: gpu.vram_used,
+        gpu_vram_total: gpu.vram_total,
+        gpu_power: gpu.power,
     })
 }
 
@@ -295,7 +469,7 @@ fn main() {
             app.manage(client);
             Ok(())
         })
-        .manage(Mutex::<Option<System>>::new(None))
+        .manage(Mutex::<Option<Probe>>::new(None))
         .invoke_handler(tauri::generate_handler![api_request, device_reading])
         .run(tauri::generate_context!())
         .expect("start DotoApp");

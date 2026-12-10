@@ -7,12 +7,13 @@ import io
 import json
 import os
 import time
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
 import serial
 from PIL import Image, ImageChops, ImageDraw, ImageFont
-from ember_render import paint_media, paint_theme, sensors
+from ember_render import HISTORIES, paint_media, paint_theme, sensors
 from app_panel import paint_app
 from app_usage import attach_peer, collect, fresh, recent, safe_summary
 
@@ -28,6 +29,7 @@ PALETTES = {
     'mono': ('#101114', '#282a30', '#e5e7eb', '#fafafa'),
 }
 FONT = Path(__file__).parent/'fonts'/'DejaVuSans.ttf'
+HISTORY_KEYS = tuple(HISTORIES)
 
 # Adapted from Ember Lcd.cs at 66cb57fa28e1c20be67c26b46464716adaa695aa. See EMBER-LICENSE.
 def command(op, x=0, y=0, ex=0, ey=0):
@@ -141,7 +143,35 @@ def device_values(sample):
             'cpu.threads':sample.get('cores'),'cpu.t':loads,'cpu.loadmax':max(loads,default=None),
             'ram.total':total,'ram.load':ram,'ram.used':total*ram/100 if total is not None and ram is not None else None,
             'disk.used':sample.get('disk'),'disk.free':sample.get('diskFree'),
-            'screen.width':sample.get('width'),'screen.height':sample.get('height')}
+            'screen.width':sample.get('width'),'screen.height':sample.get('height'),
+            **{key:value for key,value in extra_values(sample).items() if value is not None}}
+
+
+def uptime_text(seconds):
+    if seconds is None:
+        return None
+    days,hours,minutes=seconds//86400,seconds//3600%24,seconds//60%60
+    return f'{days}d {hours}h' if days else f'{hours}h {minutes}m'
+
+
+def extra_values(sample):
+    used,total=sample.get('gpuVramUsed'),sample.get('gpuVramTotal')
+    return {'sys.uptime':uptime_text(sample.get('uptime')),'net.down':sample.get('netDown'),'net.up':sample.get('netUp'),
+            'cpu.clock':sample.get('cpuClock'),'cpu.temp':sample.get('cpuTemp'),
+            'gpu.name':sample.get('gpuName'),'gpu.load':sample.get('gpuLoad'),'gpu.temp':sample.get('gpuTemp'),
+            'gpu.vram.used':used,'gpu.vram.total':total,'gpu.vram':100*used/total if used is not None and total else None,
+            'gpu.power':sample.get('gpuPower')}
+
+
+def device_history(history, sample, values):
+    if sample!=history.get('sample'):
+        history['sample']=sample
+        history['sequence']=history.get('sequence',0)+1
+        history['at']=time.monotonic()
+        for key in HISTORY_KEYS:
+            history.setdefault(key,deque(maxlen=104)).append(values.get(key))
+    return {**values,'_histories':{key:tuple(history.get(key,())) for key in HISTORY_KEYS},
+            '_sequence':history['sequence'],'_sample_at':history['at']}
 
 
 def open_device():
@@ -260,6 +290,7 @@ def run(state):
         sample_at=0
         device_sample=None
         device_at=0
+        history={}
         active_device=False
         read_at=0
         job=None
@@ -301,6 +332,8 @@ def run(state):
                     device_sample=read_client_device(state,epoch)
                     device_at=now
                 device=bool(device_sample and not trial_until and settings['enabled'])
+                if not device:
+                    history={}
                 ready=tuple(key for key in names if key in source_data and fresh(key,source_data[key],epoch))
                 automatic=ready if config.get('auto') and not trial_until else ()
                 theme_time=config.get('themeSeconds',15)
@@ -338,7 +371,8 @@ def run(state):
                     if device_scene:
                         if not active_device or changed or scene_id!=active_id:
                             animated.clear()
-                        image=scene_frame(state,settings,device_scene,device_values(device_sample),datetime.now(),elapsed,
+                        values=device_history(history,device_sample,device_values(device_sample))
+                        image=scene_frame(state,settings,device_scene,values,datetime.now(),elapsed,
                                           (animated,max(.03,now-last)))
                     elif settings['enabled'] and app:
                         theme_name=scene['theme'] if scene and scene['kind']=='theme' else settings['theme']

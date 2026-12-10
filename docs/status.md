@@ -1,5 +1,13 @@
 # Trạng thái DotoApp
 
+## Thêm thông số GPU, mạng, uptime khi chiếu từ desktop
+
+- App desktop gửi thêm uptime, tốc độ tải xuống/tải lên, xung CPU, nhiệt độ CPU nếu hệ điều hành cấp, và GPU NVIDIA (tên, tải, nhiệt độ, VRAM, công suất) đọc bằng `nvidia-smi` ở đường cài cố định. Màn USB đưa các số này vào theme và vẽ đồ thị mạng, CPU, GPU từ các mẫu 5 giây.
+- Đo trên máy Windows dev có RTX 2070 SUPER: đọc được GPU 52 °C, VRAM 5,3/8 GB, 16,9 W, mạng, uptime và 3401 MHz. Windows không cấp nhiệt độ CPU qua cảm biến ACPI trên máy này, nên ô nhiệt CPU hiện `-`. GPU AMD/Intel và macOS chưa có số GPU.
+- Đã bỏ tốc độ quạt GPU vì `nvidia-smi` trả phần trăm còn theme Neon ghi RPM.
+- `pnpm check`, `pnpm build` đạt. `pnpm test` đạt 18 bài, 12 bài integration bỏ qua vì máy dev không đặt `TEST_DATABASE_URL`. Cargo đạt 3 bài, gồm bài đọc dòng `nvidia-smi`. 14 bài Python của bộ vẽ đạt trên Windows với stub `fcntl`/`serial`. Đã xem khung Ember, Aurora, Neon và Studio vẽ từ số đo thật.
+- Chưa release. Host-agent và API trên A/B phải nhận contract mới trước khi phát bộ cài desktop mới, vì schema mẫu là `strict` và bản cũ sẽ từ chối trường mới.
+
 ## Chiếu thông số desktop, YouTube và Spotify Connect
 
 - Release `244776d` chạy trên A/B và domain. Chiếu thông số chỉ hiện trong app desktop. API trả 403 với phiên web. Đã dùng mẫu tổng hợp qua đường xác thực desktop để kiểm khung USB trên cả hai máy, xác nhận dùng đúng scene Ember đang phát và nút dừng trả màn hình về cấu hình đã lưu. Kiểm bộ vẽ cũng bao gồm scene Latte có vị trí widget tùy chỉnh.

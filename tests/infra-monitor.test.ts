@@ -39,4 +39,11 @@ test('màn hình thiết bị chỉ nhận mẫu desktop và các trường đư
   assert.ok(!clientDisplaySample.safeParse({...web,cpu:30}).success);
   assert.ok(!clientDisplaySample.safeParse({...desktop,hostname:'device-fixture'}).success);
   assert.ok(!clientDisplayRequest.safeParse({action:'sample',id}).success);
+  const full={...desktop,cpuLoads:Array.from({length:64},()=>99.9),cpuName:'Intel(R) Core(TM) i7-6800K CPU @ 3.40GHz',
+    diskFree:130.5,uptime:290293,netDown:123456.7,netUp:2048.5,cpuClock:3401,cpuTemp:null,gpuName:'GeForce RTX 2070 SUPER',
+    gpuLoad:7,gpuTemp:52,gpuVramUsed:5.3,gpuVramTotal:8,gpuPower:16.9};
+  assert.ok(clientDisplaySample.safeParse(full).success);
+  assert.ok(JSON.stringify({action:'sample',id,sample:full}).length<2048);
+  assert.ok(!clientDisplaySample.safeParse({...full,gpuTemp:400}).success);
+  assert.ok(!clientDisplaySample.safeParse({...full,netDown:-1}).success);
 });

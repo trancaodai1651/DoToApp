@@ -16,9 +16,10 @@ async function sampleDevice() {
   const width=window.screen.width,height=window.screen.height;
   const cores=navigator.hardwareConcurrency||null;
   const {invoke}=await import('@tauri-apps/api/core');
-  const reading=await invoke<Omit<ClientDisplaySample,'mode'|'os'|'width'|'height'|'cpuName'> &
-    {width:number|null;height:number|null;cpuName:string|null}>('device_reading');
-  return clientDisplaySample.parse({...reading,cpuName:reading.cpuName??undefined,mode:'desktop',os:operatingSystem(),
+  const reading=await invoke<Omit<ClientDisplaySample,'mode'|'os'|'width'|'height'|'cpuName'|'gpuName'> &
+    {width:number|null;height:number|null;cpuName:string|null;gpuName:string|null}>('device_reading');
+  return clientDisplaySample.parse({...reading,cpuName:reading.cpuName??undefined,gpuName:reading.gpuName??undefined,
+    mode:'desktop',os:operatingSystem(),
     width:reading.width??width,height:reading.height??height,cores:reading.cores||cores});
 }
 
