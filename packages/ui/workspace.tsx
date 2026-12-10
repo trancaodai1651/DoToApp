@@ -85,6 +85,11 @@ const marketProductColumns:Column[]=[['name','Sản phẩm',r=><strong>{value(r.
   ['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],['shop','Shop'],['status','Trạng thái'],
   ['available','Tồn hiển thị'],['price','Giá niêm yết'],['group_name','Nhóm',r=>r.group_name?<>{value(r.group_name)}{r.group_sku?' · '+String(r.group_sku):''}</>:'—'],
   ['observed_at','Đọc lúc']];
+type DraftShop={platform:string;shop:string};
+const draftColumns:Column[]=[['title','Sản phẩm',r=><strong>{value(r.title)}</strong>],['seller_sku','SKU'],
+  ['targets','Cửa hàng đích',r=>(r.targets as DraftShop[]|null)?.map(target=>
+    <div key={target.platform+target.shop}>{marketPlatform[target.platform]} · {target.shop}</div>)??'—'],
+  ['price_vnd','Giá dự kiến (₫)'],['quantity','Số lượng dự kiến'],['created_at','Tạo lúc']];
 const marketOrderColumns:Column[]=[['order_id','Mã đơn'],['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],
   ['shop','Shop'],['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],
   ['after_sales','Trả hàng và hoàn tiền',r=>(r.after_sales as AfterSale[]|null)?.map(entry=>
@@ -156,6 +161,31 @@ function MarketOrders({revision}:{revision:number}) {
     })}
     <List endpoint="/marketplace/orders" title="Đơn quan sát từ sàn" columns={marketOrderColumns} revision={revision}
       filters={Object.entries(observedStates)} search/>
+  </>;
+}
+
+function MarketplaceDraftForm({saved}:{saved:()=>void}) {
+  const [id]=useState(()=>crypto.randomUUID());
+  const shops=useData<DraftShop[]>('/marketplace/draft-shops');
+  if (shops.pending) return <p>Đang tải các shop đã xác minh…</p>;
+  if (shops.error) return <p className="error" role="alert">{shops.error}</p>;
+  if (!shops.data?.length) return <p>Hãy kết nối ít nhất một shop trong Kho & Đơn → Shop.</p>;
+  return <>
+    <p>Một bản nháp dùng chung cho tất cả cửa hàng được chọn. Giá và số lượng là giá trị dự kiến trong bản nháp.</p>
+    <RecordForm endpoint="/marketplace/product-drafts" fields={[
+      {key:'title',label:'Tiêu đề sản phẩm'},{key:'sellerSku',label:'SKU',optional:true},
+      {key:'description',label:'Mô tả sản phẩm',type:'textarea'},
+      {key:'priceVnd',label:'Giá dự kiến (₫)',type:'number'},
+      {key:'quantity',label:'Số lượng dự kiến',type:'number',value:'0'},
+      {key:'images',label:'Liên kết HTTPS của ảnh, mỗi dòng một liên kết',type:'textarea',optional:true},
+      ...shops.data.map((shop,index):Field=>({key:'shop'+index,label:marketPlatform[shop.platform]+' · '+shop.shop,type:'check'})),
+    ]} prepare={body=>{
+      const targets=shops.data!.filter((_shop,index)=>body['shop'+index]===true);
+      if (!targets.length) throw new Error('Chọn ít nhất một cửa hàng đích.');
+      const sellerSku=String(body.sellerSku).trim();
+      return {id,title:body.title,description:body.description,...(sellerSku?{sellerSku}:{}),priceVnd:body.priceVnd,
+        quantity:body.quantity,images:String(body.images).split(/\r?\n/).map(line=>line.trim()).filter(Boolean),targets};
+    }} label="Lưu bản nháp" onSaved={saved}/>
   </>;
 }
 
@@ -400,19 +430,29 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         Thông báo{orderInbox.unread?` (${orderInbox.unread})`:''}</button>
       <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></div></header>
       <div className="container"><header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
-        {write&&screen==='Sản phẩm'&&<button className="primary" onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>}
+        {write&&screen==='Sản phẩm'&&<div className="row-actions">
+          {admin&&<button className="primary" onClick={()=>open('Thêm sản phẩm nhiều sàn',<MarketplaceDraftForm
+            saved={()=>{productTab('Bản nháp nhiều sàn');saved('Đã lưu bản nháp cho các shop đã chọn.');}}/>)}>+ Thêm sản phẩm nhiều sàn</button>}
+          <button onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>
+        </div>}
         {write&&screen==='Kho & Đơn'&&<button className="primary" onClick={importer}>Nhập đơn CSV</button>}
         {write&&setup&&<button className="primary" onClick={()=>form('Tạo '+screen.toLowerCase(),setup.endpoint,setup.fields)}>+ Tạo bản ghi</button>}
       </header>
       {notice&&<p className="notice" role="status">{notice}</p>}
       {screen==='Tổng quan'&&<Overview revision={revision} go={setScreen} write={write} open={importer}/>}
       {screen==='Sản phẩm'&&<>
-        <div className="tabs">{['Sản phẩm từ shop','Danh mục SKU'].map(tab=><button className={productView===tab?'active':''} key={tab} onClick={()=>productTab(tab)}>{tab}</button>)}</div>
+        <div className="tabs">{['Sản phẩm từ shop','Danh mục SKU',...(admin?['Bản nháp nhiều sàn']:[])].map(tab=><button className={productView===tab?'active':''} key={tab} onClick={()=>productTab(tab)}>{tab}</button>)}</div>
         {productView==='Sản phẩm từ shop'?<List endpoint="/marketplace/products" columns={marketProductColumns}
           revision={revision} title="Sản phẩm đã đọc từ shop" search filters={Object.entries(marketPlatform)}
           actions={admin?row=>row.group_id?null:<label><input type="checkbox" aria-label={'Chọn sản phẩm '+String(row.product)+' của '+String(row.shop)}
             checked={selectedProducts.some(item=>productKey(item)===productKey(row))} onChange={()=>toggleProduct(row)}/></label>:undefined}
-          extras={admin&&<button onClick={createGroup} disabled={selectedProducts.length<2}>Tạo nhóm ({selectedProducts.length})</button>}/>:<>
+          extras={admin&&<button onClick={createGroup} disabled={selectedProducts.length<2}>Tạo nhóm ({selectedProducts.length})</button>}/>:
+          productView==='Bản nháp nhiều sàn'?<List endpoint="/marketplace/product-drafts" columns={draftColumns} revision={revision}
+            title="Bản nháp sản phẩm nhiều sàn" actions={row=><button onClick={()=>open('Bản nháp sản phẩm',<>
+              <h3>{value(row.title)}</h3><p>{value(row.description)}</p>
+              <p>{Array.isArray(row.images)?row.images.length:0} liên kết ảnh</p>
+              <GridTable rows={[row]} columns={draftColumns.filter(([key])=>key==='targets'||key==='price_vnd'||key==='quantity')}/>
+            </>)}>Xem chi tiết</button>}/>:<>
         <List endpoint="/stock" columns={[...stockColumns.slice(0,3),['unit','Đơn vị'],['virtual','Loại',r=>r.virtual?'Combo':'SKU vật lý'],['cost','Giá vốn (₫)']]}
           revision={revision} title="Danh mục SKU" search/>
         <List endpoint="/mappings" columns={[['platform','Sàn'],['shop','Shop'],['product','Mã sản phẩm'],['variant','Mã biến thể'],['sku','SKU'],['warehouse','Kho']]}
@@ -435,6 +475,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       </>}
       {setup&&<List key={screen} endpoint={'/proposals?kind='+kind[screen]} title={'Hồ sơ '+screen.toLowerCase()} columns={proposalColumns} revision={revision}
         actions={row=><button onClick={()=>reviewProposal(row)}>Chi tiết</button>}/>}
+      {screen==='Chiến dịch'&&<List endpoint="/marketplace/vouchers" title="Voucher đã đọc từ Shopee" revision={revision}
+        columns={[[ 'name','Tên voucher' ],['voucher','Mã trên sàn'],['shop','Shop'],['status','Trạng thái'],['observed_at','Đọc lúc']]}/>}
       {screen==='Tác vụ'&&<List endpoint="/jobs" title="Hàng đợi nhập dữ liệu" columns={jobColumns} revision={revision}
         filters={['READY','RUNNING','SUCCEEDED','NEEDS_RECONCILIATION','FAILED'].map(state=>[state,status[state]!])}
         actions={admin?r=>r.state==='NEEDS_RECONCILIATION'?<button onClick={()=>form('Ghi nhận đối soát','/jobs/'+r.id+'/resolve',[

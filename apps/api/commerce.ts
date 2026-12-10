@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
-import type { createProductGroup } from '../../packages/contracts/commerce.js';
+import type { createMarketplaceDraft,createProductGroup } from '../../packages/contracts/commerce.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
 
 type Group=z.infer<typeof createProductGroup>;
+type Draft=z.infer<typeof createMarketplaceDraft>;
 
 export function recordOrderNotice(client:PoolClient,platform:string,shop:string,orderId:string) {
   return client.query(`INSERT INTO order_notices(platform,shop,order_id) VALUES($1,$2,$3)
@@ -14,6 +16,42 @@ export function recordOrderNotice(client:PoolClient,platform:string,shop:string,
 export class Commerce {
   constructor(private readonly db:Database) {}
 
+  async draftShops(actor:string) {
+    return (await this.db.query(`SELECT DISTINCT platform,pilot_shop AS shop FROM shop_browser_sessions
+      WHERE actor=$1 AND state='REVIEW' AND expires_at>now() AND pilot_shop IS NOT NULL
+      AND pilot_status IN ('PARTIAL','RUNNING') ORDER BY platform,shop`,[actor])).rows;
+  }
+
+  async drafts(actor:string,limit:number,offset:number) {
+    return (await this.db.query(`SELECT d.id,d.title,d.description,d.seller_sku,d.price_vnd,d.quantity,d.images,d.created_at,
+      (SELECT jsonb_agg(jsonb_build_object('platform',platform,'shop',shop) ORDER BY platform,shop)
+       FROM marketplace_product_draft_targets t WHERE t.draft_id=d.id) AS targets
+      FROM marketplace_product_drafts d WHERE d.actor=$1 ORDER BY d.created_at DESC,d.id LIMIT $2 OFFSET $3`,[actor,limit,offset])).rows;
+  }
+
+  async draft(actor:string,input:Draft) {
+    const {id,title,description,sellerSku,priceVnd,quantity,images}=input;
+    const targets=[...input.targets].sort((a,b)=>a.platform.localeCompare(b.platform)||a.shop.localeCompare(b.shop));
+    const requestHash=createHash('sha256').update(JSON.stringify({title,description,sellerSku,priceVnd,quantity,images,targets})).digest('hex');
+    return transaction(this.db,async client=>{
+      const inserted=await client.query(`INSERT INTO marketplace_product_drafts(id,actor,title,description,seller_sku,price_vnd,quantity,images,request_hash)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING`,
+        [id,actor,title,description,sellerSku??null,priceVnd,quantity,JSON.stringify(images),requestHash]);
+      if (!inserted.rowCount) {
+        const {rows:[draft]}=await client.query(`SELECT request_hash FROM marketplace_product_drafts WHERE id=$1 AND actor=$2`,[id,actor]);
+        if (draft?.request_hash!==requestHash) throw new RuleError('Bản nháp đã tồn tại với nội dung khác.');
+        return {id,state:'DRAFT'};
+      }
+      const added=await client.query(`INSERT INTO marketplace_product_draft_targets(draft_id,platform,shop)
+        SELECT $1,target.platform,target.shop FROM jsonb_to_recordset($3::jsonb) AS target(platform text,shop text)
+        WHERE EXISTS (SELECT 1 FROM shop_browser_sessions s WHERE s.actor=$2 AND s.platform=target.platform AND s.pilot_shop=target.shop
+          AND s.state='REVIEW' AND s.expires_at>now() AND s.pilot_status IN ('PARTIAL','RUNNING'))`,[id,actor,JSON.stringify(targets)]);
+      if (added.rowCount!==targets.length) throw new RuleError('Có cửa hàng đích chưa có phiên đã xác minh.');
+      await audit(client,actor,'MARKETPLACE_DRAFT_CREATED',id,{targets:targets.length});
+      return {id,state:'DRAFT'};
+    });
+  }
+
   async products(search:string,platform:string,limit:number,offset:number) {
     return (await this.db.query(`SELECT p.platform,p.shop,p.remote_id AS product,p.data->>'name' AS name,p.data->>'status' AS status,
       p.data->>'available' AS available,p.data->>'price' AS price,p.observed_at,g.id AS group_id,g.name AS group_name,g.sku AS group_sku
@@ -21,6 +59,12 @@ export class Commerce {
       LEFT JOIN catalog_groups g ON g.id=m.group_id WHERE p.module='PRODUCTS' AND ($2='' OR p.platform=$2)
       AND ($1='' OR strpos(lower(concat_ws(' ',p.remote_id,p.shop,p.data->>'name',g.name)),lower($1))>0)
       ORDER BY p.observed_at DESC,p.platform,p.shop,p.remote_id LIMIT $3 OFFSET $4`,[search,platform,limit,offset])).rows;
+  }
+
+  async vouchers(limit:number,offset:number) {
+    return (await this.db.query(`SELECT platform,shop,remote_id AS voucher,data->>'name' AS name,data->>'status' AS status,observed_at
+      FROM marketplace_observations WHERE module='VOUCHERS'
+      ORDER BY observed_at DESC,platform,shop,remote_id LIMIT $1 OFFSET $2`,[limit,offset])).rows;
   }
 
   async group(actor:string,input:Group) {

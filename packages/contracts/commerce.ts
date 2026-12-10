@@ -10,6 +10,17 @@ export const createProductGroup=z.object({
   'Chọn một sản phẩm trên mỗi shop.');
 
 export const readOrderNotices=z.object({ids:z.array(z.uuid()).min(1).max(30)}).strict();
+export const createMarketplaceDraft=z.object({
+  id:z.uuid(),title:z.string().trim().min(1).max(120),description:z.string().trim().min(1).max(5000),
+  sellerSku:sku.optional(),priceVnd:z.number().int().min(1).max(1_000_000_000),
+  quantity:z.number().int().min(0).max(1_000_000),
+  images:z.array(z.url({protocol:/^https$/})).max(9).refine(urls=>urls.every(value=>{
+    const url=new URL(value);
+    return value.length<=1024&&!url.username&&!url.password;
+  }),'Ảnh cần liên kết HTTPS không chứa thông tin đăng nhập.'),
+  targets:z.array(z.object({platform,shop:id}).strict()).min(1).max(25),
+}).strict().refine(value=>new Set(value.targets.map(target=>JSON.stringify([target.platform,target.shop]))).size===value.targets.length,
+  'Mỗi cửa hàng chỉ được chọn một lần.');
 export const observedOrderStates=['PENDING_SHIPMENT','IN_TRANSIT','DELIVERED','CANCELLED','RETURNED','REFUNDED','PENDING',
   'RETURN_REQUESTED','REFUND_REQUESTED','REQUEST_CLOSED','UNKNOWN'] as const;
 export type ObservedOrderState=(typeof observedOrderStates)[number];

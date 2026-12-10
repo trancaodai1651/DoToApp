@@ -5,7 +5,7 @@ import type { BrowserAction,ShopBrowserSession,ShopPlatform } from '../../packag
 
 type Session=ShopBrowserSession & {node:string};
 const columns='id,platform,state,owner_node AS node,expires_at AS "expiresAt"';
-const publicSession=({id,platform,state,expiresAt}:Session):ShopBrowserSession=>({id,platform,state,expiresAt});
+const publicSession=({id,platform,state,expiresAt,node}:Session):ShopBrowserSession=>({id,platform,state,expiresAt,node});
 
 export class ShopBrowser {
   constructor(private readonly db:Database,private readonly hosts:HostOps) {}
@@ -30,13 +30,20 @@ export class ShopBrowser {
     const {rows:[existing]}=await this.db.query<Session>(`SELECT ${columns} FROM shop_browser_sessions
       WHERE actor=$1 AND platform=$2 AND expires_at>now()`,[actor,platform]);
     if (existing) return publicSession(existing);
-    const [node]=await this.hosts.browserNodes();
-    if (!node) throw new RuleError('Worker trình duyệt đang ngoại tuyến.',503);
+    const nodes=await this.hosts.browserNodes();
+    if (!nodes.length) throw new RuleError('Worker trình duyệt đang ngoại tuyến.',503);
     return transaction(this.db,async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('dotoapp.shop-browser.placement',0))");
       await client.query('DELETE FROM shop_browser_sessions WHERE actor=$1 AND platform=$2 AND expires_at<=now()',[actor,platform]);
+      const {rows:[placement]}=await client.query<{node:string}>(`SELECT n.node
+        FROM unnest($1::text[]) WITH ORDINALITY AS n(node,priority)
+        LEFT JOIN shop_browser_sessions s ON s.owner_node=n.node AND s.expires_at>now()
+        GROUP BY n.node,n.priority
+        ORDER BY sum(CASE WHEN s.state='LOGIN' OR s.pilot_lease_until>now() THEN 2 WHEN s.state='REVIEW' THEN 1 ELSE 0 END),
+          n.priority LIMIT 1`,[nodes]);
       const {rows:[session]}=await client.query<Session>(`INSERT INTO shop_browser_sessions(actor,platform,owner_node)
-        VALUES($1,$2,$3) ON CONFLICT(actor,platform) DO UPDATE SET actor=EXCLUDED.actor RETURNING ${columns}`,[actor,platform,node]);
-      await audit(client,actor,'SHOP_BROWSER_OPEN',session!.id,{platform});
+        VALUES($1,$2,$3) ON CONFLICT(actor,platform) DO UPDATE SET actor=EXCLUDED.actor RETURNING ${columns}`,[actor,platform,placement!.node]);
+      await audit(client,actor,'SHOP_BROWSER_OPEN',session!.id,{platform,node:session!.node});
       return publicSession(session!);
     });
   }
@@ -53,6 +60,6 @@ export class ShopBrowser {
       WHERE id=$1 AND actor=$2 AND expires_at>now()`,[action.id,actor]);
     if (!session) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',404);
     if (session.state!=='LOGIN') throw new RuleError('Phiên đang chờ xác minh.',409);
-    return this.hosts.json(session.node,'/shop-browser/action',{...action,actor});
+    return this.hosts.json(session.node,'/shop-browser/action',{...action,actor},{timeout:action.action==='save'?36_000:20_000});
   }
 }

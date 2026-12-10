@@ -36,6 +36,9 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/pilots"
                 | "/shop-browser"
                 | "/marketplace/products"
+                | "/marketplace/draft-shops"
+                | "/marketplace/vouchers"
+                | "/marketplace/product-drafts"
                 | "/marketplace/orders"
                 | "/marketplace/order-coverage"
                 | "/order-notices"
@@ -64,6 +67,7 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/shop-browser"
             | "/shop-browser/action"
             | "/marketplace/product-groups"
+            | "/marketplace/product-drafts"
             | "/order-notices"
     ) {
         return true;

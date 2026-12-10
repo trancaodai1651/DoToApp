@@ -13,7 +13,7 @@ type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pil
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
 type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
-const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['PRODUCTS']};
+const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['ORDERS','PRODUCTS','VOUCHERS']};
 const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
 
 export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open) {
@@ -33,7 +33,8 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   const {platform}=claim;
   const scanOrders=olderThanQuarterHour(claim.pilot_modules.ORDERS?.sweepAttemptedAt);
   const readAfterSales=olderThanQuarterHour(claim.pilot_modules.AFTER_SALES?.attemptedAt);
-  const readProducts=platform==='SHOPEE'||olderThanQuarterHour(claim.pilot_modules.PRODUCTS?.attemptedAt);
+  const readProducts=olderThanQuarterHour(claim.pilot_modules.PRODUCTS?.attemptedAt);
+  const readVouchers=olderThanQuarterHour(claim.pilot_modules.VOUCHERS?.attemptedAt);
   const binding=[claim.id,claim.actor,node,platform];
   let profile:Awaited<ReturnType<Open>>|undefined;
   let status='RETRY';
@@ -50,19 +51,20 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
       if (module==='AFTER_SALES'&&!readAfterSales) continue;
+      if (module==='VOUCHERS'&&!readVouchers) continue;
       try {
         const result=await readShopListing(page,platform,identity,module,scanOrders);
         reads.push({module,state:result.records.length?'OBSERVED':'EMPTY',...result,observedAt:new Date().toISOString(),
-          sweep:module==='ORDERS'&&scanOrders});
+          sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       } catch (error) {
         const state=error instanceof ShopViewError?error.state:'RETRY';
         if (state==='NEEDS_LOGIN'||state==='NEEDS_PROFILE'||state==='WRONG_SHOP') throw error;
-        reads.push({module,state,sweep:module==='ORDERS'&&scanOrders});
+        reads.push({module,state,sweep:platform==='TIKTOK_SHOP'&&module==='ORDERS'&&scanOrders});
       }
     }
     status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
       reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
-    if (status==='PARTIAL'&&(readProducts||scanOrders)) {
+    if (status==='PARTIAL'&&(readProducts||platform==='TIKTOK_SHOP'&&scanOrders)) {
       try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
       catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}
     }
@@ -100,7 +102,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     }
     await client.query(`UPDATE shop_browser_sessions SET pilot_status=$2,pilot_lease_until=NULL,
       pilot_due_at=CASE WHEN $3 THEN NULL ELSE now()+CASE WHEN platform='TIKTOK_SHOP' AND $2='PARTIAL'
-        THEN interval '1 minute' ELSE interval '15 minutes' END END,
+        THEN interval '1 minute' WHEN platform='SHOPEE' AND $2='PARTIAL' THEN interval '2 minutes' ELSE interval '15 minutes' END END,
       pilot_shop=COALESCE($4,pilot_shop),pilot_modules=$5,
       sealed_state=COALESCE($6,sealed_state),expires_at=CASE WHEN $6::bytea IS NULL THEN expires_at ELSE now()+interval '7 days' END
       WHERE id=$1`,[claim.id,status,paused,status==='PARTIAL'?identity?.code??null:null,modules,refreshed??null]);

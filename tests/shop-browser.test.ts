@@ -10,6 +10,8 @@ import { migrate } from '../apps/api/migrate.js';
 import { setAccount } from '../apps/api/identity.js';
 import { openShopState,sealBrowserCheckpoint,sealShopState } from '../apps/worker/shop-state.js';
 import { runShopPilot } from '../apps/worker/shop-sync.js';
+import { verifyShopeeLogin } from '../apps/worker/shop-reader.js';
+import { createMarketplaceDraft } from '../packages/contracts/commerce.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { Commerce } from '../apps/api/commerce.js';
 import { HostOps } from '../apps/api/host-ops.js';
@@ -112,7 +114,7 @@ test('trạng thái shop mã hóa ràng buộc với phiên và owner',()=>{
   assert.throws(()=>parseObservations('ORDERS',[['ID đơn hàng: 10000000\nID đơn hàng: 10000001','','Đã giao']]));
 });
 
-test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và lặp lại không trùng',{
+test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và lưu bản nháp nhiều sàn',{
   skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:70_000,
 },async()=>{
   const url=new URL(process.env.TEST_DATABASE_URL!);
@@ -163,10 +165,16 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
       await context.route('**/*',async route=>{
         const request=new URL(route.request().url());
         const shopee:Record<string,string>={
+          '/':'<h1>Kênh Người Bán</h1>',
           '/portal/settings/shop/profile':'<a href="https://shopee.vn/shop/123456">Xem Shop</a>',
           '/portal/product/list/all':`<table><tr><th>Tên sản phẩm</th></tr><tr><td><a href="/portal/product/20000000">Sản phẩm mẫu</a></td></tr></table>`,
+          '/portal/sale/order':`<table><tr><th>Sản phẩm</th><th>Trạng thái</th><th>Thao tác</th></tr>
+            <tr><td>Người nhận mẫu</td><td>Đang giao</td><td><a href="/portal/sale/order/261005KT7V4HM2">Chi tiết</a></td></tr></table>`,
+          '/portal/marketing/vouchers':`<table><tr><th>Tên chương trình</th><th>Trạng thái</th></tr>
+            <tr><td><a href="/portal/marketing/vouchers/edit/54321">Voucher mẫu</a></td><td>Đang diễn ra</td></tr></table>`,
         };
-        const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:undefined;
+        const body=request.origin===origin?documents[request.pathname]:request.origin==='https://banhang.shopee.vn'?shopee[request.pathname]:
+          request.origin==='https://shopee.vn'&&request.pathname==='/fixture-unavailable'?'<h1>Trang không khả dụng</h1>':undefined;
         if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body});
         else await route.abort();
       });
@@ -212,15 +220,40 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
     result=await db.query('SELECT pilot_status,pilot_due_at FROM shop_browser_sessions WHERE id=$1',[id]);
     assert.deepEqual(result.rows,[{pilot_status:'WRONG_SHOP',pilot_due_at:null}]);
     assert.equal((await db.query('SELECT count(*)::int AS total FROM shop_tiktok_observations')).rows[0].total,4);
-    const shopeeId=randomUUID();
-    const shopeeState=sealShopState(key,[shopeeId,'fixture','master','SHOPEE'],{storage:{cookies:[],origins:[]},
-      identity:{code:'123456',url:'https://banhang.shopee.vn/portal/settings/shop/profile'}});
-    await db.query(`INSERT INTO shop_browser_sessions(id,actor,owner_node,platform,state,sealed_state)
-      VALUES($1,'fixture','master','SHOPEE','REVIEW',$2)`,[shopeeId,shopeeState]);
-    await runShopPilot(db,'master',key,open);
-    const report=(await new ShopBrowser(db,new HostOps('')).list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
+    const hosts=new HostOps('');
+    hosts.browserNodes=async()=>['master','backup'];
+    const registry=new ShopBrowser(db,hosts);
+    const shopeeSession=await registry.create('fixture','SHOPEE');
+    assert.equal(shopeeSession.node,'backup');
+    assert.equal((await registry.create('fixture','SHOPEE')).id,shopeeSession.id);
+    const profile=await open();
+    const shopeePage=await profile.context.newPage();
+    await shopeePage.goto('https://shopee.vn/fixture-unavailable');
+    const identity=await verifyShopeeLogin(shopeePage);
+    assert.equal(identity.code,'123456');
+    await profile.dispose();
+    const shopeeState=sealShopState(key,[shopeeSession.id,'fixture','backup','SHOPEE'],{storage:{cookies:[],origins:[]},identity});
+    await db.query("UPDATE shop_browser_sessions SET sealed_state=$2,state='REVIEW' WHERE id=$1",[shopeeSession.id,shopeeState]);
+    await runShopPilot(db,'backup',key,open);
+    const report=(await registry.list('fixture')).sessions.find(item=>item.platform==='SHOPEE');
     assert.deepEqual(report?.pilot?.products,[{id:'20000000',name:'Sản phẩm mẫu'}]);
-    assert.equal(report?.pilot?.modules?.ORDERS,undefined);
+    assert.equal(report?.pilot?.modules?.ORDERS?.count,1);
+    assert.equal(report?.pilot?.modules?.VOUCHERS?.count,1);
+    assert.equal((await commerce.observedOrders('','IN_TRANSIT',25,0))[0]?.order_id,'261005KT7V4HM2');
+    assert.equal((await commerce.vouchers(25,0))[0]?.name,'Voucher mẫu');
+    code='VN123ABC';
+    await ready();
+    await runShopPilot(db,'master',key,open);
+    const targets=[{platform:'TIKTOK_SHOP',shop:'VN123ABC'},{platform:'SHOPEE',shop:'123456'}] as const;
+    const draft=createMarketplaceDraft.parse({id:randomUUID(),title:'Sản phẩm mẫu',description:'Thông tin mẫu',
+      priceVnd:30000,quantity:0,images:['https://example.test/sample.jpg'],targets});
+    assert.equal((await commerce.draft('fixture',draft)).state,'DRAFT');
+    assert.equal((await commerce.draft('fixture',{...draft,targets:[...draft.targets].reverse()})).id,draft.id);
+    await assert.rejects(commerce.draft('fixture',{...draft,title:'Nội dung khác'}),/nội dung khác/);
+    await assert.rejects(commerce.draft('fixture',{...draft,id:randomUUID(),targets:[{platform:'SHOPEE',shop:'998877'}]}),/chưa có phiên đã xác minh/);
+    const savedDrafts=await commerce.drafts('fixture',25,0);
+    assert.equal(savedDrafts.length,1);
+    assert.equal(savedDrafts[0]?.targets.length,2);
     const products=[
       {platform:'TIKTOK_SHOP',shop:'VN123ABC',product:'10000000'},
       {platform:'SHOPEE',shop:'123456',product:'20000000'},

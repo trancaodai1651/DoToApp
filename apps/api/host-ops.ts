@@ -69,7 +69,10 @@ export class HostOps {
       if (size>limit) {res.destroy(); throw new RuleError('Phản hồi máy chủ quá lớn.',502);}
       chunks.push(bytes);
     }
-    const value=z.json().safeParse(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    let body:unknown;
+    try {body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+    catch {throw new RuleError('Máy chủ trả về phản hồi không đọc được. Hãy thử lại.',502);}
+    const value=z.json().safeParse(body);
     if (!value.success) throw new RuleError('Phản hồi máy chủ không hợp lệ.',502);
     const status=res.statusCode??502;
     if (status>=300) {

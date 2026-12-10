@@ -10,7 +10,7 @@ import { nodeKey } from '../../packages/contracts/host-ops.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
-import { readShopIdentity,shopeeProfile } from './shop-reader.js';
+import { readShopIdentity,ShopViewError,verifyShopeeLogin } from './shop-reader.js';
 import { sealBrowserCheckpoint,ShopStateLimitError,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
@@ -81,11 +81,6 @@ async function input(page:Page,platform:ShopPlatform,gesture:BrowserGesture) {
     case 'text': await page.keyboard.insertText(gesture.text); break;
     case 'key': await page.keyboard.press(gesture.key); break;
   }
-}
-
-function eligiblePage(platform:ShopPlatform,url:URL) {
-  if (platform==='SHOPEE') return url.hostname==='banhang.shopee.vn'&&/^\/portal(?:\/|$)/.test(url.pathname)&&!url.pathname.includes('/login');
-  return url.hostname==='seller-vn.tiktok.com'&&/^\/(homepage|product|order|dashboard|shop)(?:\/|$)/.test(url.pathname);
 }
 
 export async function startShopBrowser(db:Database,nodeInput:string) {
@@ -168,16 +163,18 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       let identity=await readShopIdentity(page,platform);
       if (platform==='TIKTOK_SHOP'&&!identity)
         throw new RuleError('Trong Seller Center, mở Hồ sơ người bán → Thông tin người bán để hiển thị Mã cửa hàng, rồi lưu lại.',409);
-      if ((!identity&&!eligiblePage(platform,url))||await page.locator('input[type=password]:visible').count())
+      if (await page.locator('input[type=password]:visible').count())
         throw new RuleError('Hoàn tất đăng nhập và mở trang quản lý shop trước khi lưu phiên.',409);
       if (platform==='SHOPEE'&&!identity) {
-        if (url.pathname.replace(/\/$/,'')!==shopeeProfile) {
-          await page.goto('https://banhang.shopee.vn'+shopeeProfile,{waitUntil:'domcontentloaded',timeout:8500});
-          await page.getByText(/^(mã (cửa hàng|shop)|id (cửa hàng|shop)|shop id|xem shop|view shop)/i)
-            .filter({visible:true}).first().waitFor({timeout:3500}).catch(()=>undefined);
-          identity=await readShopIdentity(page,platform);
+        try {identity=await verifyShopeeLogin(page);}
+        catch (error) {
+          if (error instanceof ShopViewError) {
+            if (error.state==='NEEDS_LOGIN') throw new RuleError('Shopee chưa mở được Kênh Người Bán cho phiên này. Hãy hoàn tất đăng nhập trên trang Shopee.',409);
+            if (error.state==='DENIED') throw new RuleError('Tài khoản Shopee chưa có quyền đọc Hồ sơ Shop.',403);
+            if (error.state==='RETRY') throw new RuleError('Kênh Người Bán Shopee chưa khả dụng. Hãy thử lưu lại khi trang mở được.',503);
+          }
+          throw new RuleError('Chưa tìm thấy mã Shopee trong Hồ sơ Shop. Hãy kiểm tra tài khoản đang chọn và quyền đọc hồ sơ.',409);
         }
-        if (!identity) throw new RuleError('Chưa tìm thấy mã Shopee trong Hồ sơ Shop. Kiểm tra quyền vào hồ sơ hoặc xác minh lại trên trang Shopee.',409);
       }
       if (!identity) throw new RuleError('Chưa xác minh được mã cửa hàng của phiên.',409);
       let sealed:Buffer;

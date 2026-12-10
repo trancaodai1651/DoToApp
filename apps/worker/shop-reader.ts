@@ -2,14 +2,17 @@
 import type { Locator,Page } from 'playwright';
 import { emptyListing,observationColumns,parseAfterSale,parseObservations,type Observation,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
+import { readShopeeRows } from './shopee-reader.js';
 
 const origins={TIKTOK_SHOP:'https://seller-vn.tiktok.com',SHOPEE:'https://banhang.shopee.vn'} as const;
-export type ShopModule=ObservationModule|'AFTER_SALES';
-const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return'},
-  SHOPEE:{PRODUCTS:'/portal/product/list/all',ORDERS:null,AFTER_SALES:null}} as const;
+export type ShopModule=ObservationModule|'AFTER_SALES'|'VOUCHERS';
+const routes={TIKTOK_SHOP:{PRODUCTS:'/product/manage',ORDERS:'/order',AFTER_SALES:'/order/return',VOUCHERS:null},
+  SHOPEE:{PRODUCTS:'/portal/product/list/all',ORDERS:'/portal/sale/order',AFTER_SALES:null,VOUCHERS:'/portal/marketing/vouchers'}} as const;
 const identityLabel={TIKTOK_SHOP:'mã cửa hàng|mã shop|shop code',SHOPEE:'mã cửa hàng|mã shop|id cửa hàng|id shop|shop id'};
 const identityFormat={TIKTOK_SHOP:'[A-Z0-9-]{5,32}',SHOPEE:'[0-9]{3,22}'};
 export const shopeeProfile='/portal/settings/shop/profile';
+const signInPath=/\/(?:login|signin|register)(?:\/|$)/i;
+const sellerUnavailable=/^(?:trang không khả dụng|page unavailable|this page is unavailable)$/i;
 
 export class ShopViewError extends Error {
   constructor(readonly state:'NEEDS_LOGIN'|'NEEDS_PROFILE'|'WRONG_SHOP'|'UI_CHANGED'|'DENIED'|'RETRY') {super(state);}
@@ -17,7 +20,7 @@ export class ShopViewError extends Error {
 
 export async function readShopIdentity(page:Page,platform:ShopPlatform) {
   const url=new URL(page.url());
-  if (url.origin!==origins[platform]||url.username||url.password||/\/(login|register)(?:\/|$)/.test(url.pathname)) return;
+  if (url.origin!==origins[platform]||url.username||url.password||signInPath.test(url.pathname)) return;
   if (platform==='SHOPEE'?url.pathname.replace(/\/$/,'')!==shopeeProfile:
     !/^\/(account|profile|seller|user|shop|settings|homepage)(?:\/|$)/.test(url.pathname)) return;
   const shopLabel=identityLabel[platform],format=identityFormat[platform];
@@ -39,25 +42,47 @@ export async function readShopIdentity(page:Page,platform:ShopPlatform) {
   if (codes.size===1) return {code:[...codes][0]!,url:url.href};
 }
 
+export async function verifyShopeeLogin(page:Page) {
+  const current=new URL(page.url());
+  if (signInPath.test(current.pathname)||await page.locator('input[type="password"]:visible').count()||
+      await page.getByText(/^(?:xác minh bảo mật|xác minh 2 bước|xác minh để tiếp tục|security verification)$/i).filter({visible:true}).count())
+    throw new ShopViewError('NEEDS_LOGIN');
+  if (current.origin!==origins.SHOPEE||await page.getByText(sellerUnavailable).filter({visible:true}).count()) {
+    await visit(page,'SHOPEE',origins.SHOPEE+'/');
+  }
+  if (new URL(page.url()).pathname.replace(/\/$/,'')!==shopeeProfile) {
+    await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);
+  }
+  return await waitShopIdentity(page,'SHOPEE');
+}
+
 async function visit(page:Page,platform:ShopPlatform,target:string) {
   const url=new URL(target);
   if (url.origin!==origins[platform]||url.username||url.password) throw new ShopViewError('UI_CHANGED');
-  const response=await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:10_000});
+  const response=await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:8500}).catch(()=>{
+    throw new ShopViewError('RETRY');
+  });
   const current=new URL(page.url());
-  if (current.pathname.startsWith('/account/login')||current.origin!==origins[platform]||
+  if (await page.getByText(sellerUnavailable).filter({visible:true}).count()) throw new ShopViewError('RETRY');
+  if (signInPath.test(current.pathname)||current.origin!==origins[platform]||
       await page.locator('input[type="password"]:visible').count()) throw new ShopViewError('NEEDS_LOGIN');
   if (response?.status()===403||await page.getByText(/^(không có quyền truy cập|access denied|permission denied)$/i).filter({visible:true}).count())
     throw new ShopViewError('DENIED');
   if (response&&response.status()>=500) throw new ShopViewError('RETRY');
 }
 
-async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:string}) {
-  await visit(page,platform,identity.url);
+async function waitShopIdentity(page:Page,platform:ShopPlatform) {
   const labels=identityLabel[platform]+(platform==='SHOPEE'?'|xem shop|xem cửa hàng|view shop':'');
   const anchor=page.getByText(new RegExp('^(?:'+labels+')\\b','i')).filter({visible:true}).first();
   await anchor.waitFor({timeout:4500}).catch(()=>undefined);
   const observed=await readShopIdentity(page,platform);
   if (!observed) throw new ShopViewError('NEEDS_PROFILE');
+  return observed;
+}
+
+async function verify(page:Page,platform:ShopPlatform,identity:{url:string;code:string}) {
+  await visit(page,platform,identity.url);
+  const observed=await waitShopIdentity(page,platform);
   if (observed.code!==identity.code) throw new ShopViewError('WRONG_SHOP');
 }
 
@@ -80,6 +105,13 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
     await verify(page,platform,identity);
     return read;
   }
+  if (platform==='SHOPEE'&&(module==='ORDERS'||module==='VOUCHERS')) {
+    const records=await readShopeeRows(page,module);
+    if (!records) throw new ShopViewError('UI_CHANGED');
+    await verify(page,platform,identity);
+    return {records,scope:'VISIBLE_PAGE'};
+  }
+  if (module!=='PRODUCTS') throw new ShopViewError('UI_CHANGED');
   const tables=page.getByRole('table').filter({visible:true});
   await tables.first().waitFor({timeout:4500}).catch(()=>undefined);
   const count=await tables.count();

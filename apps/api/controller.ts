@@ -22,7 +22,7 @@ import * as ops from '../../packages/contracts/host-ops.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
-import { createProductGroup,readOrderNotices } from '../../packages/contracts/commerce.js';
+import { createMarketplaceDraft,createProductGroup,readOrderNotices } from '../../packages/contracts/commerce.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
 const operators: contracts.Role[] = ['ADMIN','OPERATOR'];
@@ -107,6 +107,31 @@ export class Api {
     await this.actor(req);
     const {q,state,limit,offset}=paging.parse(query);
     return this.commerce.products(q,state,limit,offset);
+  }
+
+  @Get('marketplace/draft-shops')
+  async marketplaceDraftShops(@Req() req:Request) {
+    return this.commerce.draftShops((await this.actor(req,admin)).login);
+  }
+
+  @Get('marketplace/vouchers')
+  async marketplaceVouchers(@Req() req:Request,@Query() query:unknown) {
+    await this.actor(req);
+    const {limit,offset}=paging.parse(query);
+    return this.commerce.vouchers(limit,offset);
+  }
+
+  @Get('marketplace/product-drafts')
+  async marketplaceDrafts(@Req() req:Request,@Query() query:unknown) {
+    const user=await this.actor(req,admin);
+    const {limit,offset}=paging.parse(query);
+    return this.commerce.drafts(user.login,limit,offset);
+  }
+
+  @Post('marketplace/product-drafts')
+  async createMarketplaceDraft(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.commerce.draft(user.login,createMarketplaceDraft.parse(body));
   }
 
   @Post('marketplace/product-groups')

@@ -13,8 +13,8 @@ const pilotStatus={RUNNING:'Đang kiểm tra và đọc trên Ubuntu',PARTIAL:'�
 const readStatus={OBSERVED:'Đã đọc',EMPTY:'Trang này không có dữ liệu',UI_CHANGED:'Không nhận diện được bảng',DENIED:'Thiếu quyền',RETRY:'Chờ thử lại'};
 
 function ShopProgress({pilot,platform}:{pilot:ShopPilot;platform:ShopPlatform}) {
-  const modules=platform==='SHOPEE'?['PRODUCTS'] as const:['ORDERS','AFTER_SALES','PRODUCTS'] as const;
-  const labels={ORDERS:'Đơn hàng',AFTER_SALES:'Trả hàng và hoàn tiền',PRODUCTS:'Sản phẩm'};
+  const modules=platform==='SHOPEE'?['ORDERS','PRODUCTS','VOUCHERS'] as const:['ORDERS','AFTER_SALES','PRODUCTS'] as const;
+  const labels={ORDERS:'Đơn hàng',AFTER_SALES:'Trả hàng và hoàn tiền',PRODUCTS:'Sản phẩm',VOUCHERS:'Voucher'};
   return <div className="table-scroll">
     <p>{pilot.shop&&<>Mã cửa hàng <strong>{pilot.shop}</strong> · </>}Lần thử {time.format(new Date(pilot.attemptedAt))} · Tác vụ <code>{pilot.job.slice(0,8)}</code></p>
     <table><thead><tr><th>Dữ liệu</th><th>Kết quả</th><th>Lần đọc thành công gần nhất</th></tr></thead><tbody>
@@ -277,6 +277,7 @@ export function ShopBrowser() {
     {error&&<p className="error" role="alert">{error}</p>}
     {registry?.sessions.map(item=><div key={item.id}><div className="shop-browser-bar">
       <span><strong>{platforms[item.platform]}</strong> · {item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
+        {item.node?' · Máy '+(item.node==='master'?'A':item.node==='backup'?'B':item.node):''}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
       <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
