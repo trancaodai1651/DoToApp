@@ -3,6 +3,7 @@
 ## Màn hình USB IGAM3 M1
 
 - Thêm tay nắm kéo góc, lớp chữ/đồng hồ cho ảnh và GIF, xem thử USB có thời hạn và danh sách phát bật theo yêu cầu. Mặc định xoay 180°, bật màn hình và 60 giây mỗi cảnh. Bộ vẽ sửa gradient bo góc, chữ thiếu glyph, nét gauge và biểu tượng tốc độ mạng. Các hiệu ứng động và font Windows của Ember có thể hiển thị khác trên Linux.
+- Release `c9ffd65` chạy trên hai máy và domain. Đã kiểm thật Latte và GIF có chữ tiếng Việt cùng đồng hồ, hủy xem thử trên B và đợi hết 60 giây trên A. Hai máy trả về cấu hình đã lưu. Systemd đã bật khởi động ở cả hai máy, A có linger. Playlist đã bật trên A được giữ lại. Linux CI đạt 26/26 bài. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48504805381)
 
 - Trình chỉnh mới có canvas kéo thả, thư viện 9 theme JSON gốc Ember và ảnh/GIF theo từng máy, danh sách phát có thời lượng và bản xem USB. Hai máy render được cả 9 theme, giải mã GIF nhiều khung và kiểm vị trí ảnh bằng dữ liệu tổng hợp. Thiết lập cũ vẫn đọc được.
 - Web/API `4ebbaa4` chạy trên cả hai máy và domain. Daemon `23f26f7` đã kiểm thực tế bằng một scene theme và một GIF trên từng máy. Cả hai báo chuyển scene và gửi các khung GIF khác nhau. Cấu hình thông số mặc định của hai máy đã được đổi sang theme Ember gốc, giữ nguyên độ sáng và chiều xoay. Kiểm thử hình giao diện xác nhận kéo widget, tải GIF, đổi thứ tự và lưu riêng máy. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48502135844)
