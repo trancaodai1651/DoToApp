@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp,rmdir,unlink,writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
 import { database } from '../apps/api/db.js';
@@ -66,6 +69,8 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
   process.env.DATABASE_URL=url.href;
   process.env.PUBLIC_ORIGIN='http://127.0.0.1:4300';
   const pool=database();
+  const frontend=await mkdtemp(join(tmpdir(),'.dotoapp-frontend-'));
+  await writeFile(join(frontend,'index.html'),'<!doctype html><title>DotoApp</title>');
   let app:Awaited<ReturnType<typeof makeApp>>|undefined;
   try {
     await migrate(pool);
@@ -73,10 +78,15 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     const password='integration-only fixture!';
     await setAccount(pool,'operator',password,'ADMIN');
     await setAccount(pool,'reader',password,'VIEWER');
-    app=await makeApp(pool);
+    app=await makeApp(pool,frontend);
     await app.listen(0,'127.0.0.1');
     const port=(app.getHttpServer().address() as AddressInfo).port;
-    const base='http://127.0.0.1:'+port+'/api';
+    const origin='http://127.0.0.1:'+port,base=origin+'/api';
+    const page=await fetch(origin+'/san-pham/ban-nhap/'+randomUUID()+'/doi-thu');
+    assert.equal(page.status,200);
+    assert.match(await page.text(),/<title>DotoApp<\/title>/);
+    assert.equal((await fetch(origin+'/api/khong-co-tuyen')).status,404);
+    assert.equal((await fetch(origin+'/assets/khong-co.js')).status,404);
     let session='';
     const request=(path:string,body?:unknown,config:{origin?:string;cookie?:string}={})=>fetch(base+path,{
       method:body===undefined?'GET':'POST',headers:{cookie:config.cookie??session,
@@ -202,5 +212,7 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await pool.end();
     await management.query('DROP DATABASE '+name);
     await management.end();
+    await unlink(join(frontend,'index.html'));
+    await rmdir(frontend);
   }
 });

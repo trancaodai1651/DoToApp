@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ArgumentsHost, Catch, HttpException, Module, type ExceptionFilter } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -39,7 +40,7 @@ class HttpErrors implements ExceptionFilter {
   }
 }
 
-export async function makeApp(pool: Database) {
+export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../../web/',import.meta.url))) {
   const hostOps=new HostOps();
   @Module({
     controllers:[Api],
@@ -72,11 +73,11 @@ export async function makeApp(pool: Database) {
     next();
   });
   app.use(express.json({limit:'2mb'}));
-  const frontend=fileURLToPath(new URL('../../web/',import.meta.url));
-  if (existsSync(frontend+'index.html')) {
+  if (existsSync(join(frontend,'index.html'))) {
     app.use(express.static(frontend,{cacheControl:false,dotfiles:'deny'}));
     app.use((req:express.Request,res:Response,next:express.NextFunction)=>{
-      if ((req.method==='GET'||req.method==='HEAD')&&isPagePath(req.path)) res.sendFile(frontend+'index.html',{cacheControl:false});
+      if ((req.method==='GET'||req.method==='HEAD')&&isPagePath(req.path))
+        res.sendFile('index.html',{root:frontend,cacheControl:false,dotfiles:'deny'});
       else next();
     });
   }
