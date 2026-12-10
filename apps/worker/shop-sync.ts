@@ -52,7 +52,12 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     identity=checkpoint.identity;
     profile=await open(platform,checkpoint.storage);
     const profilePage=profile.context.pages()[0]??await profile.context.newPage();
-    if (!identity&&platform==='SHOPEE') identity=await verifyShopeeLogin(profilePage);
+    if (platform==='SHOPEE') {
+      // Open Seller Center in the restored browser before navigating to any direct listing.
+      const verified=await verifyShopeeLogin(profilePage);
+      if (identity&&verified.code!==identity.code) throw new ShopViewError('WRONG_SHOP');
+      identity=verified;
+    }
     if (!identity) throw new ShopViewError('NEEDS_PROFILE');
     if (pinned&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
     const page=platform==='SHOPEE'?await profile.context.newPage():profilePage;

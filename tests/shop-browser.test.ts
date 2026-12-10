@@ -272,6 +272,7 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
     let code='VN123ABC',orderState='Đang chờ lấy hàng',shopeeCatalogError=false;
     const open=async()=>{
       const context=await browser!.newContext();
+      let sellerHomeVisited=false;
       const documents:Record<string,string>={
         '/account/profile':'<div>Shop Code: <span>'+code+'</span></div>',
         '/product/manage':`<table><tr><th></th><th>Sản phẩm</th><th>Trạng thái</th><th>Hàng có sẵn</th></tr><tr><td></td><td>Sản phẩm mẫu<br>ID:10000000<br>SKU mẫu</td><td>Trực tuyến<br>Hiển thị: 1,000</td><td>1,000</td></tr><tr><td colspan="4"></td></tr></table>`,
@@ -297,6 +298,12 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
       };
       await context.route('**/*',async route=>{
         const request=new URL(route.request().url());
+        if (request.origin==='https://banhang.shopee.vn') {
+          if (request.pathname==='/') sellerHomeVisited=true;
+          if (request.pathname==='/portal/settings/shop/profile'&&!sellerHomeVisited) return route.fulfill({
+            status:200,contentType:'text/html; charset=utf-8',body:'<input type="password" aria-label="Mật khẩu">',
+          });
+        }
         const shopee:Record<string,string>={
           '/':'<h1>Kênh Người Bán</h1>',
           '/portal/settings/shop/profile':`<button onclick="window.open('https://shopee.vn/shop/123456');
