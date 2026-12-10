@@ -6,6 +6,7 @@
 - Lưu phiên trả kết quả trong 30 giây với thông báo riêng khi Shopee phản hồi chậm. Worker giữ khóa phiên tới khi kiểm xong. Bản trước bị host-agent cắt ở 34 giây và báo worker ngoại tuyến.
 - Egress của worker ghi tối đa 12 hostname mà DotoApp chặn hoặc không mở được, kèm lý do và số lần. Audit `SHOP_BROWSER_SAVE_REJECTED` và `pilot_diagnostic.egress` của lượt lỗi hiển thị dữ liệu này, không có URL, query hay dữ liệu trang.
 - Claude Code Opus High thực hiện bản sửa. `pnpm check`, `pnpm build` và `pnpm test` với Edge và PostgreSQL kiểm thử riêng đạt 19 bài. 7 bài cần Linux. Trình kiểm thử giữ lượt lưu với 5 sản phẩm tổng hợp ngay cả khi trang đọc tiếp theo trả lỗi xác minh. Kiểm trước triển khai ghi nhận 31 sản phẩm TikTok Shop và 0 sản phẩm Shopee đã lưu.
+- Release `e6f34a49838816a472adf091c5c48d07991ae5e2` đã chạy trên A, B và domain. Đã xác thực readiness của worker B, cấu hình ghim mã shop và tạo phiên mới trên B. CI Linux đạt 26/26 bài. Phiên thử thật đang chờ Shopee xác minh tài khoản. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48490186307)
 
 ## Giữ lượt đọc sản phẩm Shopee khi xác minh gián đoạn ngày 10/12/2026
 
