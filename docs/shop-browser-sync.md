@@ -5,10 +5,10 @@
 | Nhóm | TikTok Shop | Shopee |
 | --- | --- | --- |
 | Đăng nhập trình duyệt | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu | Pilot tương tác. Trang đăng nhập đã mở trên hai Ubuntu |
-| Ngữ cảnh shop và vai trò | Worker kiểm mã cửa hàng từ Hồ sơ người bán. Đã kiểm bằng fixture | Worker kiểm mã shop từ Hồ sơ Shop. Đã kiểm bằng fixture |
-| Đơn hàng | Pilot DOM đã đọc 460 đơn trong 23 trang của tab Tất cả. Có trình đọc riêng cho yêu cầu hậu mãi. Còn chi tiết dòng hàng | Parser CSV và fixture. Còn thiếu reader đơn qua trình duyệt và pilot thật |
+| Ngữ cảnh shop và vai trò | Worker kiểm mã cửa hàng từ Hồ sơ người bán. Đã kiểm bằng fixture và tài khoản thật | Worker trở về Kênh Người Bán khi gặp trang Shopee không khả dụng và kiểm mã shop từ Hồ sơ Shop. Đã kiểm luồng phục hồi bằng fixture |
+| Đơn hàng | Pilot DOM đã đọc 460 đơn trong 23 trang của tab Tất cả. Có trình đọc riêng cho yêu cầu hậu mãi. Còn chi tiết dòng hàng | CSV và reader đơn của trang hiện tại đã kiểm bằng fixture. Còn chờ pilot thật, phân trang và hậu mãi |
 | Sản phẩm | Pilot DOM đọc 31 mã và nối kết quả vào trang Sản phẩm. Có cột tồn hiển thị và giá nếu bảng cung cấp | Đọc mã và tên đã kiểm bằng fixture. Còn chờ shop thật |
-| Flash Sale và voucher | Có nghiệp vụ nội bộ. Chưa xác minh đọc dữ liệu UI | Chưa xác minh đọc dữ liệu UI |
+| Flash Sale và voucher | Có nghiệp vụ nội bộ. Chưa xác minh đọc dữ liệu UI | Reader voucher kiểm bằng fixture. Còn chờ pilot thật và các chương trình khác |
 | Ads, affiliate, hiệu suất, chăm sóc khách hàng và logistics | Chưa nghiệm thu dữ liệu hay quyền | Chưa nghiệm thu dữ liệu hay quyền |
 
 API `/capabilities` và màn hình đối soát công bố phạm vi hiện có. Pipeline CSV lưu ảnh chụp đối soát với dấu vân tay theo sàn và shop. Sổ tồn đi qua luồng nhập đơn đã xác thực độc lập. Pilot CSV và benchmark PostgreSQL chưa đo công suất UI/export.
@@ -24,6 +24,7 @@ API `/capabilities` và màn hình đối soát công bố phạm vi hiện có.
 ## Pilot đăng nhập
 
 - Quản trị mở **Kho & Đơn → Shop → Mở đăng nhập**. Khung hình và thao tác đi qua HTTPS same-origin hoặc IPC JSON Tauri, sau đó qua host-agent riêng trên Tailscale tới Unix socket của worker. Mỗi lượt đọc hoặc thao tác tra owner trong PostgreSQL. Browser automation và phiên xem dùng cùng máy chủ được ghi trong registry.
+- Khi mở phiên mới, registry xếp worker sẵn sàng theo số phiên đang giữ và công việc đang chạy. Phiên đã có tương tác và lịch đọc giữ worker đã ghi trong registry.
 - Phiên tương tác hết hạn sau 20 phút. Chuyển cửa sổ điều khiển cần chờ lease tối đa 20 giây. Đóng client vẫn giữ Chromium trên worker trong thời hạn này. Worker khởi động lại có thể cần đăng nhập lại. Phiên tương tác chưa hỗ trợ tiếp quản chéo node.
 - Khi kết nối TikTok Shop, chọn shop trong Seller Center rồi mở **Hồ sơ người bán → Thông tin người bán** để thấy **Mã cửa hàng** trước khi bấm **Lưu phiên để xác minh shop**. Nút lưu mã hóa state bằng AES-256-GCM với khóa riêng của node. Checkpoint chờ xác minh hết hạn sau 24 giờ. Vùng tải tạm nằm trên RAM, và JPEG chỉ truyền trực tiếp qua phản hồi xác thực `no-store`. [Hướng dẫn mã cửa hàng](https://seller-my.tiktok.com/university/essay?knowledge_id=7648084575536912&lang=en)
 - Sau khi lưu, worker của phiên tự lấy lịch trong PostgreSQL và mở ngữ cảnh chỉ đọc. Nó đối chiếu mã cửa hàng trước và sau khi đọc, rồi ghi quan sát theo sàn, mã shop và mã bản ghi. TikTok đọc trang đầu sau khoảng một phút, quét tab Tất cả và đọc danh mục theo khoảng 15 phút. Lượt quét có giới hạn 30 trang và 105 giây, báo một phần khi chưa đến cuối. Shopee đọc danh mục theo lịch 15 phút. Nếu phiên hết hạn hoặc sai mã cửa hàng, mở phiên mới trên đúng shop.

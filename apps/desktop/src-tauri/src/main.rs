@@ -132,10 +132,19 @@ async fn api_request(
     let store = keyring::Entry::new("vn.id.cloud09.dotoapp", "session")
         .map_err(|_| "Không mở được kho mật khẩu của hệ điều hành.".to_string())?;
     let mut request = match payload {
-        Some(body) => client
-            .post(url.clone())
-            .header(header::ORIGIN, ORIGIN)
-            .json(&body),
+        Some(body) => {
+            let request = client
+                .post(url.clone())
+                .header(header::ORIGIN, ORIGIN)
+                .json(&body);
+            if relative == "/shop-browser/action"
+                && body.get("action").and_then(Value::as_str) == Some("save")
+            {
+                request.timeout(Duration::from_secs(40))
+            } else {
+                request
+            }
+        }
         None => client.get(url.clone()),
     };
     if relative != "/auth/login" {

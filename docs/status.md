@@ -5,6 +5,7 @@
 - Đã thử phiên tương tác Shopee trên worker đang sở hữu. Nút Trang chủ có lúc mở được Kênh Người Bán, sau đó lại chuyển về trang lỗi Shopee. Phiên chưa lưu được mã shop. Bản mới thử mở lại Kênh Người Bán một lần khi quay về trang lỗi, xác minh mã trên Hồ sơ Shop và trả nguyên nhân cụ thể khi hết phiên, thiếu quyền hoặc trang lỗi.
 - Hai worker trên production đều trả readiness. Lúc lấy mẫu cả hai phiên sàn được gán máy A, load 1 phút khoảng 2,32 trên A và 0,44 trên B. Bản mới chọn worker khả dụng ít việc hơn trong cùng một transaction và hiện máy sở hữu ở mục Shop. Phiên cũ đang còn hiệu lực vẫn thuộc owner đã ghi.
 - Đã thêm bản nháp sản phẩm dùng chung nhiều shop và trình đọc Shopee theo trang đang hiển thị cho sản phẩm, đơn và voucher. Kiểm tra bằng Chromium với fixture, gồm lưu bản nháp lặp và từ chối shop chưa xác minh. Còn cần phiên Shopee thật và kiểm dữ liệu thực. Tính năng bản nháp chưa xuất bản lên sàn.
+- Cả hai Ubuntu và domain trả readiness trên `43d56c4271bfbe5c963731e8a8a3e5bad199f685`. TikTok tiếp tục trên A. Registry cấp phiên Shopee mới cho B và khung trang thật trả về từ B. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48468744287)
 
 ## Danh mục và đơn từ shop ngày 10/12/2026
 
