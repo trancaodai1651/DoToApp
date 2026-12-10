@@ -8,7 +8,7 @@ export function shopLoginFields(platform:ShopPlatform,url:URL) {
   if (platform==='TIKTOK_SHOP'&&url.origin==='https://seller-vn.tiktok.com'&&path==='/account/login') {
     return {account:'input[autocomplete="username"]:is([name="mobile"],[name="email"])',password:'input[name="password"][type="password"]',switchPassword:false};
   }
-  if (platform==='TIKTOK_SHOP'&&url.origin==='https://www.tiktok.com'&&/^\/login\/phone-or-email(?:\/email)?$/.test(path)) {
+  if (platform==='TIKTOK_SHOP'&&url.origin==='https://www.tiktok.com'&&/^\/login\/phone-or-email(?:\/(email|phone-password))?$/.test(path)) {
     return {account:'input:is([name="mobile"],[name="email"],[name="username"])',password:'input[type="password"]',switchPassword:true};
   }
   if (platform==='SHOPEE'&&url.origin==='https://accounts.shopee.vn'&&path==='/seller/login') {

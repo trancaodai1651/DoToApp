@@ -30,6 +30,8 @@ test('kênh đăng nhập giới hạn đích HTTPS và chỉ nhận thao tác c
   assert.equal(shopLoginFields('SHOPEE',new URL('https://seller-vn.tiktok.com/account/login')),undefined);
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com.account.test/account/login')),undefined);
   assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://seller-vn.tiktok.com/homepage')),undefined);
+  assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://www.tiktok.com/login/phone-or-email/phone-password'))?.password,'input[type="password"]');
+  assert.equal(shopLoginFields('TIKTOK_SHOP',new URL('https://www.tiktok.com/login/phone-or-email/reset-password')),undefined);
 });
 
 test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sàn',{
