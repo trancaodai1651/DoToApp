@@ -3,7 +3,8 @@
 ## Chuyển quyền ghi PostgreSQL production và phần cứng
 
 - Thêm chuyển quyền ghi có kế hoạch từ Hạ tầng, kiểm WAL, checksum, fence và dựng lại standby. Trang phần cứng đọc SMART, cổng mạng, gateway, LLDP và USB/PCI. [Runbook](runbooks/postgres-production-switch.md)
-- Đã chuyển writer sang dotoaicloud01. dotoaicloud02 đã trở lại standby cùng cụm và bắt kịp WAL. SHA-256 của 32 bảng ứng dụng khớp trước và sau đợt chuyển. Bản ghi audit mới ghi vào writer đã đọc được từ standby. Lượt dựng standby mang tên slot cũ, đã gỡ tham chiếu và cập nhật bộ điều khiển hai máy. Domain, đăng nhập, dashboard, sản phẩm, topology và SMART đều đã kiểm. Linux CI đạt 27/27. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48556743540)
+- Đã chuyển writer sang dotoaicloud01. dotoaicloud02 đã trở lại standby cùng cụm, độ trễ WAL 0 byte ở lần đo cuối. SHA-256 của 32 bảng ứng dụng khớp trước và sau đợt chuyển. Bản ghi audit mới ghi vào writer đã đọc được từ standby. Lượt dựng standby mang tên slot cũ, đã gỡ tham chiếu và cập nhật bộ điều khiển hai máy.
+- Release `b84fe85` chạy trên cả hai origin và domain. Kiểm HTTPS đăng nhập, dashboard, sản phẩm, topology, SMART và xác minh API/worker dùng writer mới qua TLS. Domain trả 503 trong khoảng 8 giây khi chuyển. Khôi phục bản sao lưu sau chuyển vào PostgreSQL cô lập đọc đủ 32 bảng và 31 sản phẩm TikTok. Job PITR cũ còn gắn container writer đã dừng. Bản sao streaming và sao lưu logic mới đã được kiểm. Linux CI đạt 27/27. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48558413877)
 
 ## Màn hình USB dùng dữ liệu trực tiếp
 
