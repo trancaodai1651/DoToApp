@@ -16,9 +16,9 @@ let scan:ChildProcessWithoutNullStreams|undefined;
 let wifiBusy=false;
 const hardware=async (path:string,prefix='')=>(await readdir(path).catch(()=>[])).some(name=>name.startsWith(prefix));
 const installed=async ()=>await access(wifiHelper).then(()=>true,()=>false);
-type Command=readonly [string,...string[]];
+export type Command=readonly [string,...string[]];
 
-function helper(command:Command,body:object,timeout:number) {
+export function helper(command:Command,body:object,timeout:number) {
   const process=spawn(command[0],command.slice(1),{timeout});
   process.stderr.resume();
   process.stdin.on('error',()=>undefined);
@@ -26,7 +26,7 @@ function helper(command:Command,body:object,timeout:number) {
   return process;
 }
 
-function run<T>(command:Command,body:object,timeout=6000) {
+export function run<T>(command:Command,body:object,timeout=6000) {
   return new Promise<T>((resolve,reject)=>{
     const process=helper(command,body,timeout);
     process.stdin.end();

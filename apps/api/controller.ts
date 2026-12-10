@@ -475,9 +475,12 @@ export class Api {
     const user=await this.actor(req,admin);
     const id=wirelessNode.parse(node), value=mediaAction.parse(body);
     if (value.action==='open'&&!mediaLink(value.link)) throw new RuleError('Chỉ hỗ trợ liên kết YouTube, Spotify và SoundCloud công khai.',400);
-    if (value.action==='open'||value.action==='output'||value.action==='stop'||value.action==='spotifyStart'||value.action==='spotifyRestart') {
+    if (value.action==='open'||value.action==='output'||value.action==='stop'||value.action==='spotifyStart'||value.action==='spotifyRestart'||
+        value.action.startsWith('receiver')) {
       await audit(this.pool,user.login,'HOST_MEDIA_ACTION',id,{action:value.action,
-        ...(value.action==='open'?{provider:mediaLink(value.link)?.provider}:{})});
+        ...(value.action==='open'?{provider:mediaLink(value.link)?.provider}:{}),
+        ...(value.action==='receiverOpen'?{seconds:value.seconds}:{}),
+        ...(value.action==='receiverReply'?{accept:value.accept}:{})});
     }
     return this.hostOps.json(id,'/media',value,{timeout:19_000});
   }

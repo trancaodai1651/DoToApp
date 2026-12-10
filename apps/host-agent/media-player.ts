@@ -4,6 +4,7 @@ import { request } from 'node:http';
 import { promisify } from 'node:util';
 import { mediaLink,type AudioOutput,type MediaAction,type MediaSnapshot } from '../../packages/contracts/media-player.js';
 import { HostFault } from './storage.js';
+import { bluetoothStreams,changeReceiver,receiverAction,receiverState } from './bluetooth-receiver.js';
 
 const exec=promisify(execFile);
 const runtime=()=>'/run/user/'+process.getuid?.();
@@ -23,10 +24,12 @@ const userService=(...args:string[])=>exec('/usr/bin/systemctl',['--user',...arg
 type PulsePort={name?:string;description?:string;availability?:string};
 type Sink={name:string;description:string;active_port?:string;ports?:PulsePort[]|Record<string,PulsePort>;
   volume?:Record<string,{value_percent?:string}>;properties?:Record<string,string>};
-type SinkInput={index:number;properties:Record<string,string|number|undefined>};
+type SinkInput={index:number;sink?:number;properties:Record<string,string|number|undefined>};
 
 async function isManagedStream({properties}:SinkInput) {
   if (/^spotifyd$/i.test(String(properties['application.process.binary']??''))) return true;
+  // Âm thanh điện thoại phát vào máy qua Bluetooth (A2DP sink) đi theo đầu ra được chọn.
+  if (properties['device.api']==='bluez5'||properties['api.bluez5.address']) return true;
   let pid=String(properties['application.process.id']??'');
   // Chromium can create a systemd scope for its processes. The launching worker stays in the media service.
   for (let depth=0;depth<6&&/^[1-9][0-9]{0,9}$/.test(pid);depth++) {
@@ -86,13 +89,21 @@ async function spotifyPlayer() {
   return list.split('\n').map(line=>line.split(/\s/)[0]).find(name=>/^org\.mpris\.MediaPlayer2\.(?:spotifyd|spotify)(?:[._][A-Za-z0-9_]+)*$/.test(name??''));
 }
 
+async function receiver() {
+  const [inputs,sinks]=await Promise.all([pulse('-f','json','list','sink-inputs'),pulse('-f','json','list','sinks')])
+    .then(([inputs,sinks])=>[JSON.parse(inputs) as SinkInput[],JSON.parse(sinks) as {index:number;description:string}[]] as const)
+    .catch(()=>[[],[]] as const);
+  return receiverState(bluetoothStreams([...inputs],[...sinks]));
+}
+
 export async function mediaState(frame=false):Promise<MediaSnapshot> {
-  const [outputs,session,spotify,service]=await Promise.all([audio().catch(()=>null),browser(undefined,frame).catch(()=>null),
-    spotifyPlayer(),userService('is-active').catch(()=> '')]);
+  const [outputs,session,spotify,service,bluetooth]=await Promise.all([audio().catch(()=>null),browser(undefined,frame).catch(()=>null),
+    spotifyPlayer(),userService('is-active').catch(()=> ''),receiver().catch(()=>undefined)]);
   const playing=spotify?await userBus('get-property',spotify,'/org/mpris/MediaPlayer2',
     'org.mpris.MediaPlayer2.Player','PlaybackStatus').catch(()=> ''):'';
   return {audioReady:outputs!==null,outputs:outputs??[],spotifyConnect:!!spotify,spotifyService:service==='active',
-    spotifyPlaying:playing==='s "Playing"',browserReady:!!session?.ready,player:session?.player??null};
+    spotifyPlaying:playing==='s "Playing"',browserReady:!!session?.ready,player:session?.player??null,
+    ...(bluetooth?{receiver:bluetooth}:{})};
 }
 
 export async function updateMedia(value:MediaAction) {
@@ -111,6 +122,8 @@ export async function updateMedia(value:MediaAction) {
       await Promise.all(inputs.filter((_,index)=>managed[index])
         .map(input=>pulse('move-sink-input',String(input.index),value.sink).catch(()=>undefined)));
     }
+  } else if (receiverAction(value)) {
+    await changeReceiver(value);
   } else if (value.action==='spotifyStart'||value.action==='spotifyRestart') {
     await userService(value.action==='spotifyRestart'?'restart':'start').catch(()=>{
       throw new HostFault('Máy chưa khởi động được dịch vụ Spotify Connect.',503);
