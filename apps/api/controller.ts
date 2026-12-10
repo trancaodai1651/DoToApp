@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -20,6 +21,7 @@ import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
 import { screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
@@ -439,6 +441,23 @@ export class Api {
   async hostServices(@Req() req:Request,@Param('node') node:string) {
     await this.actor(req,admin);
     return this.hostOps.json(ops.nodeKey.parse(node),'/services');
+  }
+
+  @Get('hosts/:node/wireless')
+  async wireless(@Req() req:Request,@Param('node') node:string) {
+    const user=await this.actor(req,admin);
+    const actor=createHash('sha256').update(user.login).digest('hex');
+    return this.hostOps.json(wirelessNode.parse(node),'/wireless?actor='+actor);
+  }
+
+  @Post('hosts/:node/wireless')
+  async updateWireless(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=wirelessNode.parse(node);
+    const value=wirelessAction.parse(body);
+    const actor=createHash('sha256').update(user.login).digest('hex');
+    await audit(this.pool,user.login,'WIRELESS_REQUEST',id,{action:value.action});
+    return this.hostOps.json(id,'/wireless',{actor,value});
   }
 
   @Get('usb-screens/:node')

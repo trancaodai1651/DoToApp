@@ -3,6 +3,15 @@ import { z } from 'zod';
 const text=z.string().trim().max(80).regex(/^[^\p{Cc}\p{Cf}]*$/u);
 export const emberThemes=['studio','ember','aurora','clock','cores','latte','mono','neon','terminal'] as const;
 const duration=z.number().int().min(5).max(3600);
+export const screenApps=['claude','codex','antigravity','music'] as const;
+export type ScreenApp=typeof screenApps[number];
+const appConfig=z.object({
+  sources:z.array(z.enum(screenApps)).max(4).refine(items=>new Set(items).size===items.length),
+  auto:z.boolean(),
+  themeSeconds:duration,
+  appSeconds:duration,
+}).strict();
+export const screenAppDefaults={sources:[] as ScreenApp[],auto:false,themeSeconds:15,appSeconds:10};
 const sceneBase={id:z.uuid(),seconds:duration.optional()};
 const box={x:z.number().int().min(-480).max(480),y:z.number().int().min(-320).max(320)};
 const size={width:z.number().int().min(20).max(480),height:z.number().int().min(20).max(320)};
@@ -31,8 +40,9 @@ export const screenSettings=z.object({
   rotate:z.boolean().optional(),
   defaultScene:z.uuid().optional(),
   defaultSeconds:duration.optional(),
+  apps:appConfig.optional(),
 }).strict();
-export const screenTrial=z.object({settings:screenSettings.nullable()}).strict();
+export const screenTrial=z.object({settings:screenSettings.nullable(),app:z.enum(screenApps).optional()}).strict();
 export type ScreenSettings=z.infer<typeof screenSettings>;
 export const screenDefaults:ScreenSettings={enabled:true,layout:'metrics',theme:'ember',title:'IGAM3 M1',message:'',
   brightness:65,flipped:true,defaultSeconds:60};
@@ -40,5 +50,7 @@ export const screenStatus=z.object({
   state:z.enum(['DISPLAYING','OFF','DISCONNECTED','ERROR']), at:z.iso.datetime({offset:true}), applied:screenSettings.nullable(),
   scene:z.uuid().nullable().optional(),
   trialUntil:z.number().nullable().optional(),
+  app:z.enum(screenApps).nullable().optional(),
+  appSources:z.partialRecord(z.enum(screenApps),z.enum(['available','idle','missing'])).optional(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};

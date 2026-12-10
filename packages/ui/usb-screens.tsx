@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState,type ChangeEvent,type DragEvent,type PointerEvent } from 'react';
 import { api } from './api.js';
-import { emberThemes,screenAssetBytes,screenDefaults,type ScreenAsset,type ScreenOverlay,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
+import { emberThemes,screenAppDefaults,screenApps,screenAssetBytes,screenDefaults,type ScreenApp,type ScreenAsset,type ScreenOverlay,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
 import studio from '../../infra/usb-screen/themes/studio.json' with {type:'json'};
 import ember from '../../infra/usb-screen/themes/ember.json' with {type:'json'};
 import aurora from '../../infra/usb-screen/themes/aurora.json' with {type:'json'};
@@ -18,6 +18,9 @@ type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color
 type Theme={name:string;font:string;bg:string;palette:Record<string,string>;widgets:Widget[]};
 const themes:Record<ThemeName,Theme>={studio,ember,aurora,clock,cores,latte,mono,neon,terminal};
 const labels={DISPLAYING:'Đang hiển thị',OFF:'Đã tắt',DISCONNECTED:'Mất kết nối USB',ERROR:'Lỗi gửi khung USB'};
+const appLabels={claude:'Claude Code',codex:'Codex',antigravity:'Antigravity',music:'Spotify / Nhạc'};
+const appDetails={claude:'Token, chi phí phiên và hạn mức khi có dữ liệu.',codex:'Token phiên và hạn mức quan sát được.',
+  antigravity:'Token, ngữ cảnh và hạn mức từ status line của CLI.',music:'Bài hát, nghệ sĩ và tiến độ từ trình phát trên Ubuntu.'};
 const sample:Record<string,string>={'cpu.load':'34','cpu.temp':'48','cpu.name':'Intel N100','cpu.power':'—','cpu.clock':'2.8',
   'cpu.threads':'4','cpu.loadmax':'48','ram.load':'39','ram.used':'6.2','ram.total':'16','disk.free':'128','sys.uptime':'4h 12m',
   'net.down':'2.4 MB/s','net.up':'110 KB/s',time:'15:04',date:'10 Tháng 12'};
@@ -116,6 +119,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
   const drag=useRef<{index:number;dx:number;dy:number;resize:boolean;startX:number;startY:number;width:number;height:number;scale:number}>(undefined);
   const picker=useRef<HTMLInputElement>(null);
   const settings=draft??current?.settings??screenDefaults;
+  const appConfig=settings.apps??screenAppDefaults;
   const playlist=settings.playlist??[];
   const scene=playlist.find(item=>item.id===selected)??playlist.find(item=>item.id===settings.defaultScene)??playlist[0];
   const theme=scene?.kind==='theme'?themes[scene.theme]:undefined;
@@ -143,6 +147,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     return ()=>{running=false;window.clearInterval(timer);};
   },[route,active]);
   function edit(update:Partial<ScreenSettings>) {setDraft({...settings,...update});}
+  function updateApps(update:Partial<typeof appConfig>) {edit({apps:{...appConfig,...update}});}
   function pick(id:string) {setSelected(id);setLayer(undefined);setLive(false);}
   function add(next:ScreenScene) {
     if (settings.rotate&&playlist.length>=20) {setError('Danh sách phát đã đủ 20 cảnh.');return;}
@@ -181,10 +186,11 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     } catch (err) {setError((err as Error).message);}
     finally {setBusy('');}
   }
-  async function preview(cancel=false) {
+  async function preview(cancel=false,app?:ScreenApp) {
     setBusy('Đang gửi…');setError('');
     try {
-      await api(route+'/trial',{settings:cancel?null:{...settings,...(scene?{defaultScene:scene.id,rotate:false}:{})}});
+      await api(route+'/trial',{settings:cancel?null:{...settings,...(app?{enabled:true}:{}),
+        ...(scene?{defaultScene:scene.id,rotate:false}:{})},app});
       setLive(!cancel);
     } catch (err) {setError((err as Error).message);}
     finally {setBusy('');}
@@ -253,6 +259,33 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
       </div>
     </div>
     {error&&<p className="error" role="alert">{error}</p>}
+    <details className="studio-card app-screens">
+      <summary><strong>Màn hình ứng dụng</strong><span>{appConfig.auto?'Tự chuyển · ':''}{appConfig.sources.length} nguồn đã chọn</span></summary>
+      <div className="app-screens-body">
+        <div className="app-screen-grid">{screenApps.map(app=>{
+          const readiness=status?.appSources?.[app];
+          return <div key={app} className="app-screen-option">
+            <label className="studio-toggle"><input type="checkbox" disabled={!current||!!busy}
+              checked={appConfig.sources.includes(app)} onChange={event=>updateApps({
+                sources:event.target.checked?[...appConfig.sources,app]:appConfig.sources.filter(item=>item!==app)})}/>{appLabels[app]}</label>
+            <p>{appDetails[app]}</p>
+            <div className="app-screen-meta">
+              <small>{status?.app===app?'Đang hiển thị':readiness==='available'?'Có dữ liệu gần đây':
+                readiness==='idle'?'Có dữ liệu cũ':readiness==='missing'?'Chưa có dữ liệu':'Chưa kiểm tra'}</small>
+              <button disabled={!current||!!busy||!!loadError} onClick={()=>void preview(false,app)}>Xem thử</button>
+            </div>
+          </div>;
+        })}</div>
+        <div className="app-screen-timing">
+          <label className="studio-toggle"><input type="checkbox" checked={appConfig.auto} disabled={!current||!!busy}
+            onChange={event=>updateApps({auto:event.target.checked})}/>Tự chuyển khi ứng dụng có dữ liệu</label>
+          {appConfig.auto&&(['themeSeconds','appSeconds'] as const).map(field=><label key={field}>
+            {field==='themeSeconds'?'Theme (giây)':'Mỗi ứng dụng (giây)'}
+            <input type="number" min={5} max={3600} value={appConfig[field]} onChange={event=>updateApps({
+              [field]:constrain(Number(event.target.value),5,3600)})}/></label>)}
+        </div>
+      </div>
+    </details>
     <div className="studio-grid">
       <section className="studio-card studio-library">
         <div className="studio-card-head"><h3>Thư viện</h3>

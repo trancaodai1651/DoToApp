@@ -15,6 +15,10 @@ import { FolderPairs } from './folder-pairs.js';
 import { browserWorker } from './shop-browser.js';
 import { listScreenAssets,readScreen,tryScreen,uploadScreenAsset,writeScreen } from './usb-screen.js';
 import { screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { wirelessAction } from '../../packages/contracts/wireless.js';
+import { changeWireless,wirelessState } from './wireless.js';
+
+const wirelessActor=z.string().regex(/^[a-f0-9]{64}$/);
 
 const args=z.array(z.string()).min(1).max(16);
 const config=z.object({
@@ -108,9 +112,17 @@ const server=createServer({
     const route=req.method+' '+url.pathname;
     if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
+      case 'GET /wireless': return json(res,200,await wirelessState(wirelessActor.parse(query.actor)));
+      case 'POST /wireless': {
+        const value=z.object({actor:wirelessActor,value:wirelessAction}).strict().parse(await requestBody(req,2048));
+        return json(res,200,await changeWireless(value.value,value.actor));
+      }
       case 'GET /usb-screen': return json(res,200,await readScreen());
       case 'POST /usb-screen': return json(res,200,await writeScreen(screenSettings.parse(await requestBody(req,64*1024))));
-      case 'POST /usb-screen/trial': return json(res,200,await tryScreen(screenTrial.parse(await requestBody(req,64*1024)).settings));
+      case 'POST /usb-screen/trial': {
+        const value=screenTrial.parse(await requestBody(req,64*1024));
+        return json(res,200,await tryScreen(value.settings,value.app));
+      }
       case 'GET /usb-screen/assets': return json(res,200,await listScreenAssets());
       case 'POST /usb-screen/assets': return json(res,201,await uploadScreenAsset(screenUpload.parse(await requestBody(req,2*1024*1024))));
       case 'GET /shop-browser/ready':

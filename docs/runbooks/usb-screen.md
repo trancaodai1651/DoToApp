@@ -6,6 +6,17 @@ Mỗi máy mặc định dùng một cảnh, bật màn hình và xoay 180°. **
 
 Thư viện nhận PNG, JPEG, WebP và GIF, tối đa 1,4 MB và 40 tệp cho mỗi máy. Bộ kiểm tra giải mã ảnh trước khi công bố, với giới hạn 2.048 pixel mỗi chiều, 80 khung và 25 triệu pixel tổng cho mỗi tệp. Daemon cập nhật vùng ảnh thay đổi. GIF được giảm nhịp theo băng thông USB. Chín tệp chủ đề Ember được giữ nguyên trong `infra/usb-screen/themes`. Trình Linux dùng widget, màu và bố cục từ các tệp đó. Font và hiệu ứng có thể khác Windows. Cảm biến không đọc được hiển thị dấu gạch.
 
+## Màn hình ứng dụng
+
+Trong **Màn hình USB**, chọn A hoặc B, mở **Màn hình ứng dụng**, bật các nguồn và lưu. **Xem thử** gửi khung tới USB trong 60 giây. **Tự chuyển** mặc định tắt. Khi bật, thời lượng mặc định là 15 giây cho theme và 10 giây cho mỗi ứng dụng có dữ liệu gần đây. Màn hình ứng dụng theo màu và font của theme đang phát.
+
+- Claude Code đọc số token từ phần cuối phiên JSONL của tài khoản chạy daemon. Để có chi phí ước tính và hạn mức do Claude cung cấp, đặt lệnh status line thành `python3 ~/.local/share/doto-usb-screen/app_usage.py claude` trong cấu hình Claude Code. Giữ hoặc ghép vào script hiện có nếu đã cấu hình status line.
+- Codex đọc số token và hạn mức đã ghi trong phiên cục bộ gần nhất nếu có. Chỉ hiển thị hạn mức chưa qua thời điểm đặt lại được ghi trong phiên.
+- Antigravity CLI dùng status line. Trong `~/.gemini/antigravity-cli/settings.json`, thêm vào `statusLine` các trường `type: "command"`, `command: "python3 ~/.local/share/doto-usb-screen/app_usage.py antigravity"`, `stack_with_default: true`. Màn hình dùng token, ngữ cảnh và hạn mức mà CLI cung cấp. Giữ hoặc ghép vào script hiện có nếu đã cấu hình status line.
+- Spotify và trình phát tương thích đọc bài đang phát từ MPRIS trong phiên người dùng Ubuntu. Tiến độ và ảnh bìa tùy metadata trình phát cung cấp. Ảnh bìa dùng tệp ảnh trong cache của tài khoản chạy daemon.
+
+Ứng dụng chạy trên máy khác có thể chuyển bản tóm tắt bằng SSH đã cấp quyền. Chạy `python infra/usb-screen/app_usage.py --snapshot codex` trên máy chạy ứng dụng, đưa stdout vào `ssh <máy> 'python3 ~/.local/share/doto-usb-screen/app_usage.py --receive codex'`. Thay `codex` bằng `claude` hoặc `antigravity` khi cần. Chỉ bản tóm tắt được lưu, không gồm hội thoại hoặc thông tin xác thực. Lệnh chuyển một lần. Để màn hình tự cập nhật, chạy ứng dụng hoặc nguồn status line trên máy nối màn hình, hoặc cấp một cơ chế chuyển riêng từ máy chạy ứng dụng.
+
 Hai màn hình là Turing Rev A USB `1a86:5722`. Ember upstream dùng Windows/WPF. Dịch vụ Ubuntu chuyển phần giao thức USB của Ember tại commit `66cb57fa28e1c20be67c26b46464716adaa695aa` và dùng giao diện riêng trong DotoApp. Giấy phép upstream nằm cạnh driver. [Ember](https://github.com/cybvlsky/Ember)
 
 - Chép `infra/usb-screen` vào một thư mục riêng trên từng máy. Đặt các wheel pip 26.1.2, Pillow 12.2.0 cho Python 3.14 Linux x64 và pyserial 3.5 trong thư mục con `wheels`. Tải từ PyPI và đối chiếu SHA-256 trước khi truyền. Chạy `bash install.sh prepare` bằng tài khoản chạy host-agent. Khi nâng cấp daemon hiện có, giữ thư mục `state` và khởi động lại `doto-usb-screen.service` theo đúng cấp systemd của từng máy.

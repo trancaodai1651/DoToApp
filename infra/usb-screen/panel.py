@@ -1,5 +1,6 @@
 """Ubuntu controller for the Ember/Turing rev A LCD. No network listener."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
 import hashlib
 import io
@@ -12,6 +13,8 @@ from pathlib import Path
 import serial
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 from ember_render import paint_media, paint_theme, sensors
+from app_panel import paint_app
+from app_usage import collect
 
 WIDTH, HEIGHT = 480, 320
 DEVICE = '/dev/serial/by-id/usb-Turing_UsbMonitor_USB35INCHIPSV2-if00'
@@ -182,43 +185,93 @@ def active_settings(state):
     try:
         trial = json.loads((state/'trial.json').read_text())
         if time.time()*1000 < trial['trialUntil'] and hashlib.sha256(saved).hexdigest()==trial['base']:
-            return trial['settings'],trial['trialUntil']
+            return trial['settings'],trial['trialUntil'],trial.get('app')
     except (FileNotFoundError, ValueError, KeyError):
         pass
-    return json.loads(saved),None
+    return json.loads(saved),None,None
+
+
+def app_cycle(now, sources, theme_time, app_time):
+    if not sources:
+        return None,now,1
+    count,offset=divmod(now,theme_time+len(sources)*app_time)
+    if offset<theme_time:
+        elapsed=count*theme_time+offset
+        fade=min(1,offset/.28,(theme_time-offset)/.28) if now>=.28 or count else 1
+        return None,elapsed,fade
+    index,position=divmod(offset-theme_time,app_time)
+    return sources[int(index)],(count+1)*theme_time,min(1,position/.28,(app_time-position)/.28)
 
 def run(state):
-    with (state / 'device.lock').open('a') as lock:
+    with (state / 'device.lock').open('a') as lock, ThreadPoolExecutor(max_workers=1) as reader:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         port, applied, previous = None, None, None
-        last = started = heartbeat = preview_at = 0
-        active_id = active_trial = None
+        last = heartbeat = preview_at = 0
+        active_id = active_trial = active_app = None
         animated={}
         sample=None
         sample_at=0
+        read_at=0
+        job=None
+        source_data={}
+        source_names=()
+        cycle_sources=()
+        cycle_at=0
+        theme_offset=0
         while True:
             result = 'ERROR'
             trial_until = None
+            scene_id = app = None
+            ready=()
             try:
-                settings,trial_until = active_settings(state)
+                settings,trial_until,trial_app = active_settings(state)
                 if not Path(DEVICE).exists():
                     result = 'DISCONNECTED'
                     raise FileNotFoundError(DEVICE)
                 if not port:
                     port = open_device()
                 now = time.monotonic()
-                changed = settings != applied
+                changed = settings != applied or active_trial!=trial_until
+                config=settings.get('apps') or {}
+                names=tuple(dict.fromkeys([*config.get('sources',[]),*([trial_app] if trial_app else [])]))
+                if job and job.done():
+                    sources,snapshot=job.result()
+                    if sources==names:
+                        source_data=snapshot
+                    job=None
+                if names!=source_names:
+                    source_names=names
+                    read_at=0
+                if not job and names and now-read_at>=4:
+                    job=reader.submit(lambda chosen:(chosen,collect(state,chosen)),names)
+                    read_at=now
+                epoch=time.time()
+                ready=tuple(key for key in names if key in source_data and epoch-source_data[key]['at']<
+                            (16 if key=='music' else 900))
+                automatic=ready if config.get('auto') and not trial_until else ()
+                theme_time=config.get('themeSeconds',15)
+                app_time=config.get('appSeconds',10)
                 if changed:
-                    started = now
-                scene, elapsed = pick_scene(settings, now-started)
+                    theme_offset=0
+                    cycle_at=now
+                elif cycle_sources!=automatic:
+                    theme_offset+=app_cycle(now-cycle_at,cycle_sources,theme_time,app_time)[1]
+                    cycle_at=now
+                cycle_sources=automatic
+                app,elapsed,fade=app_cycle(now-cycle_at,automatic,theme_time,app_time)
+                app=trial_app or app
+                scene, elapsed = pick_scene(settings, theme_offset+elapsed)
                 scene_id = scene['id'] if scene else None
-                interval = .38 if scene and scene['kind']=='media' else .22 if scene else 8
-                if changed or scene_id != active_id or now - last >= interval:
+                interval = .12 if fade<1 else .35 if app else .38 if scene and scene['kind']=='media' else .22 if scene else 8
+                if changed or scene_id != active_id or app!=active_app or now - last >= interval:
                     if changed:
                         port.write(orientation(settings['flipped']))
                         port.write(command(110, 255 - settings['brightness'] * 255 // 100))
                         port.write(command(109 if settings['enabled'] else 108))
-                    if settings['enabled'] and scene:
+                    if settings['enabled'] and app:
+                        theme_name=scene['theme'] if scene and scene['kind']=='theme' else settings['theme']
+                        image=paint_app(app,source_data.get(app),theme_name,datetime.now())
+                    elif settings['enabled'] and scene:
                         if scene['kind']=='media':
                             image=paint_media(state,scene,elapsed)
                         else:
@@ -232,8 +285,10 @@ def run(state):
                     else:
                         image = render(settings)
                     if settings['enabled']:
+                        if fade<1:
+                            image=Image.blend(Image.new('RGB',image.size),image,fade)
                         draw_frame(port,image,None if changed else previous)
-                    if changed or scene_id != active_id or now - preview_at >= (1 if scene and scene['kind']=='media' else 2):
+                    if changed or scene_id != active_id or app!=active_app or now - preview_at >= (1 if scene and scene['kind']=='media' else 2):
                         preview = io.BytesIO()
                         image.save(preview, format='PNG')
                         store(state / 'preview.png', preview.getvalue())
@@ -245,11 +300,12 @@ def run(state):
                     port.close()
                 port, applied, previous, scene_id = None, None, None, None
                 print(f'{result}: {type(error).__name__}', flush=True)
-            if scene_id != active_id or active_trial != trial_until or time.monotonic() - heartbeat >= 2:
+            if scene_id != active_id or active_trial != trial_until or app!=active_app or time.monotonic() - heartbeat >= 2:
+                available={name:'available' if name in ready else 'idle' if name in source_data else 'missing' for name in source_names}
                 save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),
-                                                    applied=applied,scene=scene_id,trialUntil=trial_until))
+                                                    applied=applied,scene=scene_id,trialUntil=trial_until,app=app,appSources=available))
                 heartbeat=time.monotonic()
-            active_id,active_trial = scene_id,trial_until
+            active_id,active_trial,active_app = scene_id,trial_until,app
             time.sleep(.08 if applied and applied['enabled'] else 1)
 
 

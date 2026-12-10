@@ -17,6 +17,9 @@ struct Reply {
 }
 
 fn allowed(path: &str, write: bool) -> bool {
+    if matches!(path, "/hosts/master/wireless" | "/hosts/backup/wireless") {
+        return true;
+    }
     if write && matches!(path, "/usb-screens/master/trial" | "/usb-screens/backup/trial") {
         return true;
     }

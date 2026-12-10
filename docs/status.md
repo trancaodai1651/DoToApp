@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Màn hình ứng dụng và kết nối không dây IGAM3 M1
+
+- Bổ sung màn hình Claude Code, Codex, Antigravity và Spotify/MPRIS cho trình USB. Xem thử và tự luân phiên theo dữ liệu thật. Khi thiếu nguồn, hiển thị rõ trạng thái. [Runbook màn hình USB](runbooks/usb-screen.md)
+- Thêm trang quản trị Bluetooth/Wi‑Fi cho A/B. Cả hai Ubuntu nhận card Realtek, BlueZ và Networkd. Wi‑Fi được quét trên cả hai bằng Ethernet đang giữ đường quản trị. Ghép đôi phụ kiện và kết nối mạng thực cần thiết bị hoặc mật khẩu tại chỗ. [Runbook kết nối không dây](runbooks/wireless.md)
+
 ## Màn hình USB IGAM3 M1
 
 - Chỉnh cả chín theme theo `Theme.cs` và PNG tham chiếu của Ember. Terminal dùng JetBrains Mono, các theme còn lại dùng Inter hoặc Barlow thay font Windows. Bộ vẽ chỉnh khoảng cách chữ, đầu vòng đo, vạch chia, dải màu, điểm sáng và quét đồ thị giữa các lần lấy mẫu. Terminal dùng viền tối và lấy đồ thị CPU/GPU từ từng cảm biến. USB cập nhật theo vùng thay đổi và dùng dither ổn định.

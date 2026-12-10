@@ -2,6 +2,7 @@ import { useEffect,useState,type FormEvent,type ReactNode } from 'react';
 import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
 import { UsbScreens } from './usb-screens.js';
+import { Wireless } from './wireless.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { catalogSeo } from '../domain/catalog-seo.js';
@@ -11,7 +12,7 @@ import { evidenceField,localNow,mappingFields,platformField,productFields,propos
 
 type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
 type Row=Record<string,unknown>;
-type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp'|'Màn hình USB';
+type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp'|'Màn hình USB'|'Kết nối không dây';
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
@@ -24,7 +25,7 @@ const status:Record<string,string>={
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
     ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
-  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Màn hình USB','server']]},
+  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Màn hình USB','server'],['Kết nối không dây','wireless']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -38,6 +39,7 @@ const path:Record<string,string>={
   tasks:'M9 5h11 M9 12h11 M9 19h11 M3 5h1 M3 12h1 M3 19h1',
   people:'M9 4a3 3 0 1 0 .01 0 M3 20v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M17 14a5 5 0 0 1 4 5v1',
   server:'M3 3h18v7H3z M3 14h18v7H3z M7 7h.1 M7 18h.1',
+  wireless:'M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0M9 16a4 4 0 0 1 6 0M12 20h.01',
   arrow:'M4 12h15 M14 7l5 5-5 5',
 };
 function Icon({name}:{name:string}) {
@@ -495,7 +497,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.filter(([name])=>name!=='Màn hình USB'||admin).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+      <p>{group.label}</p>{group.items.filter(([name])=>admin||!['Màn hình USB','Kết nối không dây'].includes(name)).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
         aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
@@ -562,6 +564,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         <button onClick={()=>void applyMessage()}>Đăng xuất</button></section>}
       {screen==='Tệp'&&<FileStation revision={revision} admin={admin}/>}
       {screen==='Màn hình USB'&&admin&&<UsbScreens/>}
+      {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"

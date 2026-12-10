@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createHash,randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
+import { screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenApp,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
 import { HostFault } from './storage.js';
 
 const root=join(homedir(),'.local','share','doto-usb-screen','state');
@@ -58,7 +58,7 @@ export async function writeScreen(settings:ScreenSettings) {
   return {settings};
 }
 
-export async function tryScreen(settings:ScreenSettings|null) {
+export async function tryScreen(settings:ScreenSettings|null,app?:ScreenApp) {
   if (!settings) {
     await unlink(join(root,'trial.json')).catch(error=>{if (!missing(error)) throw error;});
     return {trialUntil:null};
@@ -66,7 +66,7 @@ export async function tryScreen(settings:ScreenSettings|null) {
   await checkAssets(settings);
   const saved=await readFile(join(root,'settings.json'));
   const trialUntil=Date.now()+60_000;
-  await storeScreen('trial.json',{settings,trialUntil,base:createHash('sha256').update(saved).digest('hex')});
+  await storeScreen('trial.json',{settings,app,trialUntil,base:createHash('sha256').update(saved).digest('hex')});
   return {trialUntil};
 }
 
