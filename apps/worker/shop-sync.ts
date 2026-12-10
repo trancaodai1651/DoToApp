@@ -3,7 +3,7 @@ import type { BrowserContext } from 'playwright';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import type { Observation,ObservationModule } from '../../packages/adapters/tiktok-observations.js';
-import { openShopState,sealShopState,type StorageState } from './shop-state.js';
+import { openShopState,sealBrowserCheckpoint,type StorageState } from './shop-state.js';
 import { readShopListing,ShopViewError } from './shop-reader.js';
 
 type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer};
@@ -52,7 +52,10 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     }
     status=reads.some(read=>read.records)?'PARTIAL':reads.every(read=>read.state==='RETRY')?'RETRY':
       reads.every(read=>read.state==='DENIED')?'DENIED':'UI_CHANGED';
-    if (status==='PARTIAL') refreshed=sealShopState(key,binding,{storage:await profile.context.storageState({indexedDB:true}),identity});
+    if (status==='PARTIAL') {
+      try {refreshed=await sealBrowserCheckpoint(profile.context,key,binding,identity);}
+      catch {console.error('Worker chưa gia hạn được phiên shop, vẫn lưu các quan sát đã xác minh.');}
+    }
   } catch (error) {
     status=error instanceof ShopViewError?error.state:'RETRY';
     reads.length=0;

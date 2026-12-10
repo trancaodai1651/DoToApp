@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import type { Page } from 'playwright';
+import type { Locator,Page } from 'playwright';
 import { emptyListing,observationColumns,parseObservations,type ObservationModule } from '../../packages/adapters/tiktok-observations.js';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 
@@ -74,10 +74,42 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
     const table=tables.nth(index);
     const columns=observationColumns(module,await table.getByRole('columnheader').allInnerTexts());
     if (columns.id===undefined&&(platform!=='SHOPEE'||columns.name===undefined)) continue;
-    const rows=await table.getByRole('row').evaluateAll((nodes,{id,name,status,platform,shopCode})=>nodes.flatMap(node=>{
+    const nonempty=table.locator('td:not([colspan]):visible,[role=cell]:visible').first();
+    const empty=page.getByText(emptyListing).filter({visible:true}).first();
+    await nonempty.or(empty).first().waitFor({timeout:6500}).catch(()=>undefined);
+    const readRows=()=> readRenderedRows(table,{...columns,platform,shopCode:identity.code});
+    const rows=await readRows();
+    if (rows.length===1&&emptyListing.test(rows[0]?.[0]?.trim()??'')) rows.pop();
+    if (!rows.length&&!await empty.count()) continue;
+    if (rows.length&&platform==='TIKTOK_SHOP'&&module==='PRODUCTS'&&await table.locator('tbody tr > td:only-child[colspan]').count()) {
+      for (let next=0;next<32;next++) {
+        const moved=await table.evaluate(async element=>{
+          if (element.getBoundingClientRect().bottom<=window.innerHeight) return false;
+          const previous=window.scrollY;
+          window.scrollBy(0,Math.max(100,Math.floor(window.innerHeight*0.30)));
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+          return window.scrollY>previous;
+        },undefined,{timeout:1500});
+        if (!moved) break;
+        rows.push(...await readRows());
+      }
+    }
+    const unique=[...new Map(rows.map(row=>[JSON.stringify(row),row])).values()];
+    results.push(unique);
+  }
+  if (results.length!==1) throw new ShopViewError('UI_CHANGED');
+  let records;
+  try {records=parseObservations(module,results[0]!,platform==='SHOPEE'?4:8);}
+  catch {throw new ShopViewError('UI_CHANGED');}
+  await verify(page,platform,identity);
+  return records;
+}
+
+function readRenderedRows(table:Locator,columns:ReturnType<typeof observationColumns>&{platform:ShopPlatform;shopCode:string}) {
+  return table.getByRole('row').evaluateAll((nodes,{id,name,status,platform,shopCode})=>nodes.flatMap(node=>{
       if (!(node instanceof HTMLElement)||!node.getClientRects().length) return [];
       const cells=node.querySelectorAll(':scope > td, :scope > [role=cell]');
-      if (!cells.length) return [];
+      if (!cells.length||(cells.length===1&&cells[0]?.hasAttribute('colspan')&&(id??0)>0)) return [];
       const row=[id,name,status].map(position=>position===undefined?'':(cells[position] as HTMLElement|undefined)?.innerText?.slice(0,700)??'');
       if (platform==='SHOPEE'&&!row[0]) {
         const ids=new Set<string>();
@@ -91,15 +123,5 @@ export async function readShopListing(page:Page,platform:ShopPlatform,identity:{
         if (ids.size===1) row[0]=[...ids][0]!;
       }
       return [row];
-    }),{...columns,platform,shopCode:identity.code});
-    if (rows.length===1&&emptyListing.test(rows[0]?.[0]?.trim()??'')) rows.pop();
-    if (!rows.length&&!await table.getByText(emptyListing).filter({visible:true}).count()) continue;
-    results.push(rows);
-  }
-  if (results.length!==1) throw new ShopViewError('UI_CHANGED');
-  let records;
-  try {records=parseObservations(module,results[0]!,platform==='SHOPEE'?4:8);}
-  catch {throw new ShopViewError('UI_CHANGED');}
-  await verify(page,platform,identity);
-  return records;
+    }),columns);
 }

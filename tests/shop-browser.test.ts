@@ -8,7 +8,7 @@ import { sellerDestination } from '../apps/worker/shop-egress.js';
 import { database } from '../apps/api/db.js';
 import { migrate } from '../apps/api/migrate.js';
 import { setAccount } from '../apps/api/identity.js';
-import { openShopState,sealShopState } from '../apps/worker/shop-state.js';
+import { openShopState,sealBrowserCheckpoint,sealShopState } from '../apps/worker/shop-state.js';
 import { runShopPilot } from '../apps/worker/shop-sync.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
@@ -75,6 +75,27 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
         assert.equal(await shopVerification(page,'SHOPEE'),undefined);
         await page.setContent('<h1>Xác minh 2 bước</h1><div style="display:none">Không thể đăng nhập. Hãy cập nhật lên phiên bản ứng dụng mới nhất để tiếp tục.</div>');
         assert.equal(await shopVerification(page,platform),'VERIFY');
+        await page.evaluate(async()=>{
+          localStorage.setItem('fixture-session','keep');
+          const cache=await new Promise<IDBDatabase>((resolve,reject)=>{
+            const request=indexedDB.open('fixture-product-cache',1);
+            request.onupgradeneeded=()=>request.result.createObjectStore('products');
+            request.onsuccess=()=>resolve(request.result);
+            request.onerror=()=>reject(request.error);
+          });
+          await new Promise<void>((resolve,reject)=>{
+            const transaction=cache.transaction('products','readwrite');
+            transaction.objectStore('products').put('x'.repeat(5*1024*1024),'catalog');
+            transaction.oncomplete=()=>resolve();
+            transaction.onerror=()=>reject(transaction.error);
+          });
+          cache.close();
+        });
+        const key=randomBytes(32),binding=[randomUUID(),platform];
+        const compact=await sealBrowserCheckpoint(page.context(),key,binding,{code:'VN123ABC',url});
+        assert.ok(compact.length<10_000);
+        const {storage}=openShopState(key,binding,compact);
+        assert.deepEqual(storage.origins[0]?.localStorage,[{name:'fixture-session',value:'keep'}]);
       }
     }
   } finally {await browser.close();}
@@ -116,7 +137,7 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
       const context=await browser!.newContext();
       const documents:Record<string,string>={
         '/account/profile':'<div>Shop Code: <span>'+code+'</span></div>',
-        '/product/manage':`<table><tr><th>ID sản phẩm</th><th>Tên sản phẩm</th></tr><tr><td>10000000</td><td>Sản phẩm mẫu</td></tr></table>`,
+        '/product/manage':`<table><tr><th></th><th>Sản phẩm</th><th>Trạng thái</th></tr><tr><td></td><td>Sản phẩm mẫu<br>ID:10000000<br>SKU mẫu</td><td>Trực tuyến<br>Hiển thị: 1,000</td></tr><tr><td colspan="3"></td></tr></table>`,
         '/order':`<table><tr><th>Order ID</th><th>Order Status</th><th>Người nhận</th></tr><tr><td>20000000</td><td>${orderState}</td><td>Người nhận mẫu</td></tr></table>`,
       };
       await context.route('**/*',async route=>{
@@ -141,7 +162,7 @@ test('worker đọc TikTok và sản phẩm Shopee qua Chromium, kiểm shop và
     await runShopPilot(db,'master',key,open);
     result=await db.query('SELECT module,remote_id,data FROM shop_tiktok_observations ORDER BY module');
     assert.deepEqual(result.rows,[{module:'ORDERS',remote_id:'20000000',data:{status:'Đã giao'}},
-      {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu'}}]);
+      {module:'PRODUCTS',remote_id:'10000000',data:{name:'Sản phẩm mẫu',status:'Trực tuyến'}}]);
     code='VN789ABC';
     await ready();
     await runShopPilot(db,'master',key,open);

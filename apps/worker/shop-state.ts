@@ -5,16 +5,23 @@ export type StorageState=Awaited<ReturnType<BrowserContext['storageState']>>;
 type Identity={code:string;url:string};
 type Checkpoint={storage:StorageState;identity?:Identity};
 
+export class ShopStateLimitError extends Error {}
+
 export function sealShopState(key:Buffer,binding:readonly string[],checkpoint:Checkpoint) {
   const raw=Buffer.from(JSON.stringify(checkpoint));
   try {
-    if (raw.length>4*1024*1024) throw new Error('Trạng thái phiên quá lớn.');
+    if (raw.length>4*1024*1024) throw new ShopStateLimitError('Trạng thái phiên quá lớn.');
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(Buffer.from(JSON.stringify(binding)));
     const encrypted=Buffer.concat([cipher.update(raw),cipher.final()]);
     return Buffer.concat([nonce,cipher.getAuthTag(),encrypted]);
   } finally {raw.fill(0);}
+}
+
+export async function sealBrowserCheckpoint(context:BrowserContext,key:Buffer,binding:readonly string[],identity:Identity) {
+  // Seller Center can cache its catalog in IndexedDB. Keep the cookies and local storage used to restore the session.
+  return sealShopState(key,binding,{storage:await context.storageState(),identity});
 }
 
 export function openShopState(key:Buffer,binding:readonly string[],sealed:Buffer):Checkpoint {

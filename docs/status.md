@@ -134,3 +134,8 @@ Workspace và repo đích `trancaodai1651/DotoApp` trống trước khi triển 
 - Đã thử Chrome 160 với sandbox và egress hiện có trên cả hai Ubuntu. Mở được hai biểu mẫu Seller Center thật trước đăng nhập. Bản thử nhận diện trạng thái xác minh và thông báo của TikTok trên fixture. Lượt nhập mã thật vẫn cần chủ tài khoản xác minh lại.
 - Hai worker đã nạp đường dẫn Chrome Stable 160 và hai origin cùng domain báo readiness cho `cf7aabd8850d797dfb5fd693e234e1ca0a9f58f0`. SHA-256 archive `3543af933ee75d675631a26de78f2d54e5ed833af846f54c8f54a01dd3725eba`. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48459886401) thành công. Bài kiểm thử bổ sung trên Ubuntu dùng Chrome 160 và PostgreSQL riêng. Edge kiểm luồng gửi mã tổng hợp và hiển thị trạng thái trên web.
 - Sau rollout, xác nhận phiên TikTok Shop mới chạy trên Chrome 160 và chủ tài khoản báo vào được Seller Center sau khi nhập mã mới.
+
+### Lưu và đọc phiên TikTok Shop đã xác minh
+
+- Bộ nhớ đệm IndexedDB đẩy checkpoint TikTok Shop thật lên khoảng 37 MB, vượt giới hạn 4 MiB. Checkpoint gồm cookie và local storage khoảng 0,5 MB đã khôi phục được đúng mã cửa hàng. Đã lưu phiên đã mã hóa trên owner để giữ kết quả xác minh hai bước.
+- Worker lưu và gia hạn checkpoint mà không đóng gói bộ nhớ đệm IndexedDB. Bộ đọc TikTok nhận diện bảng đang tải ảo, lấy mã sản phẩm từ ô tổng hợp và nhận biết dấu hiệu trang đơn không có bản ghi. Thử đọc lại trên shop đã xác minh được 31 sản phẩm và trạng thái trống trên trang đơn hiện tại.

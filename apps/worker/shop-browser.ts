@@ -11,7 +11,7 @@ import { audit,transaction,type Database } from '../api/db.js';
 import { RuleError } from '../api/fault.js';
 import { sellerDestination,sellerEntry,shopEgress } from './shop-egress.js';
 import { readShopIdentity,shopeeProfile } from './shop-reader.js';
-import { sealShopState,type StorageState } from './shop-state.js';
+import { sealBrowserCheckpoint,ShopStateLimitError,type StorageState } from './shop-state.js';
 import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
@@ -179,8 +179,13 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         }
         if (!identity) throw new RuleError('Chưa tìm thấy mã Shopee trong Hồ sơ Shop. Kiểm tra quyền vào hồ sơ hoặc xác minh lại trên trang Shopee.',409);
       }
-      const storage=await profile.context.storageState({indexedDB:true});
-      const sealed=sealShopState(key,[id,actor,node,platform],{storage,...(identity?{identity}:{})});
+      if (!identity) throw new RuleError('Chưa xác minh được mã cửa hàng của phiên.',409);
+      let sealed:Buffer;
+      try {sealed=await sealBrowserCheckpoint(profile.context,key,[id,actor,node,platform],identity);}
+      catch (error) {
+        if (error instanceof ShopStateLimitError) throw new RuleError('Trạng thái đăng nhập vẫn quá lớn để lưu. Hãy thử bằng phiên mới.',413);
+        throw error;
+      }
       await transaction(db,async client=>{
         const updated=await client.query(`UPDATE shop_browser_sessions SET state='REVIEW',sealed_state=$3,
           expires_at=now()+interval '24 hours',pilot_due_at=now()
