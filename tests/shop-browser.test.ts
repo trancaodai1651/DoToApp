@@ -453,6 +453,12 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
       assert.equal(shopee?.modules.ORDERS?.count,1);
       assert.equal(shopee?.diagnostic?.steps[0]?.stage,'IDENTITY');
     } finally {delete process.env.SHOP_BROWSER_EXPECTED_SHOPS;}
+    await assert.rejects(registry.action('another-actor',{action:'reauth',id:shopeeSession.id}),/chưa sẵn sàng/);
+    const reopened=await registry.action('fixture',{action:'reauth',id:shopeeSession.id});
+    assert.ok(reopened&&typeof reopened==='object'&&'node' in reopened);
+    assert.equal(reopened.node,'backup');
+    assert.equal(reopened.state,'LOGIN');
+    assert.equal((await shopeeRows()).length,before.length);
   } finally {
     await browser?.close();
     await db.end();

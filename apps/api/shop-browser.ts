@@ -49,6 +49,19 @@ export class ShopBrowser {
   }
 
   async action(actor:string,action:BrowserAction) {
+    if (action.action==='reauth') {
+      return transaction(this.db,async client=>{
+        const {rows:[session]}=await client.query<Session>(`UPDATE shop_browser_sessions SET state='LOGIN',sealed_state=NULL,
+          expires_at=now()+interval '20 minutes',pilot_due_at=NULL,pilot_lease_until=NULL,pilot_job=NULL,
+          pilot_status=NULL,pilot_attempt_at=NULL,pilot_diagnostic=NULL,pilot_modules='{}',pilot_shop=NULL
+          WHERE id=$1 AND actor=$2 AND platform='SHOPEE' AND state='REVIEW' AND expires_at>now()
+          AND pilot_status IN ('NEEDS_LOGIN','VERIFY','WRONG_SHOP') AND (pilot_lease_until IS NULL OR pilot_lease_until<=now())
+          RETURNING ${columns}`,[action.id,actor]);
+        if (!session) throw new RuleError('Phiên Shopee chưa sẵn sàng để đăng nhập lại.',409);
+        await audit(client,actor,'SHOP_BROWSER_REAUTH',session.id,{platform:session.platform,node:session.node});
+        return publicSession(session);
+      });
+    }
     if (action.action==='cancel') {
       return transaction(this.db,async client=>{
         const result=await client.query('DELETE FROM shop_browser_sessions WHERE id=$1 AND actor=$2',[action.id,actor]);

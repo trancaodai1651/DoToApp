@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext,Page } from 'playwright';
 import type { ShopPlatform } from '../../packages/contracts/shop-browser.js';
 import { audit,transaction,type Database } from '../api/db.js';
 import { recordOrderNotice } from '../api/commerce.js';
@@ -13,7 +13,7 @@ type Diagnostic={state:string;stage:'IDENTITY'|ShopModule}&Partial<ViewDetail>;
 const ownerStates=new Set(['NEEDS_LOGIN','WRONG_SHOP','VERIFY']);
 type Claim={id:string;actor:string;platform:ShopPlatform;sealed_state:Buffer;pilot_modules:Partial<Record<ShopModule,Prior>>};
 type Read={module:ShopModule;state:string;records?:Observation[];observedAt?:string;scope?:ListingRead['scope'];pages?:number;caseCount?:number;sweep?:boolean};
-type Open= (platform:ShopPlatform,storage:StorageState)=>Promise<{context:BrowserContext;dispose:()=>Promise<void>}>;
+type Open=(platform:ShopPlatform,storage:StorageState,id:string)=>Promise<{context:BrowserContext;page?:Page;dispose:()=>Promise<void>}>;
 const observationTables={TIKTOK_SHOP:'shop_tiktok_observations',SHOPEE:'shop_shopee_observations'} as const;
 const modulesToRead:Record<ShopPlatform,readonly ShopModule[]>={TIKTOK_SHOP:['ORDERS','AFTER_SALES','PRODUCTS'],SHOPEE:['ORDERS','PRODUCTS','VOUCHERS']};
 const olderThanQuarterHour=(value?:string)=>!value||Date.now()-Date.parse(value)>=15*60_000;
@@ -42,6 +42,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
   let status='RETRY';
   let identity:ReturnType<typeof openShopState>['identity'];
   let refreshed:Buffer|undefined;
+  let listingPage:Page|undefined;
   const diagnostics:Diagnostic[]=[];
   const pinned=pinnedShop(platform);
   let stage:Diagnostic['stage']='IDENTITY';
@@ -51,8 +52,8 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     catch {throw new ShopViewError('NEEDS_LOGIN');}
     identity=checkpoint.identity;
     if (pinned&&identity&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
-    profile=await open(platform,checkpoint.storage);
-    const profilePage=profile.context.pages()[0]??await profile.context.newPage();
+    profile=await open(platform,checkpoint.storage,claim.id);
+    const profilePage=profile.page??profile.context.pages()[0]??await profile.context.newPage();
     if (platform==='SHOPEE') {
       // Open Seller Center in the restored browser before navigating to any direct listing.
       const verified=await verifyShopeeLogin(profilePage);
@@ -61,7 +62,8 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     }
     if (!identity) throw new ShopViewError('NEEDS_PROFILE');
     if (pinned&&identity.code!==pinned) throw new ShopViewError('WRONG_SHOP');
-    const page=platform==='SHOPEE'?await profile.context.newPage():profilePage;
+    if (platform==='SHOPEE') listingPage=await profile.context.newPage();
+    const page=listingPage??profilePage;
     for (const module of modulesToRead[platform]) {
       if (module==='PRODUCTS'&&!readProducts) continue;
       if (module==='AFTER_SALES'&&!readAfterSales) continue;
@@ -91,6 +93,7 @@ export async function runShopPilot(db:Database,node:string,key:Buffer,open:Open)
     diagnostics.push({state:status,stage,...(error instanceof ShopViewError?error.detail:{})});
     reads.length=0;
   } finally {
+    await listingPage?.close().catch(()=>undefined);
     await profile?.dispose();
   }
   // Owner action is needed for login, OTP/CAPTCHA and a changed shop. Shopee error pages are retried later.

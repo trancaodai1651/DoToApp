@@ -16,7 +16,7 @@ import { runShopPilot } from './shop-sync.js';
 import { shopLoginControls,shopVerification,submitShopCredentials,useShopLoginControl } from './shop-login.js';
 
 type Profile={context:BrowserContext;closed:boolean;controller?:string;lease:number;lastFrame:number;lastSubmit?:number;lastHome?:number;
-  tabs:ReturnType<typeof trackPages>;dispose:()=>Promise<void>};
+  tabs:ReturnType<typeof trackPages>;retainedPage?:Page;dispose:()=>Promise<void>};
 
 /**
  * The live window follows the tab the owner is using. A popup (QR, "Xem Shop") becomes the selected tab,
@@ -155,7 +155,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
 
   async function action(actor:string,body:unknown) {
     const value=browserAction.parse(body);
-    if (value.action==='cancel') throw new RuleError('Yêu cầu không hợp lệ.',400);
+    if (value.action==='cancel'||value.action==='reauth') throw new RuleError('Yêu cầu không hợp lệ.',400);
     const {id,controller}=value;
     if (running.has(id)) throw new RuleError('Phiên đang xử lý một thao tác.',429);
     const operation=(async()=>{
@@ -181,6 +181,7 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
       if (profile.controller!==controller&&value.action!=='frame') throw new RuleError('Mở lại cửa sổ đăng nhập để tiếp tục.',409);
       profile.controller=controller;
       profile.lease=now+interactionLease;
+      profile.retainedPage=undefined;
       let page=profile.tabs.current;
       if (!page) {await closeProfile(id);throw new RuleError('Cửa sổ đã đóng. Hãy kết nối lại.',409);}
       if (value.action==='save'&&platform==='SHOPEE') page=await profile.tabs.shopeePageForSave(page);
@@ -267,7 +268,12 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         if (!updated.rowCount) throw new RuleError('Phiên đăng nhập shop không còn hiệu lực.',409);
         await audit(client,actor,'SHOP_BROWSER_SAVED',id,{platform,identityPending});
       });
-      await closeProfile(id);
+      // The REVIEW state fences this live context from interactive requests while the worker is reading.
+      if (platform==='SHOPEE') {
+        profile.retainedPage=page;
+        profile.controller=undefined;
+        profile.lease=0;
+      } else await closeProfile(id);
       return {ok:true};
     })();
     running.set(id,operation);
@@ -310,15 +316,21 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
     if (maintenance) return;
     maintenance=(async()=>{
       await db.query('DELETE FROM shop_browser_sessions WHERE owner_node=$1 AND expires_at<=now()',[node]);
-      for (const id of profiles.keys()) {
+      for (const [id,profile] of profiles) {
         if (running.has(id)) continue;
+        const retained=!!profile.retainedPage&&!profile.closed&&!profile.retainedPage.isClosed();
         const result=await db.query(`SELECT 1 FROM shop_browser_sessions s JOIN accounts a ON a.login=s.actor
-          WHERE s.id=$1 AND s.state='LOGIN' AND s.expires_at>now() AND a.active AND a.role='ADMIN'`,[id]);
+          WHERE s.id=$1 AND (s.state='LOGIN' OR $2 AND s.state='REVIEW')
+          AND s.expires_at>now() AND a.active AND a.role='ADMIN'`,[id,retained]);
         if (!result.rowCount&&!running.has(id)) await closeProfile(id);
       }
     })().catch(()=>console.error('Worker chưa kiểm tra được hạn phiên Seller Center.')).finally(()=>{maintenance=undefined;});
-    if (!sync&&slots<limit) {
-      sync=runShopPilot(db,node,key,async (platform,storage)=>{
+    if (!sync&&(slots<limit||[...profiles.values()].some(profile=>!!profile.retainedPage))) {
+      sync=runShopPilot(db,node,key,async (platform,storage,id)=>{
+        const retained=profiles.get(id);
+        if (platform==='SHOPEE'&&retained&&!retained.closed&&retained.retainedPage&&!retained.retainedPage.isClosed()) {
+          return {context:retained.context,page:retained.retainedPage,dispose:async()=>{}};
+        }
         if (slots>=limit) throw new Error('Đã dùng hết chỗ trình duyệt.');
         slots++;
         try {

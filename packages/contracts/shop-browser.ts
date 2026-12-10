@@ -21,6 +21,7 @@ export const browserAction=z.discriminatedUnion('action',[
   z.object({action:z.literal('credentials'),id:z.uuid(),controller:z.uuid(),
     account:z.string().trim().min(1).max(160).regex(/^[^\u0000-\u001f\u007f]+$/),password:z.string().min(1).max(256)}).strict(),
   z.object({action:z.literal('save'),id:z.uuid(),controller:z.uuid()}).strict(),
+  z.object({action:z.literal('reauth'),id:z.uuid()}).strict(),
   z.object({action:z.literal('cancel'),id:z.uuid()}).strict(),
 ]);
 export type BrowserAction=z.infer<typeof browserAction>;

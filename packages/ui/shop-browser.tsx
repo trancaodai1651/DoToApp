@@ -294,6 +294,16 @@ export function ShopBrowser() {
     finally {setBusy(false);}
   }
 
+  async function reauth(item:Session) {
+    setBusy(true);setError('');
+    try {
+      const reopened=await api<ShopBrowserSession>('/shop-browser/action',{action:'reauth',id:item.id});
+      setSession({...reopened,online:item.online});
+      reload();
+    } catch (failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+
   return <section className="panel inset">
     <h2>Thêm shop</h2>
     <div className="shop-browser-bar">
@@ -312,6 +322,8 @@ export function ShopBrowser() {
         {item.node?' · Máy '+(item.node==='master'?'A':item.node==='backup'?'B':item.node):''}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
       {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
+      {item.platform==='SHOPEE'&&item.pilot&&['NEEDS_LOGIN','VERIFY','WRONG_SHOP'].includes(item.pilot.state)&&
+        <button disabled={!item.online||!!session||busy} onClick={()=>void reauth(item)}>Đăng nhập lại Shopee</button>}
       <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
     </div>{item.pilot&&<ShopProgress pilot={item.pilot} platform={item.platform}/>}</div>)}
     {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
