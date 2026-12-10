@@ -15,26 +15,23 @@ function operatingSystem():ClientDisplaySample['os'] {
 async function sampleDevice() {
   const width=window.screen.width,height=window.screen.height;
   const cores=navigator.hardwareConcurrency||null;
-  if ('__TAURI_INTERNALS__' in window) {
-    const {invoke}=await import('@tauri-apps/api/core');
-    const reading=await invoke<Omit<ClientDisplaySample,'mode'|'os'|'width'|'height'> & {width:number|null;height:number|null}>('device_reading');
-    return clientDisplaySample.parse({...reading,mode:'desktop',os:operatingSystem(),
-      width:reading.width??width,height:reading.height??height,cores:reading.cores||cores});
-  }
-  const memory=(navigator as Navigator & {deviceMemory?:number}).deviceMemory;
-  return clientDisplaySample.parse({mode:'web',os:operatingSystem(),cores,width,height,
-    cpu:null,ram:null,ramTotal:memory??null,disk:null});
+  const {invoke}=await import('@tauri-apps/api/core');
+  const reading=await invoke<Omit<ClientDisplaySample,'mode'|'os'|'width'|'height'|'cpuName'> &
+    {width:number|null;height:number|null;cpuName:string|null}>('device_reading');
+  return clientDisplaySample.parse({...reading,cpuName:reading.cpuName??undefined,mode:'desktop',os:operatingSystem(),
+    width:reading.width??width,height:reading.height??height,cores:reading.cores||cores});
 }
 
 const path=(node:Igam3Id)=>'/usb-screens/'+node+'/device';
 type Sharing={id:string;node:Igam3Id};
 
 export function useDeviceSharing(enabled:boolean) {
+  const desktop='__TAURI_INTERNALS__' in window;
   const [active,setActive]=useState<Sharing>();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   useEffect(()=>{
-    if (!enabled||!active) return;
+    if (!enabled||!desktop||!active) return;
     let closed=false,working=false;
     async function update() {
       if (closed||working||!active) return;
@@ -50,18 +47,12 @@ export function useDeviceSharing(enabled:boolean) {
         }
       } finally {working=false;}
     }
-    function end() {
-      if ('__TAURI_INTERNALS__' in window||!active) return;
-      void fetch('/api'+path(active.node),{method:'POST',credentials:'same-origin',keepalive:true,
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'stop',id:active.id})}).catch(()=>undefined);
-    }
     const interval=window.setInterval(()=>void update(),5000);
-    window.addEventListener('pagehide',end);
-    return ()=>{closed=true;window.clearInterval(interval);window.removeEventListener('pagehide',end);};
-  },[active,enabled]);
+    return ()=>{closed=true;window.clearInterval(interval);};
+  },[active,enabled,desktop]);
 
   async function change(node:Igam3Id) {
-    if (busy||!enabled) return;
+    if (busy||!enabled||!desktop) return;
     setBusy(true);setError('');
     try {
       if (active) {
@@ -76,7 +67,7 @@ export function useDeviceSharing(enabled:boolean) {
     finally {setBusy(false);}
   }
 
-  return {node:active?.node,busy,error,change,desktop:'__TAURI_INTERNALS__' in window};
+  return {node:active?.node,busy,error,change,desktop};
 }
 
 export type DeviceSharing=ReturnType<typeof useDeviceSharing>;

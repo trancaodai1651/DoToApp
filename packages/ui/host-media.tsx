@@ -34,6 +34,8 @@ function Player({node}:{node:Igam3Id}) {
   const [revision,refresh]=useState(0);
   const [volume,setVolume]=useState<number>();
   const player=data?.player;
+  const seconds=player?.youtubePosition??0;
+  const youtubeTime=seconds?Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'):'';
   const output=data?.outputs.find(item=>item.default);
   useEffect(()=>{setVolume(undefined);},[output?.id]);
   useEffect(()=>{
@@ -103,18 +105,21 @@ function Player({node}:{node:Igam3Id}) {
                 onClick={()=>void change({action:'open',link:player.url,view:'soundcloudPage'})}>Trang SoundCloud trên máy chủ</button>}
               {player.issue==='soundcloudConsent'&&<button disabled={busy}
                 onClick={()=>void change({action:'soundcloudRejectOptional'})}>Chỉ dùng cookie cần thiết</button>}
-              <button disabled={busy} onClick={()=>void change({action:'retry'})}>Tải lại</button>
+              <button disabled={busy} onClick={()=>void change({action:'retry'})}>
+                {player.issue==='youtubePlayback'&&youtubeTime?'Tải lại từ '+youtubeTime:'Tải lại'}
+              </button>
               <button disabled={busy} onClick={()=>void change({action:'stop'})}>Đóng trình phát</button>
-              <a href={player.url} target="_blank" rel="noreferrer">Mở trên {providers[player.provider]}</a>
+              <a href={player.url+(youtubeTime?'&t='+seconds:'')} target="_blank" rel="noreferrer">Mở trên {providers[player.provider]}</a>
             </div>
             {player.issue&&<p className="notice" role="status">{issueLabels[player.issue]}</p>}
             {player.provider==='spotify'&&<p>Trình phát nhúng có thể chỉ phát bản nghe thử. Chọn máy IGAM3 M1 trong Spotify Connect để phát đầy đủ sau khi cấp quyền.</p>}
           </>}
           <div className="media-connect"><strong>Spotify Connect</strong>
-            {data?.spotifyConnect?<div className="row-actions">
+            {data?.spotifyConnect?<><p role="status">{data.spotifyPlaying?'Spotify Connect đang phát':'Đã kết nối Spotify'}</p><div className="row-actions">
               {([['spotifyPrevious','Bài trước'],['spotifyPlay','Phát'],['spotifyPause','Tạm dừng'],['spotifyNext','Bài tiếp']] as const)
                 .map(([action,label])=><button disabled={busy} key={action} onClick={()=>void change({action})}>{label}</button>)}
-            </div>:data?.spotifyService?<p>Mở Spotify trên cùng mạng với máy đã chọn, vào Thiết bị khả dụng rồi chọn IGAM3 M1 A hoặc B. <a href="https://open.spotify.com/" target="_blank" rel="noreferrer">Mở Spotify</a></p>:
+            </div></>:data?.spotifyService?<><p>Mở ứng dụng Spotify trên cùng mạng và chọn {node==='backup'?'IGAM3 M1 A':'IGAM3 M1 B'} trong Thiết bị khả dụng.</p>
+              <button disabled={busy} onClick={()=>void change({action:'spotifyRestart'})}>Khởi động lại Spotify Connect</button></>:
               <button disabled={busy||!data} onClick={()=>void change({action:'spotifyStart'})}>Bật Spotify Connect</button>}
           </div>
         </div>

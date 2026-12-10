@@ -20,7 +20,7 @@ const visibleHosts:Record<MediaProvider,string[]>={
   spotify:['open.spotify.com'],
 };
 type Player={page:Page;context:BrowserContext;entry:NonNullable<ReturnType<typeof mediaLink>>;generation:string;
-  frame?:string;frameAt:number;playing:boolean|null;issue?:MediaIssue;view?:'soundcloudPage'};
+  frame?:string;frameAt:number;playing:boolean|null;issue?:MediaIssue;view?:'soundcloudPage';youtubePosition?:number};
 let engine:Browser|undefined,player:Player|undefined,busy=false,drawing=false;
 
 function reply(res:ServerResponse,status:number,data:unknown) {
@@ -115,6 +115,22 @@ async function playbackIssue(active:Player):Promise<MediaIssue|undefined> {
   }
 }
 
+async function observeYouTube(active:Player) {
+  const id=new URL(active.entry.publicUrl).searchParams.get('v');
+  const sample=await active.page.evaluate(videoId=>{
+    if (new URL(location.href).searchParams.get('v')!==videoId||document.querySelector('#movie_player.ad-showing')) return null;
+    const video=document.querySelector<HTMLVideoElement>('video.html5-main-video');
+    if (!video||video.readyState<2||video.seeking||!Number.isFinite(video.currentTime)) return null;
+    return {seconds:Math.max(0,Math.min(43200,Math.floor(video.currentTime))),playing:!video.paused&&!video.ended};
+  },id).catch(()=>null);
+  if (sample) {
+    active.youtubePosition=sample.seconds;
+    active.playing=sample.playing;
+  }
+  active.issue=await playbackIssue(active);
+  if (active.issue) active.playing=false;
+}
+
 async function controls(value:MediaAction) {
   if (value.action==='open') {
     const entry=mediaLink(value.link);
@@ -138,7 +154,11 @@ async function controls(value:MediaAction) {
     return;
   }
   if (value.action==='retry') {
-    await player.page.reload({waitUntil:'commit',timeout:8500});
+    if (player.entry.provider==='youtube'&&player.youtubePosition&&player.issue!=='youtubeSignIn') {
+      const url=new URL(player.entry.publicUrl);
+      url.searchParams.set('t',String(player.youtubePosition));
+      await player.page.goto(url.href,{waitUntil:'commit',timeout:8500});
+    } else await player.page.reload({waitUntil:'commit',timeout:8500});
     player={...player,frame:undefined,frameAt:0,playing:null,issue:undefined,generation:randomUUID()};
     return;
   }
@@ -168,13 +188,25 @@ async function state(withFrame:boolean) {
       const frame=await active.page.screenshot({type:'jpeg',quality:64,timeout:2400,animations:'allow'});
       if (frame.length<=450*1024) active.frame=frame.toString('base64');
       active.frameAt=Date.now();
-      active.issue=await playbackIssue(active);
-      active.playing=active.issue?false:await playbackState(active);
+      if (active.entry.provider!=='youtube') {
+        active.issue=await playbackIssue(active);
+        active.playing=active.issue?false:await playbackState(active);
+      }
     } catch {} finally {drawing=false;}
   }
   return {ready:true,player:active&&!active.page.isClosed()?{provider:active.entry.provider,url:active.entry.publicUrl,
-    generation:active.generation,playing:active.playing,issue:active.issue,view:active.view,...(withFrame?{frame:active.frame}:{})}:null};
+    generation:active.generation,playing:active.playing,issue:active.issue,view:active.view,
+    youtubePosition:active.youtubePosition,...(withFrame?{frame:active.frame}:{})}:null};
 }
+
+let observingYouTube=false;
+const monitor=setInterval(()=>{
+  const active=player;
+  if (!active||active.entry.provider!=='youtube'||active.page.isClosed()||busy||observingYouTube) return;
+  observingYouTube=true;
+  void observeYouTube(active).catch(()=>undefined).finally(()=>{observingYouTube=false;});
+},1250);
+monitor.unref();
 
 if (configured) await access(configured);
 await mkdir(process.env.XDG_RUNTIME_DIR??'/run/user/'+process.getuid?.(),{recursive:true,mode:0o700});

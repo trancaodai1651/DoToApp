@@ -10,7 +10,7 @@ from app_panel import paint_app
 from app_usage import attach_peer, claude, collect, fresh, music, safe_summary, status_line, write_summary
 from configure_usage import install
 from ember_render import THEMES
-from panel import app_cycle, read_client_device
+from panel import app_cycle, device_theme, device_values, read_client_device, scene_frame
 
 
 class AppScreens(unittest.TestCase):
@@ -98,9 +98,17 @@ class AppScreens(unittest.TestCase):
             active=read_client_device(state,now)
             self.assertEqual(active,sample)
             self.assertIsNone(read_client_device(state,now+21))
-            image=paint_app('device',active,'ember',datetime.fromtimestamp(now))
+            runtime=datetime.fromtimestamp(now)
+            scene={'kind':'theme','theme':'latte','positions':{'1':{'x':23,'y':21}}}
+            settings={'theme':'ember','playlist':[{'id':'legacy','kind':'theme','theme':'ember','positions':{}}]}
+            self.assertIs(device_theme(settings,scene),scene)
+            self.assertEqual(device_theme(settings,{'kind':'media'})['theme'],'ember')
+            image=scene_frame(state,settings,scene,device_values(active),runtime)
             self.assertEqual(image.size,(480,320))
-            self.assertNotEqual(image.tobytes(),paint_app('device',{**active,'cpu':92},'ember',datetime.fromtimestamp(now)).tobytes())
+            self.assertNotEqual(image.tobytes(),scene_frame(state,settings,scene,device_values({**active,'cpu':92}),runtime).tobytes())
+            self.assertNotIn('gpu.temp',device_values(active))
+            write_summary(state,'client-device',{'expires':int((now+20)*1000),'sample':{**sample,'mode':'web'}})
+            self.assertIsNone(read_client_device(state,now))
 
     def test_all_app_screens_follow_each_theme(self):
         now=datetime.now()

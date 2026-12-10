@@ -8,7 +8,7 @@ Thư viện nhận PNG, JPEG, WebP và GIF, tối đa 1,4 MB và 40 tệp cho m�
 
 ## Màn hình ứng dụng
 
-Trong **Màn hình USB**, chọn Máy A hoặc B rồi bấm **Chiếu thông số** để dùng số liệu của thiết bị đang mở DotoApp. Ứng dụng desktop Windows và macOS lấy tải CPU, RAM, mức dùng ổ chứa ứng dụng và độ phân giải màn hình. Trình duyệt chia sẻ hệ điều hành, số luồng, kích thước màn hình theo CSS và RAM ước tính nếu thiết bị cung cấp. Mẫu mới được gửi sau mỗi 5 giây khi đang chia sẻ. Mỗi màn hình nhận một thiết bị tại một thời điểm. Chế độ **Xem thử** có ưu tiên trong thời gian xem.
+Trong ứng dụng DotoApp desktop Windows hoặc macOS, mở **Màn hình USB**, chọn Máy A hoặc Máy B và bấm **Chiếu thông số**. Màn hình dùng bố cục, vị trí widget và màu của theme đang phát trên máy đã chọn. Nếu cảnh đang phát là ảnh hoặc GIF, ứng dụng dùng theme mặc định trong danh sách cảnh hoặc cấu hình của máy đó. Widget dùng số liệu của thiết bị desktop. Trường chưa đo được hiển thị dấu gạch. Mẫu mới được gửi mỗi 5 giây. Mỗi màn hình nhận một thiết bị tại một thời điểm. **Xem thử** có ưu tiên trong thời gian xem. Trang web giữ các điều khiển màn hình USB thông thường.
 
 Bấm **Dừng chia sẻ** để quay về nội dung đang phát theo cấu hình. Sau tối đa khoảng 20 giây thiếu dữ liệu, màn hình tự trở về nội dung đó. Chỉ mẫu mới nhất được gửi tới máy đã chọn. Hệ thống không thu tên thiết bị, số sê-ri hoặc danh sách tệp.
 

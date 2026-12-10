@@ -58,12 +58,14 @@ export const clientDisplayTtlMs=20_000;
 const readingPercent=z.number().finite().min(0).max(100).nullable();
 const gibibytes=z.number().finite().positive().max(1_000_000).nullable();
 export const clientDisplaySample=z.object({
-  mode:z.enum(['desktop','web']),os:z.enum(['Windows','macOS','Linux','Android','iOS','Khác']),
+  mode:z.literal('desktop'),os:z.enum(['Windows','macOS','Linux','Android','iOS','Khác']),
   cores:z.number().int().min(1).max(4096).nullable(),
   width:z.number().int().min(1).max(32768),height:z.number().int().min(1).max(32768),
   cpu:readingPercent,ram:readingPercent,ramTotal:gibibytes,disk:readingPercent,
-}).strict().refine(value=>value.mode==='desktop'||(value.cpu===null&&value.ram===null&&value.disk===null),
-  'Trình duyệt không cung cấp thông số sử dụng hệ thống.');
+  cpuLoads:z.array(z.number().finite().min(0).max(100)).max(256).optional(),
+  cpuName:text.optional(),
+  diskFree:z.number().finite().min(0).max(1_000_000).nullable().optional(),
+}).strict();
 export const clientDisplayStored=z.object({id:z.uuid(),expires:z.number().int().positive(),sample:clientDisplaySample}).strict();
 export const clientDisplayRequest=z.discriminatedUnion('action',[
   z.object({action:z.enum(['start','sample']),id:z.uuid(),sample:clientDisplaySample}).strict(),
@@ -85,6 +87,7 @@ export const screenStatus=z.object({
   trialUntil:z.number().nullable().optional(),
   app:z.enum(screenApps).nullable().optional(),
   deviceActive:z.boolean().optional(),
+  deviceTheme:z.enum(emberThemes).nullish(),
   appSources:z.partialRecord(z.enum(screenApps),z.enum(['available','idle','limited','missing'])).optional(),
   appReadings:z.partialRecord(z.enum(screenApps),z.object({at:seconds,origin:z.enum(['local','peer'])})).optional(),
 }).strict();

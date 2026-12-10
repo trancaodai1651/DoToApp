@@ -177,7 +177,11 @@ async fn api_request(
     if relative != "/auth/login" {
         match store.get_password() {
             Ok(token) if valid_token(&token) => {
-                request = request.header(header::COOKIE, format!("{COOKIE}={token}"))
+                request = if matches!(relative, "/usb-screens/master/device" | "/usb-screens/backup/device") {
+                    request.bearer_auth(token)
+                } else {
+                    request.header(header::COOKIE, format!("{COOKIE}={token}"))
+                }
             }
             Ok(_) | Err(keyring::Error::NoEntry) => {}
             Err(_) => return Err("Không đọc được phiên trong kho mật khẩu.".into()),
@@ -237,6 +241,9 @@ struct DeviceReading {
     ram: Option<f64>,
     ram_total: Option<f64>,
     disk: Option<f64>,
+    cpu_loads: Vec<f32>,
+    cpu_name: Option<String>,
+    disk_free: Option<f64>,
 }
 
 #[tauri::command(async)]
@@ -270,6 +277,10 @@ fn device_reading(
         ram: (total > 0.0).then(|| (100.0 * system.used_memory() as f64 / total).clamp(0.0, 100.0)),
         ram_total: (total > 0.0).then(|| total / 1_073_741_824.0),
         disk: disk.map(|disk| (100.0 * (1.0 - disk.available_space() as f64 / disk.total_space() as f64)).clamp(0.0, 100.0)),
+        cpu_loads: system.cpus().iter().take(256).map(|cpu| cpu.cpu_usage().clamp(0.0, 100.0)).collect(),
+        cpu_name: system.cpus().first().map(|cpu| cpu.brand().chars()
+            .filter(|character| !character.is_control()).take(80).collect::<String>()),
+        disk_free: disk.map(|disk| disk.available_space() as f64 / 1_073_741_824.0),
     })
 }
 

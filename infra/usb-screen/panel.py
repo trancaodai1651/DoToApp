@@ -126,6 +126,24 @@ def scene_frame(state, settings, scene, sample, wall, elapsed=0, motion=None):
     return paint_theme(scene,values,motion)
 
 
+def device_theme(settings, scene):
+    if scene and scene['kind']=='theme':
+        return scene
+    themes=[item for item in settings.get('playlist',[]) if item['kind']=='theme']
+    return next((item for item in themes if item['id']==settings.get('defaultScene')),None) or (
+        themes[0] if themes else {'kind':'theme','theme':settings['theme'],'positions':{}})
+
+
+def device_values(sample):
+    total,ram=sample.get('ramTotal'),sample.get('ram')
+    loads=sample.get('cpuLoads') or []
+    return {'cpu.name':sample.get('cpuName') or sample['os'],'cpu.load':sample.get('cpu'),
+            'cpu.threads':sample.get('cores'),'cpu.t':loads,'cpu.loadmax':max(loads,default=None),
+            'ram.total':total,'ram.load':ram,'ram.used':total*ram/100 if total is not None and ram is not None else None,
+            'disk.used':sample.get('disk'),'disk.free':sample.get('diskFree'),
+            'screen.width':sample.get('width'),'screen.height':sample.get('height')}
+
+
 def open_device():
     port = serial.Serial(DEVICE, 115200, timeout=1, write_timeout=5, rtscts=True, exclusive=True)
     if not Path(DEVICE).resolve().name.startswith('ttyACM'):
@@ -226,7 +244,7 @@ def read_apps(state, names):
 def read_client_device(state, now):
     try:
         value=json.loads((state/'client-device.json').read_text())
-        return value['sample'] if value['expires']>now*1000 else None
+        return value['sample'] if value['expires']>now*1000 and value['sample']['mode']=='desktop' else None
     except (OSError, ValueError, TypeError, KeyError):
         return None
 
@@ -255,6 +273,7 @@ def run(state):
             trial_until = None
             scene_id = app = None
             device=False
+            device_scene=None
             ready=()
             try:
                 settings,trial_until,trial_app = active_settings(state)
@@ -298,6 +317,8 @@ def run(state):
                 if device:
                     app,fade=None,1
                 scene, elapsed = pick_scene(settings, theme_offset+elapsed)
+                if device:
+                    device_scene=device_theme(settings,scene)
                 scene_id = scene['id'] if scene else None
                 if sample is None or now-sample_at>=1:
                     sample,sample_at=sensors(),now
@@ -314,11 +335,16 @@ def run(state):
                         port.write(orientation(settings['flipped']))
                         port.write(command(110, 255 - settings['brightness'] * 255 // 100))
                         port.write(command(109 if settings['enabled'] else 108))
-                    if device or (settings['enabled'] and app):
+                    if device_scene:
+                        if not active_device or changed or scene_id!=active_id:
+                            animated.clear()
+                        image=scene_frame(state,settings,device_scene,device_values(device_sample),datetime.now(),elapsed,
+                                          (animated,max(.03,now-last)))
+                    elif settings['enabled'] and app:
                         theme_name=scene['theme'] if scene and scene['kind']=='theme' else settings['theme']
-                        image=paint_app('device' if device else app,device_sample if device else source_data.get(app),theme_name,datetime.now())
+                        image=paint_app(app,source_data.get(app),theme_name,datetime.now())
                     elif settings['enabled']:
-                        if scene_id!=active_id or changed:
+                        if scene_id!=active_id or changed or active_device:
                             animated.clear()
                         image=scene_frame(state,settings,scene,sample,datetime.now(),elapsed,(animated,max(.03,now-last)))
                     else:
@@ -346,7 +372,8 @@ def run(state):
                 readings={name:{'at':value['at'],'origin':value['origin']} for name,value in source_data.items() if name in source_names}
                 save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),
                                                     applied=applied,scene=scene_id,trialUntil=trial_until,app=app,
-                                                    appSources=available,appReadings=readings,deviceActive=device and result=='DISPLAYING'))
+                                                    appSources=available,appReadings=readings,deviceActive=device and result=='DISPLAYING',
+                                                    deviceTheme=device_scene['theme'] if device_scene and result=='DISPLAYING' else None))
                 heartbeat=time.monotonic()
             active_id,active_trial,active_app = scene_id,trial_until,app
             active_device=device

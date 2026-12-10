@@ -475,7 +475,7 @@ export class Api {
     const user=await this.actor(req,admin);
     const id=wirelessNode.parse(node), value=mediaAction.parse(body);
     if (value.action==='open'&&!mediaLink(value.link)) throw new RuleError('Chỉ hỗ trợ liên kết YouTube, Spotify và SoundCloud công khai.',400);
-    if (value.action==='open'||value.action==='output'||value.action==='stop'||value.action==='spotifyStart') {
+    if (value.action==='open'||value.action==='output'||value.action==='stop'||value.action==='spotifyStart'||value.action==='spotifyRestart') {
       await audit(this.pool,user.login,'HOST_MEDIA_ACTION',id,{action:value.action,
         ...(value.action==='open'?{provider:mediaLink(value.link)?.provider}:{})});
     }
@@ -526,7 +526,10 @@ export class Api {
 
   @Post('usb-screens/:node/device')
   async shareDeviceDisplay(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    writeOrigin(req);
+    const desktopToken=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization??'')?.[1];
+    if (!desktopToken||token(req)) throw new RuleError('Chỉ ứng dụng DotoApp desktop được chiếu thông số.',403);
+    const user=await this.identity.user(desktopToken,admin);
     const id=wirelessNode.parse(node),value=clientDisplayRequest.parse(body);
     const result=await this.hostOps.json(id,'/usb-screen/device',value,{timeout:4500});
     if (value.action==='start') await audit(this.pool,user.login,'USB_DEVICE_SHARE_STARTED',id,{mode:value.sample.mode});

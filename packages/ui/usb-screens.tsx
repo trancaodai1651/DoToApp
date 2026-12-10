@@ -102,11 +102,10 @@ export function UsbScreens({sharing}:{sharing:DeviceSharing}) {
           <button key={id} title={hostname} aria-pressed={node===id} onClick={()=>setNode(id)}>{label}</button>)}
       </div>
     </header>
-    <section className="studio-card">
+    {sharing.desktop&&<section className="studio-card">
       <div className="studio-card-head">
         <div><h3>Thiết bị đang dùng DotoApp</h3>
-          <small>{sharing.desktop?'CPU, RAM, ổ đĩa và màn hình của thiết bị này.':
-            'Trình duyệt chia sẻ hệ điều hành, kích thước màn hình, số luồng CPU và RAM ước tính nếu có.'}</small>
+          <small>Thông số thiết bị này dùng theme đang phát trên màn hình đã chọn.</small>
           {sharing.node&&<p role="status">Đang chia sẻ tới {igam3Hosts.find(host=>host.id===sharing.node)?.label}.</p>}
           {sharing.error&&<p className="error" role="alert">{sharing.error}</p>}
         </div>
@@ -115,7 +114,7 @@ export function UsbScreens({sharing}:{sharing:DeviceSharing}) {
           void sharing.change(node);
         }}>{sharing.node===node?'Dừng chia sẻ':'Chiếu thông số lên '+igam3Hosts.find(host=>host.id===node)?.label}</button>
       </div>
-    </section>
+    </section>}
     {igam3Hosts.map(({id,label})=><div key={id} hidden={node!==id}>
       <UsbScreen node={id} name={label} active={node===id} live={live} setLive={setLive}/>
     </div>)}

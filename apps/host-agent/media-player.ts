@@ -89,8 +89,10 @@ async function spotifyPlayer() {
 export async function mediaState(frame=false):Promise<MediaSnapshot> {
   const [outputs,session,spotify,service]=await Promise.all([audio().catch(()=>null),browser(undefined,frame).catch(()=>null),
     spotifyPlayer(),userService('is-active').catch(()=> '')]);
+  const playing=spotify?await userBus('get-property',spotify,'/org/mpris/MediaPlayer2',
+    'org.mpris.MediaPlayer2.Player','PlaybackStatus').catch(()=> ''):'';
   return {audioReady:outputs!==null,outputs:outputs??[],spotifyConnect:!!spotify,spotifyService:service==='active',
-    browserReady:!!session?.ready,player:session?.player??null};
+    spotifyPlaying:playing==='s "Playing"',browserReady:!!session?.ready,player:session?.player??null};
 }
 
 export async function updateMedia(value:MediaAction) {
@@ -109,8 +111,10 @@ export async function updateMedia(value:MediaAction) {
       await Promise.all(inputs.filter((_,index)=>managed[index])
         .map(input=>pulse('move-sink-input',String(input.index),value.sink).catch(()=>undefined)));
     }
-  } else if (value.action==='spotifyStart') {
-    await userService('start').catch(()=>{throw new HostFault('Máy chưa khởi động được dịch vụ Spotify Connect.',503);});
+  } else if (value.action==='spotifyStart'||value.action==='spotifyRestart') {
+    await userService(value.action==='spotifyRestart'?'restart':'start').catch(()=>{
+      throw new HostFault('Máy chưa khởi động được dịch vụ Spotify Connect.',503);
+    });
   } else if (value.action==='spotifyPlay'||value.action==='spotifyPause'||value.action==='spotifyNext'||value.action==='spotifyPrevious') {
     const service=await spotifyPlayer();
     if (!service) throw new HostFault('Spotify Connect chưa đăng nhập hoặc chưa sẵn sàng.',409);
