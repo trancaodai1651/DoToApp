@@ -1,5 +1,9 @@
 # Trạng thái DotoApp
 
+## Chuyển quyền ghi PostgreSQL production và phần cứng
+
+- Thêm chuyển quyền ghi có kế hoạch từ Hạ tầng, kiểm WAL, checksum, fence và dựng lại standby. Trang phần cứng đọc SMART, cổng mạng, gateway, LLDP và USB/PCI. [Runbook](runbooks/postgres-production-switch.md)
+
 ## Màn hình USB dùng dữ liệu trực tiếp
 
 - Hai chế độ của trình chỉnh dùng chung bộ vẽ Ubuntu. Canvas dùng đúng khung USB khi khớp cảnh đang phát và vẽ riêng bản chỉnh sửa với cảm biến A/B. Worker nhận số liệu ứng dụng đã lọc từ máy còn lại qua host-agent. Status line được cài trên cả hai máy. [Runbook](runbooks/usb-screen.md)

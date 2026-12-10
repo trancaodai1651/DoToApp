@@ -3,6 +3,7 @@ import { api, ApiError } from './api.js';
 import { FileStation, HostServices } from './ops.js';
 import { UsbScreens } from './usb-screens.js';
 import { Wireless } from './wireless.js';
+import { DatabaseTopology,HostHardware } from './infrastructure.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { catalogSeo } from '../domain/catalog-seo.js';
@@ -566,6 +567,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {screen==='Màn hình USB'&&admin&&<UsbScreens/>}
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
+        <DatabaseTopology/>
+        <HostHardware/>
         <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"
           columns={[['id','Mã hồ sơ'],['config','Nhà cung cấp',r=>value((r.config as Row).provider)],['status','Trạng thái',r=>value((r.config as Row).status)],['updated_at','Cập nhật']]}

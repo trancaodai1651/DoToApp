@@ -17,6 +17,9 @@ import { listScreenAssets,readAppFeed,readScreen,renderScreen,tryScreen,uploadSc
 import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction } from '../../packages/contracts/wireless.js';
 import { changeWireless,wirelessState } from './wireless.js';
+import { hardware } from './hardware.js';
+import { clusterOverview,localPgOperation,pgOperation,startPgSwitch } from './postgres-ha.js';
+import { switchWriter } from '../../packages/contracts/infrastructure.js';
 
 const wirelessActor=z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -112,6 +115,18 @@ const server=createServer({
     const route=req.method+' '+url.pathname;
     if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
+      case 'GET /hardware': return json(res,200,await hardware());
+      case 'GET /pg/status': return json(res,200,await localPgOperation('status'));
+      case 'POST /pg/operation': {
+        const value=z.object({operation:pgOperation}).strict().parse(await requestBody(req,1024));
+        return json(res,200,await localPgOperation(value.operation));
+      }
+      case 'GET /pg/cluster':
+      case 'POST /pg/switch': {
+        if (config.id!=='master') throw new HostFault('Hãy truy cập máy điều phối chuyển quyền ghi.',409);
+        return route==='GET /pg/cluster'?json(res,200,await clusterOverview()):
+          json(res,202,await startPgSwitch(switchWriter.parse(await requestBody(req,1024)).target));
+      }
       case 'GET /wireless': return json(res,200,await wirelessState(wirelessActor.parse(query.actor)));
       case 'POST /wireless': {
         const value=z.object({actor:wirelessActor,value:wirelessAction}).strict().parse(await requestBody(req,2048));

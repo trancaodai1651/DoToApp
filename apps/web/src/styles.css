@@ -200,3 +200,8 @@ form label.check input { width:auto }
 .wireless-list li div:first-child {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .wireless-list small,.app-screen-meta small {color:var(--studio-muted)}
 .wireless-pair label {display:grid;gap:7px}
+.hardware-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px;align-items:start}
+.hardware-list {list-style:none;margin:0;padding:0 16px}
+.hardware-list li {display:grid;gap:5px;padding:12px 0;border-bottom:1px solid var(--studio-line);overflow-wrap:anywhere}
+.hardware-list small {color:var(--studio-muted)}
+.hardware-list p {margin:0}

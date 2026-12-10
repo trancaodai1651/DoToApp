@@ -18,6 +18,33 @@ class BrowserHosts extends HostOps {
   override async json(node:string,route:string) {this.calls.push(node+route);return {ok:true};}
 }
 
+test('pool chọn đầu mối PostgreSQL có quyền ghi và hỗ trợ transaction', {
+  skip:!process.env.TEST_DATABASE_URL,timeout:15_000,
+},async()=>{
+  const prior=process.env.DATABASE_URL,priorAlternate=process.env.DATABASE_FAILOVER_URL;
+  const readonly=new URL(process.env.TEST_DATABASE_URL!);
+  readonly.searchParams.set('options','-c default_transaction_read_only=on');
+  process.env.DATABASE_URL=readonly.href;
+  process.env.DATABASE_FAILOVER_URL=process.env.TEST_DATABASE_URL!;
+  const pool=database();
+  try {
+    const {rows}=await pool.query('SHOW transaction_read_only');
+    assert.equal(rows[0].transaction_read_only,'off');
+    const client=await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('CREATE TEMP TABLE switch_fixture(value integer) ON COMMIT DROP');
+      await client.query('INSERT INTO switch_fixture VALUES (1)');
+      assert.equal((await client.query('SELECT value FROM switch_fixture')).rows[0].value,1);
+      await client.query('ROLLBACK');
+    } finally {client.release();}
+  } finally {
+    await pool.end();
+    if (prior===undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL=prior;
+    if (priorAlternate===undefined) delete process.env.DATABASE_FAILOVER_URL; else process.env.DATABASE_FAILOVER_URL=priorAlternate;
+  }
+});
+
 test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng thái và phân quyền', {
   skip:!process.env.TEST_DATABASE_URL,timeout:50_000,
 },async()=>{

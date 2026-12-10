@@ -22,6 +22,7 @@ import { browserAction,shopPlatform } from '../../packages/contracts/shop-browse
 import * as ops from '../../packages/contracts/host-ops.js';
 import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
+import { switchWriter } from '../../packages/contracts/infrastructure.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
@@ -441,6 +442,27 @@ export class Api {
   async hostServices(@Req() req:Request,@Param('node') node:string) {
     await this.actor(req,admin);
     return this.hostOps.json(ops.nodeKey.parse(node),'/services');
+  }
+
+  @Get('hosts/:node/hardware')
+  async hostHardware(@Req() req:Request,@Param('node') node:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(ops.nodeKey.parse(node),'/hardware');
+  }
+
+  @Get('infrastructure/postgres')
+  async postgresTopology(@Req() req:Request) {
+    await this.actor(req,admin);
+    return this.hostOps.json('master','/pg/cluster');
+  }
+
+  @Post('infrastructure/postgres')
+  async changePostgresWriter(@Req() req:Request,@Body() body:unknown) {
+    const administrator=await this.actor(req,admin);
+    const value=switchWriter.parse(body);
+    if (!process.env.DATABASE_FAILOVER_URL) throw new RuleError('Chưa cấu hình hai địa chỉ PostgreSQL trên DotoApp.',503);
+    await audit(this.pool,administrator.login,'POSTGRES_SWITCH_REQUEST',value.target);
+    return this.hostOps.json('master','/pg/switch',value);
   }
 
   @Get('hosts/:node/wireless')

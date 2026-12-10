@@ -17,6 +17,12 @@ struct Reply {
 }
 
 fn allowed(path: &str, write: bool) -> bool {
+    if path == "/infrastructure/postgres" {
+        return true;
+    }
+    if !write && matches!(path, "/hosts/master/hardware" | "/hosts/backup/hardware") {
+        return true;
+    }
     if matches!(path, "/hosts/master/wireless" | "/hosts/backup/wireless") {
         return true;
     }
