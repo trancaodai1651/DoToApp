@@ -3,6 +3,7 @@ import { z } from 'zod';
 export const mediaProviders=['youtube','spotify','soundcloud'] as const;
 export type MediaProvider=typeof mediaProviders[number];
 export const mediaViewport={width:880,height:495};
+export const mediaBrowserArgument='--dotoapp-media-player';
 const device=z.string().regex(/^[a-zA-Z0-9_.:-]{1,140}$/);
 export const mediaAction=z.discriminatedUnion('action',[
   z.object({action:z.literal('open'),link:z.string().url().max(500)}).strict(),

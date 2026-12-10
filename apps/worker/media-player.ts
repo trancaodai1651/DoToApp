@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { access,chmod,mkdir,unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium,type Browser,type BrowserContext,type Page } from 'playwright';
-import { mediaAction,mediaLink,mediaViewport,type MediaAction,type MediaProvider } from '../../packages/contracts/media-player.js';
+import { mediaAction,mediaBrowserArgument,mediaLink,mediaViewport,type MediaAction,type MediaProvider } from '../../packages/contracts/media-player.js';
 
 const path=join(process.env.XDG_RUNTIME_DIR??'/run/user/'+process.getuid?.(),'dotoapp-media.sock');
 const configured=process.env.SHOP_BROWSER_CHROMIUM_PATH;
@@ -43,7 +43,7 @@ async function start(entry:NonNullable<ReturnType<typeof mediaLink>>) {
   player=undefined;
   if (!engine?.isConnected()) engine=await chromium.launch({headless:false,chromiumSandbox:true,timeout:9000,
     ...(configured?{executablePath:configured}:{}),ignoreDefaultArgs:['--mute-audio'],
-    args:['--disable-breakpad','--disable-crash-reporter','--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
+    args:[mediaBrowserArgument,'--disable-breakpad','--disable-crash-reporter','--force-webrtc-ip-handling-policy=disable_non_proxied_udp'],
     env:{...process.env,LD_LIBRARY_PATH:process.env.SHOP_BROWSER_LIBRARY_PATH,FONTCONFIG_FILE:process.env.SHOP_BROWSER_FONTCONFIG,
       PULSE_PROP:'application.name="DotoApp Media"'},
   });
