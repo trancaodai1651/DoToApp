@@ -1,12 +1,14 @@
 import { spawn,type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { access,readdir } from 'node:fs/promises';
+import { access,readdir,stat } from 'node:fs/promises';
+import { createConnection } from 'node:net';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Pairing,WirelessAction,WirelessSnapshot } from '../../packages/contracts/wireless.js';
 import { HostFault } from './storage.js';
 
 const wifiHelper='/usr/local/libexec/doto-wifi.py';
+const wifiSocket='/run/doto-wifi-control.sock';
 const wifiCommand=['/usr/bin/sudo','-n','/usr/bin/python3','-I',wifiHelper] as const;
 const bluetoothCommand=['/usr/bin/python3','-I',resolve('infra/wireless/bluetooth.py')] as const;
 let pairRequest:{process:ChildProcessWithoutNullStreams;result:Pairing;actor:string}|undefined;
@@ -45,13 +47,37 @@ function run<T>(command:Command,body:object,timeout=6000) {
   });
 }
 
+async function wifiOperation<T>(body:object,timeout=6000) {
+  const local=await stat(wifiSocket).then(info=>info.isSocket(),()=>false);
+  if (!local) return run<T>(wifiCommand,body,timeout);
+  return new Promise<T>((resolve,reject)=>{
+    const connection=createConnection({path:wifiSocket,allowHalfOpen:true});
+    let output='';
+    const unavailable=()=>new HostFault('Không truy cập được bộ điều khiển Wi-Fi cục bộ.',503);
+    connection.setTimeout(timeout,()=>connection.destroy(unavailable()));
+    connection.setEncoding('utf8').on('data',(part:string)=>{
+      output+=part;
+      if (output.length>96*1024) connection.destroy(unavailable());
+    });
+    connection.on('error',()=>reject(unavailable()));
+    connection.on('connect',()=>connection.end(JSON.stringify(body)+'\n'));
+    connection.on('close',()=>{
+      try {
+        const value=JSON.parse(output);
+        if (typeof value?.message==='string') reject(new HostFault(value.message,409));
+        else resolve(value as T);
+      } catch {reject(unavailable());}
+    });
+  });
+}
+
 export async function wirelessState(actor:string):Promise<WirelessSnapshot> {
   const [hasBluetooth,hasWifi,hasHelper]=await Promise.all([
     hardware('/sys/class/bluetooth','hci'),hardware('/sys/class/ieee80211'),installed(),
   ]);
   const [bluetooth,wifi]=await Promise.all([
     hasBluetooth?run<Omit<WirelessSnapshot['bluetooth'],'hardware'>>(bluetoothCommand,{action:'status'}).catch(()=>null):null,
-    hasWifi&&hasHelper?run<Omit<WirelessSnapshot['wifi'],'hardware'|'ready'>>(wifiCommand,{action:'status'}).catch(()=>null):null,
+    hasWifi&&hasHelper?wifiOperation<Omit<WirelessSnapshot['wifi'],'hardware'|'ready'>>({action:'status'}).catch(()=>null):null,
   ]);
   return {
     bluetooth:{hardware:hasBluetooth,ready:false,enabled:false,devices:[],...bluetooth,
@@ -110,12 +136,12 @@ export async function changeWireless(value:WirelessAction,actor:string) {
     if (wifiBusy) throw new HostFault('Máy đang xử lý một thao tác Wi-Fi.',409);
     wifiBusy=true;
     try {
-      try {await run(wifiCommand,value,17_000);}
+      try {await wifiOperation(value,17_000);}
       catch (error) {
         if (value.action!=='wifiPower'||!value.enabled) throw error;
         // A Type=simple supplicant can report started before its control socket is bound.
         await new Promise(resolve=>setTimeout(resolve,700));
-        const status=await run<{enabled:boolean}>(wifiCommand,{action:'status'}).catch(()=>null);
+        const status=await wifiOperation<{enabled:boolean}>({action:'status'}).catch(()=>null);
         if (!status?.enabled) throw error;
       }
     }

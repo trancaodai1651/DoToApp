@@ -59,4 +59,5 @@ systemctl daemon-reload
 networkctl reload
 networkctl reconfigure wlp3s0
 systemctl enable --now bluetooth.service
+bash "$(dirname "$0")/socket.sh"
 printf 'Wi-Fi và BlueZ đã sẵn sàng. Có thể bật Wi-Fi trong DotoApp.\n'

@@ -134,6 +134,11 @@ def run(value):
         if action not in ('status','wifiPower'):
             raise ValueError('Hãy bật Wi-Fi trước.')
         return dict(enabled=False, wired=ethernet, networks=[])
+    if action=='wifiPower':
+        for _ in range(12):
+            if Path(CONTROL).is_socket():
+                break
+            time.sleep(.15)
     with Supplicant() as link:
         if action == 'wifiScan':
             if link.request('SCAN') not in ('OK', 'FAIL-BUSY'):
