@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## Phát nhạc và thông số thiết bị đang dùng DotoApp
+
+- Release `449cdcb` chạy trên A/B và domain. Đã phát đúng video YouTube được báo lỗi và đo tín hiệu PipeWire trên B. SoundCloud có đường mở trang bài hát, chọn cookie và báo đăng nhập từ khung xác thực của dịch vụ. Đã kiểm đúng liên kết được báo lỗi và nút tải lại. Bản SoundCloud đó yêu cầu đăng nhập trên máy phát. [Runbook phát nhạc](runbooks/host-media.md)
+- Spotifyd trên A/B quảng bá lần lượt IGAM3 M1 A và IGAM3 M1 B. Hai máy trả đúng tên thiết bị qua trình khám phá Spotify Connect. Người dùng xác nhận đã chọn thiết bị và nghe được.
+- Màn hình USB A/B hiển thị số liệu của thiết bị đăng nhập khi quản trị viên bật chia sẻ. Đã kiểm qua domain luồng chuyển A sang B, cập nhật khi đổi trang trong ứng dụng, dừng, hết hạn và từ chối mẫu từ phiên khác. Đã gửi khung qua daemon USB của cả hai máy. Mẫu desktop dùng dữ liệu tổng hợp trong kiểm thử HTTPS. [Runbook USB](runbooks/usb-screen.md)
+- Linux CI đạt 30/30 với PostgreSQL riêng. Chín bài kiểm bộ vẽ đạt trên từng máy. Cargo kiểm IPC trên Windows. Bộ cài thử nghiệm Windows x64 và macOS Universal ở `195d13c` build thành công và khớp SHA-256. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48577132670) · [Desktop CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48576107072)
+
 ## Cảnh báo sao lưu PostgreSQL và phát nhạc IGAM3
 
 - Mục Sao lưu PostgreSQL đối chiếu WAL theo biên nhận SHA-256 và hiển thị bản sao nền gần nhất. Có cảnh báo trong DotoApp và thông báo trình duyệt khi trang đang mở. [Runbook PITR](runbooks/postgres-pitr.md)
