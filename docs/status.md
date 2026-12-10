@@ -1,5 +1,13 @@
 # Trạng thái DotoApp
 
+## Nhận âm thanh Bluetooth cho Spotify Free trên A/B
+
+- Spotify Connect qua Spotifyd chỉ phát với Premium. Với tài khoản Free, trang Phát nhạc có thẻ **Nhận âm thanh Bluetooth**. Máy đóng vai loa A2DP, quản trị viên mở ghép đôi trong 1–5 phút và cho phép từng thiết bị theo mã 6 số. Máy tự ẩn sau khi ghép xong, khi hết hạn hoặc khi bấm đóng, và BlueZ cũng giữ cùng thời hạn. Thẻ hiện thiết bị đã ghép, luồng đang nhận và đầu ra. Đổi đầu ra cũng chuyển luồng Bluetooth. Mọi thao tác ghi audit `HOST_MEDIA_ACTION`. [Runbook phát nhạc](runbooks/host-media.md)
+- Ngày 11/12/2026: A và B đều có bộ thu Realtek `0bda:c821` (`hci0`), BlueZ 5.85, PipeWire 1.6.2 và WirePlumber 0.5.13. Vai trò A2DP Sink đã đăng ký trước khi sửa. Đã chạy `infra/media/bluetooth-receiver.sh` trên A (**IGAM3 M1 A**) và B (**IGAM3 M1 B**). Cả hai giữ A2DP Sink, bỏ vai trò HFP HF và đang ẩn, không nhận ghép đôi. Trên B, lần khởi động lại WirePlumber làm loa XDOBO rơi về hồ sơ đàm thoại 16 kHz. Đã nối lại A2DP và đầu ra mặc định XDOBO được giữ. Script hiện tự xử lý bước này. Chạy lại script trên B không khởi động lại WirePlumber.
+- Kiểm trên A với BlueZ thật: mở cửa sổ 150 giây làm máy hiện và nhận ghép, `DiscoverableTimeout` là 155. Hết hạn, máy về ẩn và không nhận ghép. Đóng chủ động, mất stdin, thời hạn ngoài 30–300 giây và lệnh quên thiết bị không phải nguồn âm thanh đều hoạt động đúng. Module host-agent biên dịch chạy với BlueZ trên A trả trạng thái, mở, từ chối mở lần hai (409), từ chối xác nhận cũ (409) và đóng về ẩn.
+- **Chưa kiểm trên máy thật:** chưa ghép điện thoại, chưa phát nhạc và chưa đo tín hiệu PipeWire từ luồng Bluetooth đến. Đã thử dùng B làm nguồn phát vào A nhưng B không thấy A. A chỉ thấy hai địa chỉ LE ẩn danh, không thấy loa XDOBO và các thiết bị B thấy, nên cần kiểm anten hoặc vị trí bộ thu của A tại chỗ. Cách nhận diện luồng (`device.api=bluez5`, `api.bluez5.address`) theo thuộc tính node bluez5 của PipeWire, chưa quan sát trên luồng thật. Chưa phát release. Host-agent, API và giao diện cần release mới, và trong lần đầu ghép điện thoại cần đo tín hiệu trên monitor của đầu ra.
+- `pnpm check` và `pnpm build` đạt. `pnpm test` đạt 23 bài, gồm 5 bài nhận Bluetooth. 12 bài integration bỏ qua do máy dev không đặt `TEST_DATABASE_URL`. 5 bài Python `infra/media/test_bluetooth_receiver.py` đạt trên A và B.
+
 ## Thêm thông số GPU, mạng, uptime khi chiếu từ desktop
 
 - App desktop gửi thêm uptime, tốc độ tải xuống/tải lên, xung CPU, nhiệt độ CPU nếu hệ điều hành cấp, và GPU NVIDIA (tên, tải, nhiệt độ, VRAM, công suất) đọc bằng `nvidia-smi` ở đường cài cố định. Màn USB đưa các số này vào theme và vẽ đồ thị mạng, CPU, GPU từ các mẫu 5 giây.
