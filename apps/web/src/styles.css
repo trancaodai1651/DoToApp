@@ -156,6 +156,8 @@ form label.check input { width:auto }
 .studio-canvas {touch-action:none;user-select:none}
 .studio-canvas g {cursor:grab}
 .studio-canvas g:active {cursor:grabbing}
+.studio-resize {cursor:nwse-resize}
+.studio-overlay-controls {display:flex;gap:7px;margin-bottom:10px}
 .studio-stage-foot {margin-top:10px}
 .studio-queue {list-style:none;margin:0;padding:0;display:flex;gap:8px;overflow:auto}
 .studio-queue li {flex:0 0 132px;min-width:0}

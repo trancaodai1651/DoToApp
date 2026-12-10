@@ -1,6 +1,6 @@
 import { useEffect,useRef,useState,type ChangeEvent,type DragEvent,type PointerEvent } from 'react';
 import { api } from './api.js';
-import { emberThemes,screenAssetBytes,screenDefaults,type ScreenAsset,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
+import { emberThemes,screenAssetBytes,screenDefaults,type ScreenAsset,type ScreenOverlay,type ScreenScene,type ScreenSettings,type ScreenSnapshot } from '../contracts/usb-screen.js';
 import studio from '../../infra/usb-screen/themes/studio.json' with {type:'json'};
 import ember from '../../infra/usb-screen/themes/ember.json' with {type:'json'};
 import aurora from '../../infra/usb-screen/themes/aurora.json' with {type:'json'};
@@ -12,7 +12,7 @@ import neon from '../../infra/usb-screen/themes/neon.json' with {type:'json'};
 import terminal from '../../infra/usb-screen/themes/terminal.json' with {type:'json'};
 
 type ThemeName=typeof emberThemes[number];
-type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color?:string;colors?:string[];
+type Widget={type:string;name:string;x:number;y:number;w?:number;h?:number;color?:string;colors?:string[];angle?:number;
   track?:string;radius?:number;text?:string;size?:number;weight?:number;align?:string;thickness?:number;segments?:number;sweep?:number;start?:number};
 type Theme={name:string;bg:string;palette:Record<string,string>;widgets:Widget[]};
 const themes:Record<ThemeName,Theme>={studio,ember,aurora,clock,cores,latte,mono,neon,terminal};
@@ -36,25 +36,37 @@ function color(theme:Theme,ref='text') {
   return opacity&&css.length===7?css+Math.round(Number(opacity)*2.55).toString(16).padStart(2,'0'):css;
 }
 
-function artwork(w:Widget,t:Theme) {
+function artwork(w:Widget,t:Theme,key:string) {
   const width=w.w??1,height=w.h??1,c=color(t,w.colors?.[0]??w.color),track=color(t,w.track??'track');
   if (w.type==='text') return <text fill={c} dominantBaseline="hanging" textAnchor={w.align==='right'?'end':w.align==='center'?'middle':'start'}
     fontSize={w.size??12} fontWeight={w.weight??400}>{w.text?.replace(/\{([^}:]+)[^}]*\}/g,(_,k:string)=>sample[k]??'—')}</text>;
   if (w.type==='glow') return <ellipse cx={width/2} cy={height/2} rx={width/2} ry={height/2} fill={c}/>;
   if (w.type==='gauge') {
-    const radius=Math.max(1,Math.min(width,height)/2), gap=w.segments?2:0;
+    const radius=Math.max(1,(Math.min(width,height)-(w.thickness??5))/2),sweep=(w.sweep??270)/3.6;
+    const transform='rotate('+(w.start??135)+' '+width/2+' '+height/2+')';
     return <><circle cx={width/2} cy={height/2} r={radius} pathLength={100} fill="none" stroke={track}
-      strokeWidth={w.thickness??5} strokeDasharray={gap?'6 2':undefined}/>
+      strokeWidth={w.thickness??5} strokeDasharray={sweep+' 100'} transform={transform}/>
       <circle cx={width/2} cy={height/2} r={radius} pathLength={100} fill="none" stroke={c}
-        strokeWidth={w.thickness??5} strokeDasharray="64 100" transform={'rotate(-112 '+width/2+' '+height/2+')'}/></>;
+        strokeWidth={w.thickness??5} strokeDasharray={(sweep*.48)+' 100'} transform={transform}/></>;
   }
   if (w.type==='graph') return <polyline points={[.75,.76,.43,.58,.72,.24,.35,.55,.47,.77,.68,.26,.38,.60,.62].map((v,i)=>
     (width*i/14)+','+(height*v)).join(' ')} fill="none" stroke={c} strokeWidth={w.thickness??2}/>;
   if (w.type==='cores') return <>{[.7,.39,.62,.5].map((v,i)=><rect key={i} x={i*width/4} y={height*(1-v)}
     width={width/4-7} height={height*v} rx={w.radius} fill={c}/>)}</>;
   if (w.type==='icon') return <text y={w.size??12} fill={c} fontSize={w.size??12}>↕</text>;
-  return <><rect width={width} height={height} rx={w.radius} fill={w.type==='bar'?track:c}/>
-    {w.type==='bar'&&<rect width={width*.62} height={height} rx={w.radius} fill={c}/>}</>;
+  const colors=w.colors??[], angle=(w.angle??90)*Math.PI/180;
+  const fill=colors.length>1?'url(#'+key+')':c;
+  return <>{colors.length>1&&<defs><linearGradient id={key} x1={.5-Math.cos(angle)/2} x2={.5+Math.cos(angle)/2}
+    y1={.5-Math.sin(angle)/2} y2={.5+Math.sin(angle)/2}>
+    {colors.map((value,i)=><stop key={i} offset={i/(colors.length-1)} stopColor={color(t,value)}/>)}</linearGradient></defs>}
+    <rect width={width} height={height} rx={w.radius} fill={w.type==='bar'?track:fill}/>
+    {w.type==='bar'&&<rect width={width*.62} height={height} rx={w.radius} fill={fill}/>}</>;
+}
+
+function widgetBox(w:Widget) {
+  const size=w.size??12,text=w.type==='text',width=w.w??(text?Math.min(240,Math.max(24,(w.text?.length??4)*size*.6)):size);
+  const left=text?(w.align==='right'?-width:w.align==='center'?-width/2:0):0;
+  return {left,width,height:w.h??size+5};
 }
 
 export function UsbScreens() {
@@ -85,16 +97,19 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
   const [error,setError]=useState('');
   const [loadError,setLoadError]=useState('');
   const svg=useRef<SVGSVGElement>(null);
-  const drag=useRef<{index:number;dx:number;dy:number}>(undefined);
+  const drag=useRef<{index:number;dx:number;dy:number;resize:boolean;startX:number;startY:number;width:number;height:number;scale:number}>(undefined);
   const picker=useRef<HTMLInputElement>(null);
   const settings=draft??current?.settings??screenDefaults;
   const playlist=settings.playlist??[];
-  const scene=playlist.find(item=>item.id===selected)??playlist[0];
+  const scene=playlist.find(item=>item.id===selected)??playlist.find(item=>item.id===settings.defaultScene)??playlist[0];
   const theme=scene?.kind==='theme'?themes[scene.theme]:undefined;
   const asset=scene?.kind==='media'?assets.find(item=>item.id===scene.asset):undefined;
   const status=current?.status;
   const actual=playlist.indexOf(scene!);
-  const pending=status?.applied&&JSON.stringify(status.applied)!==JSON.stringify(current?.settings);
+  const trial=status?.trialUntil&&status.trialUntil>Date.now();
+  const pending=!trial&&status?.applied&&JSON.stringify(status.applied)!==JSON.stringify(current?.settings);
+  const defaultSeconds=settings.defaultSeconds??60;
+  const overlay=scene?.kind==='media'&&layer!==undefined?scene.overlays?.[layer]:undefined;
   useEffect(()=>{
     if (!active) return;
     let running=true,polling=false;
@@ -114,8 +129,8 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
   function edit(update:Partial<ScreenSettings>) {setDraft({...settings,...update});}
   function pick(id:string) {setSelected(id);setLayer(undefined);setLive(false);}
   function add(next:ScreenScene) {
-    if (playlist.length>=20) {setError('Danh sách phát đã đủ 20 cảnh.');return;}
-    edit({playlist:[...playlist,next]});
+    if (settings.rotate&&playlist.length>=20) {setError('Danh sách phát đã đủ 20 cảnh.');return;}
+    edit(settings.rotate?{playlist:[...playlist,next]}:{playlist:[next,...playlist.filter(item=>item.id!==scene?.id)].slice(0,20),defaultScene:next.id});
     pick(next.id);
   }
   function update(next:ScreenScene) {edit({playlist:playlist.map(item=>item.id===next.id?next:item)});}
@@ -132,7 +147,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     try {
       const item=await api<ScreenAsset>(route+'/assets',{name:file.name,data:await fileData(file)});
       setAssets(items=>[...items,item]);setLibrary('media');
-      add({kind:'media',id:crypto.randomUUID(),asset:item.id,seconds:12,x:0,y:0,width:480,height:320,fit:'contain'});
+      add({kind:'media',id:crypto.randomUUID(),asset:item.id,x:0,y:0,width:480,height:320,fit:'contain'});
     } catch (err) {setError((err as Error).message);}
     finally {setBusy('');}
   }
@@ -150,38 +165,74 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
     } catch (err) {setError((err as Error).message);}
     finally {setBusy('');}
   }
+  async function preview(cancel=false) {
+    setBusy('Đang gửi…');setError('');
+    try {
+      await api(route+'/trial',{settings:cancel?null:{...settings,...(scene?{defaultScene:scene.id,rotate:false}:{})}});
+      setLive(!cancel);
+    } catch (err) {setError((err as Error).message);}
+    finally {setBusy('');}
+  }
   function point(e:PointerEvent) {
     const bounds=svg.current!.getBoundingClientRect();
     return {x:(e.clientX-bounds.left)*480/bounds.width,y:(e.clientY-bounds.top)*320/bounds.height};
   }
   function position(index:number) {
-    if (scene?.kind==='media') return {x:scene.x,y:scene.y};
+    if (scene?.kind==='media') return scene.overlays?.[index]??scene;
     return scene?.kind==='theme'&&(scene.positions[String(index)]??theme?.widgets[index])||{x:0,y:0};
   }
-  function start(e:PointerEvent<SVGElement>,index:number) {
+  function start(e:PointerEvent<SVGElement>,index:number,resize=false) {
     if (e.button!==0||busy) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     e.stopPropagation();
     const p=point(e),origin=position(index);
-    drag.current={index,dx:p.x-origin.x,dy:p.y-origin.y};
+    const shape=theme?.widgets[index]?widgetBox(theme.widgets[index]!):scene?.kind==='media'?(scene.overlays?.[index]??scene):{width:64,height:32};
+    const scale=scene?.kind==='theme'?scene.positions[index]?.scale??1:1;
+    drag.current={index,dx:p.x-origin.x,dy:p.y-origin.y,startX:p.x,startY:p.y,width:shape.width,height:shape.height,scale,resize};
     setLayer(index);
   }
   function setPosition(index:number,x:number,y:number) {
     const pos={x:constrain(x,-480,480),y:constrain(y,-320,320)};
-    if (scene?.kind==='theme') update({...scene,positions:{...scene.positions,[index]:pos}});
-    if (scene?.kind==='media') update({...scene,...pos});
+    if (scene?.kind==='theme') update({...scene,positions:{...scene.positions,[index]:{...scene.positions[index],...pos}}});
+    if (scene?.kind==='media') {
+      if (index===-1) update({...scene,...pos});
+      else changeOverlay(index,pos);
+    }
+  }
+  function changeOverlay(index:number,fields:Partial<ScreenOverlay>) {
+    if (scene?.kind==='media') update({...scene,overlays:scene.overlays?.map((item,i)=>index===i?{...item,...fields}:item)});
+  }
+  function addOverlay(kind:ScreenOverlay['kind']) {
+    if (scene?.kind!=='media'||(scene.overlays?.length??0)>=8) return;
+    setLayer(scene.overlays?.length??0);
+    update({...scene,overlays:[...(scene.overlays??[]),{id:crypto.randomUUID(),kind,
+      text:kind==='text'?'Chữ mới':'',x:24,y:kind==='text'?24:68,width:220,height:30,color:'#ffffff'}]});
+    setLive(false);
   }
   function dragging(e:PointerEvent) {
     if (!drag.current) return;
-    const {index,dx,dy}=drag.current,p=point(e);
+    const {index,dx,dy,resize,width,height,startX,startY,scale}=drag.current,p=point(e);
+    if (resize&&scene) {
+      if (scene.kind==='theme') {
+        const next=Math.min(2,Math.max(.2,scale+((p.x-startX)*width+(p.y-startY)*height)/(width**2+height**2)));
+        const pos=position(index);
+        update({...scene,positions:{...scene.positions,[index]:{x:pos.x,y:pos.y,scale:Math.round(next*100)/100}}});
+      } else {
+        const size={width:constrain(width+p.x-startX,20,480),height:constrain(height+p.y-startY,20,320)};
+        if (index===-1) update({...scene,...size});
+        else changeOverlay(index,size);
+      }
+      return;
+    }
     setPosition(index,p.x-dx,p.y-dy);
   }
   return <>
     <div className="studio-toolbar">
       <span className={'studio-state '+(status?.state==='DISPLAYING'?'is-live':'')} role="status">{loadError||
-        (pending?'Đang áp dụng':status?labels[status.state]:current?'Đang chờ tín hiệu':'Đang tải…')}</span>
+        (trial?'Đang xem thử trên USB':pending?'Đang áp dụng':status?labels[status.state]:current?'Đang chờ tín hiệu':'Đang tải…')}</span>
       <div className="row-actions">
         <button disabled={!draft||!!busy} onClick={()=>{setDraft(undefined);setSelected('');setLayer(undefined);}}>Bỏ chỉnh sửa</button>
+        <button disabled={!current||!!busy||!!loadError} onClick={()=>void preview(!!trial)}>{trial?'Kết thúc xem thử':'Xem thử trên USB · 60 giây'}</button>
         <button className="primary" disabled={!draft||!!busy||!!loadError} onClick={()=>void apply()}>{busy||'Lưu & áp dụng · '+name}</button>
       </div>
     </div>
@@ -194,9 +245,9 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
         </div>
         {library==='theme'?<div className="studio-themes">{emberThemes.map(key=><button key={key} disabled={!current||!!busy}
           aria-label={'Thêm theme '+themes[key].name}
-          onClick={()=>add({kind:'theme',id:crypto.randomUUID(),theme:key,seconds:15,positions:{}})}>
+          onClick={()=>add({kind:'theme',id:crypto.randomUUID(),theme:key,positions:{}})}>
           <svg aria-hidden="true" viewBox="0 0 480 320" style={{background:themes[key].bg}}>
-            {themes[key].widgets.map((w,i)=><g key={i} transform={'translate('+w.x+' '+w.y+')'}>{artwork(w,themes[key])}</g>)}
+            {themes[key].widgets.map((w,i)=><g key={i} transform={'translate('+w.x+' '+w.y+')'}>{artwork(w,themes[key],node+'-library-'+key+'-'+i)}</g>)}
           </svg><span>{themes[key].name}</span></button>)}</div>:
           <div className="studio-media" onDragOver={e=>{if(e.dataTransfer.types.includes('Files')) e.preventDefault();}} onDrop={fileDrop}>
             <input ref={picker} hidden type="file" accept="image/png,image/jpeg,image/webp,image/gif"
@@ -204,7 +255,7 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
             <button className="studio-upload" disabled={!current||!!busy||!!loadError} onClick={()=>picker.current?.click()}>
               <strong>＋ Tải ảnh hoặc GIF</strong><small>Kéo tệp vào đây · tối đa 1,4 MB</small></button>
             {assets.map(item=><button key={item.id} disabled={!!busy} onClick={()=>add({kind:'media',id:crypto.randomUUID(),
-              asset:item.id,seconds:12,x:0,y:0,width:480,height:320,fit:'contain'})}>
+              asset:item.id,x:0,y:0,width:480,height:320,fit:'contain'})}>
               <img src={imageUrl(item)} alt=""/><span>{item.name}</span>{item.frames>1&&<small>GIF</small>}</button>)}
           </div>}
       </section>
@@ -214,66 +265,103 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
             <button aria-pressed={!live} onClick={()=>setLive(false)}>Chỉnh sửa</button>
             <button aria-pressed={live} onClick={()=>setLive(true)}>Đang phát</button>
           </div></div>
+          {scene?.kind==='media'&&!live&&<div className="studio-overlay-controls">
+            <button onClick={()=>addOverlay('text')} disabled={(scene.overlays?.length??0)>=8}>＋ Chữ</button>
+            <button onClick={()=>addOverlay('clock')} disabled={(scene.overlays?.length??0)>=8}>＋ Đồng hồ</button>
+          </div>}
           <div className="studio-stage">
             {(live||!scene)?current?.preview?<img alt={'Khung hình USB '+name} src={'data:image/png;base64,'+current.preview}/>:<p>Chưa có khung hình</p>:
               <svg ref={svg} viewBox="0 0 480 320" aria-label="Canvas bố cục" className="studio-canvas"
                 onPointerMove={dragging} onPointerCancel={()=>{drag.current=undefined;}} onPointerUp={()=>{drag.current=undefined;}}
                 style={{background:theme?.bg??'#0a0c13'}}>
                 {theme?.widgets.map((w,i)=>{
-                  const pos=position(i),text=w.type==='text',size=w.size??12,width=w.w??(text?Math.min(240,Math.max(24,(w.text?.length??4)*size*.6)):size);
-                  const left=text?(w.align==='right'?-width:w.align==='center'?-width/2:0):0;
-                  return <g key={i} transform={'translate('+pos.x+' '+pos.y+')'} onPointerDown={e=>start(e,i)}>
-                    {artwork(w,theme)}
-                    {w.type!=='glow'&&w.type!=='rect'&&<rect x={left} width={width} height={w.h??size+8}
+                  const pos=position(i),{left,width,height}=widgetBox(w);
+                  const scale=scene.kind==='theme'?scene.positions[i]?.scale??1:1;
+                  return <g key={i} transform={'translate('+pos.x+' '+pos.y+') scale('+scale+')'} onPointerDown={e=>start(e,i)}>
+                    {artwork(w,theme,node+'-canvas-'+i)}
+                    {(layer===i||w.type!=='glow'&&w.type!=='rect')&&<rect x={left} width={width} height={height}
                       fill="transparent" stroke={layer===i?'#7df9d4':'transparent'} strokeWidth="1" strokeDasharray="4 3"/>}
                   </g>;
                 })}
-                {scene.kind==='media'&&<g onPointerDown={e=>start(e,0)}>
+                {scene.kind==='media'&&<g onPointerDown={e=>start(e,-1)}>
                   <image href={imageUrl(asset)} x={scene.x} y={scene.y} width={scene.width} height={scene.height}
                     preserveAspectRatio={scene.fit==='cover'?'xMidYMid slice':'xMidYMid meet'}/>
                   <rect x={scene.x} y={scene.y} width={scene.width} height={scene.height} fill="transparent" stroke="#7df9d4"
                     strokeDasharray="4 3"/>
                 </g>}
+                {scene.kind==='media'&&scene.overlays?.map((item,i)=><g key={item.id} onPointerDown={e=>start(e,i)}>
+                  <rect x={item.x} y={item.y} width={item.width} height={item.height} fill="transparent"
+                    stroke={layer===i?'#7df9d4':'transparent'} strokeDasharray="4 3"/>
+                  <text x={item.x} y={item.y} dominantBaseline="hanging" fill={item.color} fontWeight="600"
+                    stroke="#161923" strokeWidth="1" paintOrder="stroke"
+                    fontSize={Math.min(item.height,item.width/(Math.max(1,item.kind==='clock'?8:item.text.length)*.53))}>
+                    {item.kind==='clock'?'15:04:28':item.text}</text>
+                </g>)}
+                {layer!==undefined&&(()=>{
+                  const widget=theme?.widgets[layer], pos=position(layer);
+                  const shape=widget?widgetBox(widget):scene.kind==='media'?overlay??scene:undefined;
+                  if (!shape) return null;
+                  const scale=scene.kind==='theme'?scene.positions[layer]?.scale??1:1;
+                  const x=constrain(pos.x+(('left' in shape?shape.left:0)+shape.width)*scale,7,473);
+                  const y=constrain(pos.y+shape.height*scale,7,313);
+                  return <rect aria-label="Kéo góc để đổi kích thước" className="studio-resize" x={x-6} y={y-6} width="12" height="12"
+                    rx="2" fill="#8deccb" stroke="#0a151d" strokeWidth="1.5" onPointerDown={e=>start(e,layer,true)}/>;
+                })()}
               </svg>}
           </div>
           <footer className="studio-stage-foot"><span>480 × 320 px</span><span>{live?'Khung gần nhất từ máy':scene?'Kéo nội dung trực tiếp để di chuyển':'Thêm một theme hoặc ảnh để bắt đầu'}</span></footer>
         </section>
         <section className="studio-card">
-          <div className="studio-card-head"><h3>Danh sách phát <small>{playlist.length}</small></h3>
-            <label className="studio-toggle"><input type="checkbox" checked={settings.rotate??false} onChange={e=>edit({rotate:e.target.checked})}/>Tự luân phiên</label>
+          <div className="studio-card-head"><h3>Danh sách phát {settings.rotate&&<small>{playlist.length}</small>}</h3>
+            <label className="studio-toggle"><input type="checkbox" checked={settings.rotate??false}
+              onChange={e=>edit({rotate:e.target.checked,defaultScene:scene?.id??settings.defaultScene})}/>Bật danh sách phát</label>
           </div>
-          {!playlist.length&&<p className="studio-empty">Chọn nội dung từ thư viện để thêm cảnh đầu tiên.</p>}
-          <ol className="studio-queue">{playlist.map((item,i)=><li key={item.id} draggable
+          {settings.rotate&&!playlist.length&&<p className="studio-empty">Chọn nội dung từ thư viện để thêm cảnh đầu tiên.</p>}
+          {settings.rotate&&<ol className="studio-queue">{playlist.map((item,i)=><li key={item.id} draggable
             onDragStart={e=>e.dataTransfer.setData('application/x-doto-scene',String(i))}
             onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const from=e.dataTransfer.getData('application/x-doto-scene');if(from) move(Number(from),i);}}>
             <button aria-pressed={scene?.id===item.id} onClick={()=>pick(item.id)}>
               <span>{item.kind==='theme'?themes[item.theme].name:assets.find(a=>a.id===item.asset)?.name??'Ảnh'}</span>
-              <small>{status?.scene===item.id?'Đang phát · ':''}{item.seconds} giây</small></button>
-          </li>)}</ol>
+              <small>{status?.scene===item.id?'Đang phát · ':''}{item.seconds??defaultSeconds} giây</small></button>
+          </li>)}</ol>}
         </section>
       </div>
       <aside>
         <section className="studio-card studio-inspector" aria-label="Thuộc tính cảnh">
           <div className="studio-card-head"><h3>Thuộc tính cảnh</h3></div>
           {scene?<div className="studio-fields">
-            <label>Thời lượng (giây)<input type="number" min="5" max="3600" value={scene.seconds}
-              onChange={e=>update({...scene,seconds:constrain(Number(e.target.value),5,3600)})}/></label>
+            {settings.rotate&&<label>Thời lượng cảnh (giây)<input type="number" min="5" max="3600" placeholder={String(defaultSeconds)}
+              value={scene.seconds??''} onChange={e=>update({...scene,seconds:e.target.value?constrain(Number(e.target.value),5,3600):undefined})}/></label>}
             {scene.kind==='theme'&&<label>Widget<select value={layer??''} onChange={e=>{setLayer(e.target.value===''?undefined:Number(e.target.value));setLive(false);}}>
               <option value="">Chọn trên canvas</option>{theme?.widgets.map((widget,i)=><option key={i} value={i}>{widget.name}</option>)}
             </select></label>}
             {(layer!==undefined||scene.kind==='media')&&<div className="studio-two">
-              {(['x','y'] as const).map(axis=><label key={axis}>{axis.toUpperCase()} (px)<input type="number" value={position(layer??0)[axis]}
-                onChange={e=>{const p=position(layer??0);setPosition(layer??0,axis==='x'?Number(e.target.value):p.x,axis==='y'?Number(e.target.value):p.y);}}/></label>)}
+              {(['x','y'] as const).map(axis=><label key={axis}>{axis.toUpperCase()} (px)<input type="number" value={position(layer??-1)[axis]}
+                onChange={e=>{const p=position(layer??-1);setPosition(layer??-1,axis==='x'?Number(e.target.value):p.x,axis==='y'?Number(e.target.value):p.y);}}/></label>)}
             </div>}
             {scene.kind==='media'&&<>
+              <label>Lớp<select value={layer??-1} onChange={e=>{setLayer(Number(e.target.value));setLive(false);}}>
+                <option value={-1}>Ảnh hoặc GIF</option>{scene.overlays?.map((item,i)=><option key={item.id} value={i}>
+                  {item.kind==='clock'?'Đồng hồ':item.text||'Chữ'}</option>)}</select></label>
+              {overlay&&layer!==undefined&&<>
+                {overlay.kind==='text'&&<label>Nội dung chữ<input value={overlay.text} maxLength={80}
+                  onChange={e=>changeOverlay(layer,{text:e.target.value})}/></label>}
+                <label>Màu chữ<input type="color" value={overlay.color} onChange={e=>changeOverlay(layer,{color:e.target.value})}/></label>
+                <button onClick={()=>{update({...scene,overlays:scene.overlays?.filter((_,i)=>i!==layer)});setLayer(-1);}}>Bỏ lớp phủ</button>
+              </>}
               <div className="studio-two">{(['width','height'] as const).map(key=><label key={key}>{key==='width'?'Rộng':'Cao'} (px)
-                <input type="number" value={scene[key]} onChange={e=>update({...scene,[key]:constrain(Number(e.target.value),20,key==='width'?480:320)})}/></label>)}</div>
-              <label>Cách đặt ảnh<select value={scene.fit} onChange={e=>update({...scene,fit:e.target.value as 'contain'|'cover'})}>
-                <option value="contain">Vừa khung</option><option value="cover">Lấp đầy</option></select></label>
+                <input type="number" value={(overlay??scene)[key]} onChange={e=>{
+                  const size=constrain(Number(e.target.value),20,key==='width'?480:320);
+                  if (overlay&&layer!==undefined) changeOverlay(layer,{[key]:size}); else update({...scene,[key]:size});
+                }}/></label>)}</div>
+              {!overlay&&<label>Cách đặt ảnh<select value={scene.fit} onChange={e=>update({...scene,fit:e.target.value as 'contain'|'cover'})}>
+                <option value="contain">Vừa khung</option><option value="cover">Lấp đầy</option></select></label>}
             </>}
             <div className="studio-inspector-actions">
-              <button disabled={actual<=0} onClick={()=>move(actual,actual-1)} aria-label="Chuyển cảnh lên">↑</button>
-              <button disabled={actual>=playlist.length-1} onClick={()=>move(actual,actual+1)} aria-label="Chuyển cảnh xuống">↓</button>
+              {settings.rotate&&<>
+                <button disabled={actual<=0} onClick={()=>move(actual,actual-1)} aria-label="Chuyển cảnh lên">↑</button>
+                <button disabled={actual>=playlist.length-1} onClick={()=>move(actual,actual+1)} aria-label="Chuyển cảnh xuống">↓</button>
+              </>}
               <button onClick={()=>{edit({playlist:playlist.filter(item=>item.id!==scene.id)});pick('');}}>Bỏ cảnh</button>
             </div>
             {!settings.rotate&&<button disabled={scene.id===(settings.defaultScene??playlist[0]?.id)}
@@ -283,6 +371,8 @@ function UsbScreen({node,name,active}:{node:string;name:string;active:boolean}) 
         <section className="studio-card studio-inspector" aria-label="Thiết lập màn hình">
           <div className="studio-card-head"><h3>Màn hình {name}</h3></div>
           <div className="studio-fields">
+            <label>Thời lượng mặc định (giây)<input type="number" min="5" max="3600" value={defaultSeconds}
+              onChange={e=>edit({defaultSeconds:constrain(Number(e.target.value),5,3600)})}/></label>
             {!playlist.length&&<>
               <label>Bố cục hiện tại<select value={settings.layout} onChange={e=>edit({layout:e.target.value as ScreenSettings['layout']})}>
                 <option value="metrics">Thông số</option><option value="clock">Đồng hồ</option><option value="message">Thông điệp</option>

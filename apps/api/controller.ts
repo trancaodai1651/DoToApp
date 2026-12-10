@@ -19,7 +19,7 @@ import { Pilots } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
-import { screenSettings,screenUpload } from '../../packages/contracts/usb-screen.js';
+import { screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
@@ -461,6 +461,16 @@ export class Api {
   async usbAssets(@Req() req:Request,@Param('node') node:string) {
     await this.actor(req,admin);
     return this.hostOps.json(ops.nodeKey.parse(node),'/usb-screen/assets');
+  }
+
+  @Post('usb-screens/:node/trial')
+  async trialUsbScreen(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=ops.nodeKey.parse(node);
+    const trial=screenTrial.parse(body);
+    const result=await this.hostOps.json(id,'/usb-screen/trial',trial);
+    await audit(this.pool,user.login,trial.settings?'USB_SCREEN_TRIAL_STARTED':'USB_SCREEN_TRIAL_STOPPED',id);
+    return result;
   }
 
   @Post('usb-screens/:node/assets')

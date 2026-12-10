@@ -1,6 +1,7 @@
 """Ubuntu controller for the Ember/Turing rev A LCD. No network listener."""
 import argparse
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -15,13 +16,13 @@ from ember_render import paint_media, paint_theme, sensors
 WIDTH, HEIGHT = 480, 320
 DEVICE = '/dev/serial/by-id/usb-Turing_UsbMonitor_USB35INCHIPSV2-if00'
 DEFAULT = dict(enabled=True, layout='metrics', theme='ember', title='IGAM3 M1',
-               message='', brightness=65, flipped=False)
+               message='', brightness=65, flipped=True, defaultSeconds=60)
 PALETTES = {
     'ember': ('#241613', '#442620', '#ff9d69', '#fff3e6'),
     'aurora': ('#0b1c2c', '#15364c', '#7bf4da', '#ebfaff'),
     'mono': ('#101114', '#282a30', '#e5e7eb', '#fafafa'),
 }
-FONT = Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
+FONT = Path(__file__).parent/'fonts'/'DejaVuSans.ttf'
 
 # Adapted from Ember Lcd.cs at 66cb57fa28e1c20be67c26b46464716adaa695aa. See EMBER-LICENSE.
 def command(op, x=0, y=0, ex=0, ey=0):
@@ -131,23 +132,35 @@ def pick_scene(settings, elapsed):
         return None, elapsed
     if not settings.get('rotate') or len(scenes)==1:
         return next((item for item in scenes if item['id']==settings.get('defaultScene')),scenes[0]), elapsed
-    position = elapsed % sum(item['seconds'] for item in scenes)
-    for item in scenes:
-        if position < item['seconds']:
+    durations = [item.get('seconds',settings.get('defaultSeconds',60)) for item in scenes]
+    position = elapsed % sum(durations)
+    for item, seconds in zip(scenes,durations):
+        if position < seconds:
             return item, position
-        position -= item['seconds']
+        position -= seconds
     return scenes[0], 0
+
+def active_settings(state):
+    saved = (state/'settings.json').read_bytes()
+    try:
+        trial = json.loads((state/'trial.json').read_text())
+        if time.time()*1000 < trial['trialUntil'] and hashlib.sha256(saved).hexdigest()==trial['base']:
+            return trial['settings'],trial['trialUntil']
+    except (FileNotFoundError, ValueError, KeyError):
+        pass
+    return json.loads(saved),None
 
 def run(state):
     with (state / 'device.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         port, applied, previous = None, None, None
         last = started = heartbeat = preview_at = 0
-        active_id = None
+        active_id = active_trial = None
         while True:
             result = 'ERROR'
+            trial_until = None
             try:
-                settings = json.loads((state / 'settings.json').read_text())
+                settings,trial_until = active_settings(state)
                 if not Path(DEVICE).exists():
                     result = 'DISCONNECTED'
                     raise FileNotFoundError(DEVICE)
@@ -183,10 +196,11 @@ def run(state):
                     port.close()
                 port, applied, previous, scene_id = None, None, None, None
                 print(f'{result}: {type(error).__name__}', flush=True)
-            if scene_id != active_id or time.monotonic() - heartbeat >= 2:
-                save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),applied=applied,scene=scene_id))
+            if scene_id != active_id or active_trial != trial_until or time.monotonic() - heartbeat >= 2:
+                save_json(state / 'status.json',dict(state=result,at=datetime.now(timezone.utc).isoformat(),
+                                                    applied=applied,scene=scene_id,trialUntil=trial_until))
                 heartbeat=time.monotonic()
-            active_id = scene_id
+            active_id,active_trial = scene_id,trial_until
             time.sleep(.18 if applied and applied['enabled'] else 1)
 
 

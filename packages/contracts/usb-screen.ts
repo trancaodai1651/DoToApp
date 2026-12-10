@@ -2,13 +2,19 @@ import { z } from 'zod';
 
 const text=z.string().trim().max(80).regex(/^[^\p{Cc}\p{Cf}]*$/u);
 export const emberThemes=['studio','ember','aurora','clock','cores','latte','mono','neon','terminal'] as const;
-const sceneBase={id:z.uuid(),seconds:z.number().int().min(5).max(3600)};
+const duration=z.number().int().min(5).max(3600);
+const sceneBase={id:z.uuid(),seconds:duration.optional()};
 const box={x:z.number().int().min(-480).max(480),y:z.number().int().min(-320).max(320)};
+const size={width:z.number().int().min(20).max(480),height:z.number().int().min(20).max(320)};
+export const screenOverlay=z.object({id:z.uuid(),kind:z.enum(['text','clock']),text,...box,...size,
+  color:z.string().regex(/^#[a-fA-F0-9]{6}$/)}).strict();
+export type ScreenOverlay=z.infer<typeof screenOverlay>;
 export const screenScene=z.discriminatedUnion('kind',[
   z.object({...sceneBase,kind:z.literal('theme'),theme:z.enum(emberThemes),
-    positions:z.record(z.string().regex(/^\d{1,2}$/),z.object(box).strict()).refine(items=>Object.keys(items).length<=70)}).strict(),
-  z.object({...sceneBase,kind:z.literal('media'),asset:z.uuid(),...box,
-    width:z.number().int().min(20).max(480),height:z.number().int().min(20).max(320),
+    positions:z.record(z.string().regex(/^\d{1,2}$/),z.object({...box,scale:z.number().min(.2).max(2).optional()}).strict())
+      .refine(items=>Object.keys(items).length<=70)}).strict(),
+  z.object({...sceneBase,kind:z.literal('media'),asset:z.uuid(),...box,...size,
+    overlays:z.array(screenOverlay).max(8).refine(items=>new Set(items.map(item=>item.id)).size===items.length).optional(),
     fit:z.enum(['contain','cover'])}).strict(),
 ]);
 export type ScreenScene=z.infer<typeof screenScene>;
@@ -24,12 +30,15 @@ export const screenSettings=z.object({
   playlist:z.array(screenScene).max(20).refine(list=>new Set(list.map(scene=>scene.id)).size===list.length).optional(),
   rotate:z.boolean().optional(),
   defaultScene:z.uuid().optional(),
+  defaultSeconds:duration.optional(),
 }).strict();
+export const screenTrial=z.object({settings:screenSettings.nullable()}).strict();
 export type ScreenSettings=z.infer<typeof screenSettings>;
 export const screenDefaults:ScreenSettings={enabled:true,layout:'metrics',theme:'ember',title:'IGAM3 M1',message:'',
-  brightness:65,flipped:false};
+  brightness:65,flipped:true,defaultSeconds:60};
 export const screenStatus=z.object({
   state:z.enum(['DISPLAYING','OFF','DISCONNECTED','ERROR']), at:z.iso.datetime({offset:true}), applied:screenSettings.nullable(),
   scene:z.uuid().nullable().optional(),
+  trialUntil:z.number().nullable().optional(),
 }).strict();
 export type ScreenSnapshot={settings:ScreenSettings;status:z.infer<typeof screenStatus>|null;preview:string|null};

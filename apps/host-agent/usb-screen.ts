@@ -1,7 +1,7 @@
 import { mkdir,readFile,readdir,rename,rm,unlink,writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { screenAsset,screenAssetBytes,screenDefaults,screenSettings,screenStatus,type ScreenSettings,type ScreenSnapshot } from '../../packages/contracts/usb-screen.js';
@@ -27,7 +27,7 @@ export async function readScreen():Promise<ScreenSnapshot> {
     preview:frame&&frame.length<=512*1024?frame.toString('base64'):null};
 }
 
-export async function writeScreen(settings:ScreenSettings) {
+async function checkAssets(settings:ScreenSettings) {
   for (const scene of settings.playlist??[]) {
     if (scene.kind==='media') {
       await readFile(join(assets,scene.asset,'info.json')).catch(error=>{
@@ -36,17 +36,38 @@ export async function writeScreen(settings:ScreenSettings) {
       });
     }
   }
+}
+
+async function storeScreen(file:string,data:unknown) {
   const tmp=join(root,'settings-'+randomUUID()+'.tmp');
   try {
-    await writeFile(tmp,JSON.stringify(settings),{flag:'wx',mode:0o600});
-    await rename(tmp,join(root,'settings.json'));
+    await writeFile(tmp,JSON.stringify(data),{flag:'wx',mode:0o600});
+    await rename(tmp,join(root,file));
   } catch (error) {
     if (missing(error)) throw new HostFault('Máy này chưa có dịch vụ màn hình USB.',404);
     throw error;
   } finally {
     await unlink(tmp).catch(()=>undefined);
   }
+}
+
+export async function writeScreen(settings:ScreenSettings) {
+  await checkAssets(settings);
+  await storeScreen('settings.json',settings);
+  await unlink(join(root,'trial.json')).catch(error=>{if (!missing(error)) throw error;});
   return {settings};
+}
+
+export async function tryScreen(settings:ScreenSettings|null) {
+  if (!settings) {
+    await unlink(join(root,'trial.json')).catch(error=>{if (!missing(error)) throw error;});
+    return {trialUntil:null};
+  }
+  await checkAssets(settings);
+  const saved=await readFile(join(root,'settings.json'));
+  const trialUntil=Date.now()+60_000;
+  await storeScreen('trial.json',{settings,trialUntil,base:createHash('sha256').update(saved).digest('hex')});
+  return {trialUntil};
 }
 
 export async function listScreenAssets() {
