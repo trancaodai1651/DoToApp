@@ -4,6 +4,8 @@ import { FileStation, HostServices } from './ops.js';
 import { UsbScreens } from './usb-screens.js';
 import { Wireless } from './wireless.js';
 import { DatabaseTopology,HostHardware } from './infrastructure.js';
+import { PostgresBackup,usePostgresBackup } from './postgres-backup.js';
+import { HostMedia } from './host-media.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import { catalogSeo } from '../domain/catalog-seo.js';
@@ -13,7 +15,7 @@ import { evidenceField,localNow,mappingFields,platformField,productFields,propos
 
 type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
 type Row=Record<string,unknown>;
-type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp'|'Màn hình USB'|'Kết nối không dây';
+type Screen='Tổng quan'|'Sản phẩm'|'Kho & Đơn'|'Chiến dịch'|'Lợi nhuận'|'Quảng cáo'|'SEO'|'Nội dung'|'Tác vụ'|'Tài khoản'|'Hạ tầng'|'Tệp'|'Màn hình USB'|'Kết nối không dây'|'Phát nhạc';
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
@@ -26,7 +28,7 @@ const status:Record<string,string>={
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
     ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
-  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Màn hình USB','server'],['Kết nối không dây','wireless']]},
+  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Màn hình USB','server'],['Kết nối không dây','wireless'],['Phát nhạc','music']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -41,6 +43,7 @@ const path:Record<string,string>={
   people:'M9 4a3 3 0 1 0 .01 0 M3 20v-3a6 6 0 0 1 12 0v3 M16 5a3 3 0 0 1 0 6 M17 14a5 5 0 0 1 4 5v1',
   server:'M3 3h18v7H3z M3 14h18v7H3z M7 7h.1 M7 18h.1',
   wireless:'M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0M9 16a4 4 0 0 1 6 0M12 20h.01',
+  music:'M9 17V5l11-2v12M9 17a3 2 0 1 1-6 0a3 2 0 1 1 6 0M20 15a3 2 0 1 1-6 0a3 2 0 1 1 6 0',
   arrow:'M4 12h15 M14 7l5 5-5 5',
 };
 function Icon({name}:{name:string}) {
@@ -402,6 +405,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const [orderInbox,setOrderInbox]=useState<OrderInbox>({unread:0,items:[]});
   const [inboxOpen,setInboxOpen]=useState(false);
   const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
+  const backup=usePostgresBackup(admin,revision);
+  const backupCount=backup.data?.alerts.length??0;
   const refresh=()=>bump(x=>x+1);
   const close=()=>setDrawer(null);
   const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
@@ -498,13 +503,17 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.filter(([name])=>admin||!['Màn hình USB','Kết nối không dây'].includes(name)).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
+      <p>{group.label}</p>{group.items.filter(([name])=>admin||!['Màn hình USB','Kết nối không dây','Phát nhạc'].includes(name)).map(([name,icon])=><button key={name} className={screen===name?'selected':''}
         aria-current={screen===name?'page':undefined} onClick={()=>{setScreen(name);setNotice('');}}><Icon name={icon}/>{name}</button>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
       <button onClick={()=>void applyMessage()} aria-label="Đăng xuất" title="Đăng xuất">↗</button></footer></aside>
     <main className="stage"><header className="topbar"><span>DotoApp <span aria-hidden="true">/</span> {screen}</span>
-      <div className="row-actions"><button aria-live="polite" onClick={()=>{setInboxOpen(true);refreshInbox();}}>
+      <div className="row-actions">
+        {admin&&(backupCount>0||backup.error)&&<button className="backup-alert" aria-live="polite" onClick={()=>{
+          setScreen('Hạ tầng');window.setTimeout(()=>document.getElementById('postgres-backup')?.scrollIntoView(),50);
+        }}>Cảnh báo sao lưu{backupCount?' ('+backupCount+')':''}</button>}
+        <button aria-live="polite" onClick={()=>{setInboxOpen(true);refreshInbox();}}>
         Thông báo{orderInbox.unread?` (${orderInbox.unread})`:''}</button>
       <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></div></header>
       <div className="container"><header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
@@ -566,8 +575,10 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {screen==='Tệp'&&<FileStation revision={revision} admin={admin}/>}
       {screen==='Màn hình USB'&&admin&&<UsbScreens/>}
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
+      {screen==='Phát nhạc'&&admin&&<HostMedia/>}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <DatabaseTopology/>
+        <PostgresBackup {...backup} refresh={refresh}/>
         <HostHardware/>
         <HostServices revision={revision}/>
         <List endpoint="/providers" revision={revision} title="Hồ sơ nhà cung cấp AI"

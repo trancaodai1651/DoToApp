@@ -23,6 +23,8 @@ import * as ops from '../../packages/contracts/host-ops.js';
 import { screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
 import { switchWriter } from '../../packages/contracts/infrastructure.js';
+import { postgresBackup } from './backup-monitor.js';
+import { mediaAction,mediaLink } from '../../packages/contracts/media-player.js';
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
@@ -454,6 +456,30 @@ export class Api {
   async postgresTopology(@Req() req:Request) {
     await this.actor(req,admin);
     return this.hostOps.json('master','/pg/cluster');
+  }
+
+  @Get('infrastructure/postgres-backup')
+  async backupOverview(@Req() req:Request) {
+    await this.actor(req,admin);
+    return postgresBackup(this.hostOps);
+  }
+
+  @Get('hosts/:node/media')
+  async hostPlayer(@Req() req:Request,@Param('node') node:string,@Query('frame') frame?:string) {
+    await this.actor(req,admin);
+    return this.hostOps.json(wirelessNode.parse(node),frame==='1'?'/media/frame':'/media');
+  }
+
+  @Post('hosts/:node/media')
+  async changeHostPlayer(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const id=wirelessNode.parse(node), value=mediaAction.parse(body);
+    if (value.action==='open'&&!mediaLink(value.link)) throw new RuleError('Chỉ hỗ trợ liên kết YouTube, Spotify và SoundCloud công khai.',400);
+    if (value.action==='open'||value.action==='output'||value.action==='stop') {
+      await audit(this.pool,user.login,'HOST_MEDIA_ACTION',id,{action:value.action,
+        ...(value.action==='open'?{provider:mediaLink(value.link)?.provider}:{})});
+    }
+    return this.hostOps.json(id,'/media',value,{timeout:19_000});
   }
 
   @Post('infrastructure/postgres')

@@ -18,6 +18,9 @@ import { screenRender,screenSettings,screenTrial,screenUpload } from '../../pack
 import { wirelessAction } from '../../packages/contracts/wireless.js';
 import { changeWireless,wirelessState } from './wireless.js';
 import { hardware } from './hardware.js';
+import { backupManifest,mirrorReceipts } from './backup-monitor.js';
+import { mediaState,updateMedia } from './media-player.js';
+import { mediaAction } from '../../packages/contracts/media-player.js';
 import { clusterOverview,localPgOperation,pgOperation,startPgSwitch } from './postgres-ha.js';
 import { switchWriter } from '../../packages/contracts/infrastructure.js';
 
@@ -115,6 +118,11 @@ const server=createServer({
     const route=req.method+' '+url.pathname;
     if (query.root?.startsWith('disk-')) await disks();
     switch (route) {
+      case 'GET /backup/manifest': return json(res,200,await backupManifest());
+      case 'GET /backup/receipts': return json(res,200,await mirrorReceipts());
+      case 'GET /media': return json(res,200,await mediaState());
+      case 'GET /media/frame': return json(res,200,await mediaState(true));
+      case 'POST /media': return json(res,200,await updateMedia(mediaAction.parse(await requestBody(req,2048))));
       case 'GET /hardware': return json(res,200,await hardware());
       case 'GET /pg/status': return json(res,200,await localPgOperation('status'));
       case 'POST /pg/operation': {

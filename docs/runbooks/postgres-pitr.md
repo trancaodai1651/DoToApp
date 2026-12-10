@@ -12,6 +12,8 @@ Kho lưu file theo timeline và chưa bật xóa tự động. Theo dõi dung l�
 
 ## Kiểm tra và diễn tập
 
+**Hạ tầng → Sao lưu PostgreSQL** đối chiếu báo cáo archive của A và biên nhận SHA-256/kích thước trên B. Tệp chờ dưới 3 phút hiển thị đang gửi, tệp thiếu lâu hơn và tệp không khớp tạo cảnh báo. Cảnh báo cũng hiện trên thanh điều hướng khi đăng nhập quản trị. Người dùng có thể bật thông báo trình duyệt khi trang đang mở. Máy A thu báo cáo bằng `doto-pitr-report.timer`.
+
 - Trên A dùng `systemctl list-timers 'doto-pitr-*'` và `journalctl -u doto-pitr-wal.service -u doto-pitr-base.service`. Trên B xác minh bằng `sha256sum -c` ở từng thư mục con.
 - Tác vụ `doto-pitr-drill.service` tạo một PostgreSQL riêng, một bản sao nền và hai giao dịch tổng hợp ở hai phía của mốc UTC. Dùng `/run/doto-pitr/drill-result` để lấy tên lượt, thời điểm và segment cần kiểm.
 - Trên B chạy `drill-restore.sh` với tên lượt và thời điểm. Lệnh kiểm SHA-256, kiểm bản sao bằng `pg_verifybackup`, phục hồi trong container không có mạng và dừng tại mốc bằng `recovery_target_action=pause`. Kỳ vọng dữ liệu có bản ghi `base`, `before` và tổng 30 đơn vị. Giao dịch `after` phải vắng mặt.

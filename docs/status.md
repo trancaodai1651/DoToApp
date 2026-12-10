@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Cảnh báo sao lưu PostgreSQL và phát nhạc IGAM3
+
+- Mục Sao lưu PostgreSQL đối chiếu WAL theo biên nhận SHA-256 và hiển thị bản sao nền gần nhất. Có cảnh báo trong DotoApp và thông báo trình duyệt khi trang đang mở. [Runbook PITR](runbooks/postgres-pitr.md)
+- Phát nhạc trên A/B dùng Chromium riêng, đường âm thanh PipeWire, danh sách loa/tai nghe và Spotify Connect khi đã cấp quyền. [Runbook phát nhạc](runbooks/host-media.md)
+
 ## Sao lưu WAL/PITR và nhãn hai máy
 
 - Máy A là dotoaicloud01, Máy B là dotoaicloud02. Giao diện Hạ tầng, USB, Kết nối không dây và Tệp dùng nhãn này. Mã nội bộ vẫn định tuyến theo phần cứng ban đầu.
