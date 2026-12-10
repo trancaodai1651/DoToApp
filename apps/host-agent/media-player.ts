@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { promisify } from 'node:util';
-import { mediaBrowserArgument,mediaLink,type AudioOutput,type MediaAction,type MediaSnapshot } from '../../packages/contracts/media-player.js';
+import { mediaLink,type AudioOutput,type MediaAction,type MediaSnapshot } from '../../packages/contracts/media-player.js';
 import { HostFault } from './storage.js';
 
 const exec=promisify(execFile);
@@ -23,15 +23,16 @@ type SinkInput={index:number;properties:Record<string,string|number|undefined>};
 
 async function isManagedStream({properties}:SinkInput) {
   if (/^spotifyd$/i.test(String(properties['application.process.binary']??''))) return true;
-  const pid=String(properties['application.process.id']??'');
-  if (!/^[1-9][0-9]{0,9}$/.test(pid)) return false;
-  const group=await readFile('/proc/'+pid+'/cgroup','utf8').catch(()=> '');
-  if (/\/dotoapp-media\.service(?:\/[^\n]*)?$/m.test(group)) return true;
-  // Chromium can move into its own systemd scope. Identify the browser parent before moving its audio.
-  const browserPid=group.match(/\/app-org\.chromium\.Chromium-([1-9][0-9]{0,9})\.scope$/m)?.[1];
-  if (!browserPid) return false;
-  const args=await readFile('/proc/'+browserPid+'/cmdline','utf8').catch(()=> '');
-  return args.split('\0').includes(mediaBrowserArgument);
+  let pid=String(properties['application.process.id']??'');
+  // Chromium can create a systemd scope for its processes. The launching worker stays in the media service.
+  for (let depth=0;depth<6&&/^[1-9][0-9]{0,9}$/.test(pid);depth++) {
+    const root='/proc/'+pid;
+    const group=await readFile(root+'/cgroup','utf8').catch(()=> '');
+    if (/\/dotoapp-media\.service(?:\/[^\n]*)?$/m.test(group)) return true;
+    const status=await readFile(root+'/status','utf8').catch(()=> '');
+    pid=status.match(/^PPid:\s+(\d+)$/m)?.[1]??'';
+  }
+  return false;
 }
 
 async function audio() {
