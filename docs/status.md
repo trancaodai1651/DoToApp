@@ -3,7 +3,8 @@
 ## Màn hình ứng dụng và kết nối không dây IGAM3 M1
 
 - Bổ sung màn hình Claude Code, Codex, Antigravity và Spotify/MPRIS cho trình USB. Xem thử và tự luân phiên theo dữ liệu thật. Khi thiếu nguồn, hiển thị rõ trạng thái. [Runbook màn hình USB](runbooks/usb-screen.md)
-- Thêm trang quản trị Bluetooth/Wi‑Fi cho A/B. Cả hai Ubuntu nhận card Realtek, BlueZ và Networkd. Wi‑Fi được quét trên cả hai bằng Ethernet đang giữ đường quản trị. Ghép đôi phụ kiện và kết nối mạng thực cần thiết bị hoặc mật khẩu tại chỗ. [Runbook kết nối không dây](runbooks/wireless.md)
+- Thêm trang quản trị Bluetooth/Wi‑Fi cho A/B. Cả hai Ubuntu dùng BlueZ, PipeWire và socket systemd riêng cho Wi‑Fi. Đã xác minh từ host-agent cả hai quét Bluetooth và Wi‑Fi trong khi Ethernet giữ đường quản trị. Wi‑Fi đã bật, chưa chọn mạng. Ghép đôi thực tế còn chờ phụ kiện ở chế độ pairing. [Runbook kết nối không dây](runbooks/wireless.md)
+- Release `d4d1173` đã chạy trên A/B và domain. USB gửi đủ bốn màn hình ứng dụng trên mỗi máy. Codex và Claude hiển thị một bản tóm tắt thật từ máy phát triển, Antigravity và Spotify chờ nguồn hoạt động. Kiểm thử MPRIS qua D-Bus dùng dữ liệu tổng hợp trên hai máy. Chín bài Python đạt trên mỗi máy, bộ kiểm thử Linux đạt 26/26. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48531453905)
 
 ## Màn hình USB IGAM3 M1
 
