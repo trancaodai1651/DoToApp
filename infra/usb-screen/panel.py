@@ -142,7 +142,7 @@ def run(state):
     with (state / 'device.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         port, applied, previous = None, None, None
-        last = started = heartbeat = 0
+        last = started = heartbeat = preview_at = 0
         active_id = None
         while True:
             result = 'ERROR'
@@ -171,10 +171,11 @@ def run(state):
                         image = render(settings)
                     if settings['enabled']:
                         draw_frame(port,image,None if changed else previous)
-                    if changed or scene_id != active_id or now - heartbeat >= 2:
+                    if changed or scene_id != active_id or now - preview_at >= (1 if scene and scene['kind']=='media' else 2):
                         preview = io.BytesIO()
                         image.save(preview, format='PNG')
                         store(state / 'preview.png', preview.getvalue())
+                        preview_at = time.monotonic()
                     previous, applied, last = image, settings, time.monotonic()
                 result = 'DISPLAYING' if applied['enabled'] else 'OFF'
             except (OSError, ValueError, KeyError) as error:
