@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
-import type { createMarketplaceDraft,createProductGroup } from '../../packages/contracts/commerce.js';
+import type { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing } from '../../packages/contracts/commerce.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
 
 type Group=z.infer<typeof createProductGroup>;
 type Draft=z.infer<typeof createMarketplaceDraft>;
+type DraftEdit=z.infer<typeof editMarketplaceDraft>;
+type DraftArchive=z.infer<typeof archiveMarketplaceDraft>;
+type Listing=z.infer<typeof marketplaceListing>;
 
 export function recordOrderNotice(client:PoolClient,platform:string,shop:string,orderId:string) {
   return client.query(`INSERT INTO order_notices(platform,shop,order_id) VALUES($1,$2,$3)
@@ -23,22 +26,28 @@ export class Commerce {
   }
 
   async drafts(actor:string,limit:number,offset:number) {
-    return (await this.db.query(`SELECT d.id,d.title,d.description,d.seller_sku,d.price_vnd,d.quantity,d.images,d.created_at,
+    return (await this.db.query(`SELECT d.id,d.title,d.description,d.seller_sku,d.price_vnd,d.quantity,d.images,d.created_at,d.updated_at,d.version,d.source,
       (SELECT jsonb_agg(jsonb_build_object('platform',platform,'shop',shop) ORDER BY platform,shop)
        FROM marketplace_product_draft_targets t WHERE t.draft_id=d.id) AS targets
-      FROM marketplace_product_drafts d WHERE d.actor=$1 ORDER BY d.created_at DESC,d.id LIMIT $2 OFFSET $3`,[actor,limit,offset])).rows;
+      FROM marketplace_product_drafts d WHERE d.actor=$1 AND d.archived_at IS NULL
+      ORDER BY d.updated_at DESC,d.id LIMIT $2 OFFSET $3`,[actor,limit,offset])).rows;
   }
 
   async draft(actor:string,input:Draft) {
-    const {id,title,description,sellerSku,priceVnd,quantity,images}=input;
+    const {id,title,description,sellerSku,priceVnd,quantity,images,source}=input;
     const targets=[...input.targets].sort((a,b)=>a.platform.localeCompare(b.platform)||a.shop.localeCompare(b.shop));
-    const requestHash=createHash('sha256').update(JSON.stringify({title,description,sellerSku,priceVnd,quantity,images,targets})).digest('hex');
+    const requestHash=createHash('sha256').update(JSON.stringify({title,description,sellerSku,priceVnd,quantity,images,targets,source})).digest('hex');
     return transaction(this.db,async client=>{
-      const inserted=await client.query(`INSERT INTO marketplace_product_drafts(id,actor,title,description,seller_sku,price_vnd,quantity,images,request_hash)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(id) DO NOTHING`,
-        [id,actor,title,description,sellerSku??null,priceVnd,quantity,JSON.stringify(images),requestHash]);
+      if (source) {
+        const match=await client.query(`SELECT 1 FROM marketplace_observations
+          WHERE module='PRODUCTS' AND (platform,shop,remote_id)=($1,$2,$3)`,[source.platform,source.shop,source.product]);
+        if (!match.rowCount) throw new RuleError('Không tìm thấy sản phẩm nguồn đã đồng bộ.',404);
+      }
+      const inserted=await client.query(`INSERT INTO marketplace_product_drafts(id,actor,title,description,seller_sku,price_vnd,quantity,images,request_hash,source)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO NOTHING`,
+        [id,actor,title,description,sellerSku??null,priceVnd,quantity,JSON.stringify(images),requestHash,source??null]);
       if (!inserted.rowCount) {
-        const {rows:[draft]}=await client.query(`SELECT request_hash FROM marketplace_product_drafts WHERE id=$1 AND actor=$2`,[id,actor]);
+        const {rows:[draft]}=await client.query(`SELECT request_hash FROM marketplace_product_drafts WHERE id=$1 AND actor=$2 AND archived_at IS NULL`,[id,actor]);
         if (draft?.request_hash!==requestHash) throw new RuleError('Bản nháp đã tồn tại với nội dung khác.');
         return {id,state:'DRAFT'};
       }
@@ -52,13 +61,61 @@ export class Commerce {
     });
   }
 
+  async editDraft(actor:string,input:DraftEdit) {
+    const {id,version,title,description,sellerSku,priceVnd,quantity,images}=input;
+    return transaction(this.db,async client=>{
+      const {rows:[draft]}=await client.query(`UPDATE marketplace_product_drafts SET title=$4,description=$5,seller_sku=$6,
+        price_vnd=$7,quantity=$8,images=$9,version=version+1,updated_at=now()
+        WHERE id=$1 AND actor=$2 AND version=$3 AND archived_at IS NULL RETURNING version`,
+      [id,actor,version,title,description,sellerSku??null,priceVnd,quantity,JSON.stringify(images)]);
+      if (!draft) throw new RuleError('Bản nháp đã thay đổi hoặc đã được xóa. Hãy tải lại danh sách.',409);
+      await audit(client,actor,'MARKETPLACE_DRAFT_EDITED',id,{version:draft.version});
+      return {id,version:draft.version};
+    });
+  }
+
+  async archiveDraft(actor:string,{id,version}:DraftArchive) {
+    return transaction(this.db,async client=>{
+      const removed=await client.query(`UPDATE marketplace_product_drafts SET archived_at=now(),version=version+1,updated_at=now()
+        WHERE id=$1 AND actor=$2 AND version=$3 AND archived_at IS NULL`,[id,actor,version]);
+      if (!removed.rowCount) throw new RuleError('Bản nháp đã thay đổi hoặc đã được xóa. Hãy tải lại danh sách.',409);
+      await audit(client,actor,'MARKETPLACE_DRAFT_ARCHIVED',id);
+      return {id,archived:true};
+    });
+  }
+
   async products(search:string,platform:string,limit:number,offset:number) {
     return (await this.db.query(`SELECT p.platform,p.shop,p.remote_id AS product,p.data->>'name' AS name,p.data->>'status' AS status,
-      p.data->>'available' AS available,p.data->>'price' AS price,p.observed_at,g.id AS group_id,g.name AS group_name,g.sku AS group_sku
+      p.data->>'available' AS available,p.data->>'price' AS price,p.observed_at,g.id AS group_id,g.name AS group_name,g.sku AS group_sku,
+      COALESCE((SELECT array_agg(DISTINCT member.platform ORDER BY member.platform)
+        FROM catalog_group_members member WHERE member.group_id=g.id),ARRAY[p.platform]) AS channels
       FROM marketplace_observations p LEFT JOIN catalog_group_members m ON (m.platform,m.shop,m.product)=(p.platform,p.shop,p.remote_id)
-      LEFT JOIN catalog_groups g ON g.id=m.group_id WHERE p.module='PRODUCTS' AND ($2='' OR p.platform=$2)
+      LEFT JOIN catalog_groups g ON g.id=m.group_id WHERE p.module='PRODUCTS' AND ($2='' OR p.platform=$2 OR
+        ($2='BOTH' AND (SELECT count(DISTINCT member.platform) FROM catalog_group_members member WHERE member.group_id=g.id)>1))
       AND ($1='' OR strpos(lower(concat_ws(' ',p.remote_id,p.shop,p.data->>'name',g.name)),lower($1))>0)
       ORDER BY p.observed_at DESC,p.platform,p.shop,p.remote_id LIMIT $3 OFFSET $4`,[search,platform,limit,offset])).rows;
+  }
+
+  async productDetail({platform,shop,product}:Listing) {
+    const {rows:[result]}=await this.db.query(`WITH selected AS (
+      SELECT p.*,m.group_id FROM marketplace_observations p
+      LEFT JOIN catalog_group_members m ON (m.platform,m.shop,m.product)=(p.platform,p.shop,p.remote_id)
+      WHERE p.module='PRODUCTS' AND (p.platform,p.shop,p.remote_id)=($1,$2,$3)
+    ) SELECT p.platform,p.shop,p.remote_id AS product,p.data->>'name' AS name,p.data->>'status' AS status,
+      p.data->>'price' AS price,p.data->>'available' AS available,p.observed_at,p.group_id,g.name AS group_name,g.sku AS group_sku,
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('platform',m.platform,'shop',m.shop,'product',m.product,'name',o.data->>'name',
+          'status',o.data->>'status','price',o.data->>'price','available',o.data->>'available','observed_at',o.observed_at)
+        ORDER BY m.platform,m.shop,m.product) FROM catalog_group_members m LEFT JOIN marketplace_observations o
+        ON (o.platform,o.shop,o.remote_id)=(m.platform,m.shop,m.product) AND o.module='PRODUCTS' WHERE m.group_id=p.group_id),'[]'::jsonb) AS listings,
+      COALESCE((SELECT jsonb_agg(to_jsonb(matches)) FROM (SELECT o.platform,o.shop,o.remote_id AS product,o.data->>'name' AS name
+        FROM marketplace_observations o LEFT JOIN catalog_group_members m ON (m.platform,m.shop,m.product)=(o.platform,o.shop,o.remote_id)
+        WHERE o.module='PRODUCTS' AND o.platform<>p.platform AND m.group_id IS NULL AND p.group_id IS NULL
+        AND lower(regexp_replace(btrim(o.data->>'name'),'[[:space:]]+',' ','g'))=
+            lower(regexp_replace(btrim(p.data->>'name'),'[[:space:]]+',' ','g'))
+        ORDER BY o.platform,o.shop,o.remote_id LIMIT 15) matches),'[]'::jsonb) AS candidates
+      FROM selected p LEFT JOIN catalog_groups g ON g.id=p.group_id`,[platform,shop,product]);
+    if (!result) throw new RuleError('Không tìm thấy sản phẩm đã đồng bộ.',404);
+    return result;
   }
 
   async vouchers(limit:number,offset:number) {

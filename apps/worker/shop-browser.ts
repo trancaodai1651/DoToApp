@@ -231,15 +231,18 @@ export async function startShopBrowser(db:Database,nodeInput:string) {
         try {identity=await verifyShopeeLogin(page);}
         catch (error) {
           const state=error instanceof ShopViewError?error.state:'RETRY';
+          const detail=error instanceof ShopViewError?error.detail:undefined;
           if (state==='NEEDS_PROFILE') identityPending=await isShopeeProfileReady(page).catch(()=>false);
           if (!identityPending) {
             // Keep a sanitized trace of where Shopee stopped: fixed state, host and route labels only.
             await audit(db,actor,'SHOP_BROWSER_SAVE_REJECTED',id,
-              {platform,state,...(error instanceof ShopViewError&&error.detail?{detail:error.detail}:{})}).catch(()=>undefined);
+              {platform,state,...(detail?{detail}:{})}).catch(()=>undefined);
             const messages:Record<string,[string,number]>={
               NEEDS_LOGIN:['Shopee đã đưa phiên về trang đăng nhập. Hãy đăng nhập lại trên trang Shopee rồi lưu.',409],
               VERIFY:['Shopee đang chờ xác minh OTP, CAPTCHA hoặc QR. Chủ shop hoàn tất trên trang Shopee rồi lưu lại.',409],
-              SELLER_ERROR:['Shopee trả trang lỗi sau khi worker mở lại Kênh Người Bán một lần. Thử lại sau, phiên vẫn được giữ.',503],
+              SELLER_ERROR:[detail?.route==='VERIFY'?
+                'Trang xác minh của Shopee đang báo “Trang không khả dụng”. Phiên vẫn được giữ. Khi Shopee mở lại Kênh Người Bán, hãy lưu phiên.':
+                'Shopee trả trang lỗi khi mở Kênh Người Bán. Thử lại sau, phiên vẫn được giữ.',detail?.route==='VERIFY'?409:503],
               RETRY:['Kênh Người Bán Shopee chưa phản hồi. Hãy thử lưu lại khi trang mở được.',503],
               DENIED:['Tài khoản Shopee chưa có quyền đọc Hồ sơ Shop.',403],
               WRONG_SHOP:['Hồ sơ Shopee hiển thị nhiều mã cửa hàng. Hãy chọn đúng shop rồi lưu lại.',409],

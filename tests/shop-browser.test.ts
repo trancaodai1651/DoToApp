@@ -13,7 +13,8 @@ import { runShopPilot } from '../apps/worker/shop-sync.js';
 import { pinnedShop,shopeeView,ShopViewError,verifyShopeeLogin } from '../apps/worker/shop-reader.js';
 import { trackPages } from '../apps/worker/shop-browser.js';
 import { readShopeeCatalog,readShopeeRows } from '../apps/worker/shopee-reader.js';
-import { createMarketplaceDraft } from '../packages/contracts/commerce.js';
+import { createMarketplaceDraft,editMarketplaceDraft } from '../packages/contracts/commerce.js';
+import { catalogSeo } from '../packages/domain/catalog-seo.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { Commerce } from '../apps/api/commerce.js';
 import { HostOps } from '../apps/api/host-ops.js';
@@ -112,13 +113,20 @@ test('phím tắt chọn đúng ô tài khoản và mật khẩu của mỗi sà
   } finally {await browser.close();}
 });
 
+test('gợi ý SEO giữ tên và mô tả gốc, chỉ thêm từ khóa và thuộc tính đã nhập',()=>{
+  assert.deepEqual(catalogSeo('  Ly gốm  ','Dung tích 300 ml','ly gốm có nắp','Dung tích 300 ml\nNắp bằng gốm\nNắp bằng gốm'),
+    {title:'ly gốm có nắp',description:'Dung tích 300 ml\n\nThông tin sản phẩm\n• Nắp bằng gốm',tooLong:false});
+  assert.equal(catalogSeo('Ly gốm','Mô tả','đồ dùng bàn ăn','').title,'Ly gốm – đồ dùng bàn ăn');
+  assert.equal(catalogSeo('Ly gốm','a'.repeat(5000),'','Dung tích 300 ml').tooLong,true);
+});
+
 test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục hồi một lần và cửa sổ theo đúng tab',{
   skip:!process.env.TEST_BROWSER_CHANNEL,timeout:90_000,
 },async()=>{
   const browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
   try {
     const context=await browser.newContext();
-    type Mode='ok'|'error-once'|'error-always'|'expired'|'challenge'|'slow-profile';
+    type Mode='ok'|'error-once'|'error-always'|'expired'|'challenge'|'verification-unavailable'|'slow-profile';
     let mode:Mode='ok',roots=0,profiles=0;
     // The redirect starts after domcontentloaded, like the Seller Center SPA. The fixture store code is synthetic.
     const later=(target:string)=>`<p>Đang tải</p><script>setTimeout(()=>location.replace(${JSON.stringify(target)}),250)</script>`;
@@ -134,13 +142,15 @@ test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục h
           body=mode==='slow-profile'?'<h1>Hồ sơ Shop</h1><div id="profile"></div><script>setTimeout(()=>document.querySelector("#profile").innerHTML='+
             JSON.stringify(store)+',5200)</script>':mode==='ok'||(mode==='error-once'&&profiles>1)?store:
             mode==='expired'?later('https://accounts.shopee.vn/seller/login?next=fixture-next'):
-            mode==='challenge'?later('https://shopee.vn/verify/traffic?fixture=1'):later('https://banhang.shopee.vn/portal/fixture-error');
+            mode==='challenge'||mode==='verification-unavailable'?later('https://shopee.vn/verify/traffic?fixture=1'):
+            later('https://banhang.shopee.vn/portal/fixture-error');
         }
         else if (url.pathname==='/portal/fixture-error') body='<h1>Trang không khả dụng</h1><button>Trang chủ</button>';
       } else if (url.origin==='https://accounts.shopee.vn'&&url.pathname==='/seller/login') {
         body='<form><input name="loginKey"><input name="password" type="password"><button>Đăng nhập</button></form>';
       } else if (url.origin==='https://shopee.vn') {
-        body={'/':'<h1>Shopee</h1>','/shop/123456':'<h1>Trang không khả dụng</h1>','/verify/traffic':'<h1>Xác minh bảo mật</h1>'}[url.pathname];
+        body={'/':'<h1>Shopee</h1>','/shop/123456':'<h1>Trang không khả dụng</h1>','/verify/traffic':mode==='verification-unavailable'?
+          '<h1>Trang không khả dụng</h1><button>Trở về trang chủ</button>':'<h1>Xác minh bảo mật</h1>'}[url.pathname];
       }
       if (body) await route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8">'+body});
       else await route.abort();
@@ -176,6 +186,15 @@ test('Shopee chuyển hướng SPA sau khi tải được phân loại, phục h
     await page.goto('https://banhang.shopee.vn/');
     mode='challenge';
     assert.equal((await fail('VERIFY')).route,'VERIFY');
+
+    mode='verification-unavailable';
+    await page.goto('https://banhang.shopee.vn/');
+    roots=0;
+    assert.equal((await fail('SELLER_ERROR')).route,'VERIFY');
+    const unavailable=await fail('SELLER_ERROR');
+    assert.equal(unavailable.route,'VERIFY');
+    assert.equal(unavailable.recoveries,0);
+    assert.equal(roots,0);
 
     // Landing on the buyer home after login: one return to Seller Center.
     mode='ok';roots=0;
@@ -417,8 +436,32 @@ test('hai worker đọc đúng shop qua Chromium, giữ dữ liệu riêng và l
       {platform:'TIKTOK_SHOP',shop:'VN123ABC',product:'10000000'},
       {platform:'SHOPEE',shop:'123456',product:'20000000'},
     ] as const;
+    const detail=await commerce.productDetail(products[0]);
+    assert.deepEqual(detail.listings,[]);
+    assert.deepEqual(detail.candidates.map(({platform,shop,product}:typeof products[number])=>({platform,shop,product})),[products[1]]);
+    assert.deepEqual(await commerce.products('','BOTH',25,0),[]);
     const {id:groupId}=await commerce.group('fixture',{name:'Sản phẩm mẫu',products:[...products]});
     assert.deepEqual((await commerce.products('','',25,0)).map(item=>item.group_id),[groupId,groupId]);
+    const shared=await commerce.products('','BOTH',25,0);
+    assert.equal(shared.length,2);
+    assert.ok(shared.every(item=>item.channels.join(',')==='SHOPEE,TIKTOK_SHOP'));
+    const joined=await commerce.productDetail(products[1]);
+    assert.equal(joined.listings.length,2);
+    assert.deepEqual(joined.candidates,[]);
+    const linkedDraft=createMarketplaceDraft.parse({...draft,id:randomUUID(),targets:[],source:products[0]});
+    await commerce.draft('fixture',linkedDraft);
+    const edit=editMarketplaceDraft.parse({id:linkedDraft.id,version:1,title:'Nội dung đã sửa',description:draft.description,
+      priceVnd:draft.priceVnd,quantity:draft.quantity,images:draft.images});
+    await assert.rejects(commerce.editDraft('other',edit),/đã thay đổi/);
+    assert.equal((await commerce.editDraft('fixture',edit)).version,2);
+    await assert.rejects(commerce.editDraft('fixture',edit),/đã thay đổi/);
+    const updated=(await commerce.drafts('fixture',25,0)).find(item=>item.id===linkedDraft.id);
+    assert.equal(updated?.title,edit.title);
+    assert.deepEqual(updated?.source,products[0]);
+    await assert.rejects(commerce.archiveDraft('fixture',{id:linkedDraft.id,version:1}),/đã thay đổi/);
+    await commerce.archiveDraft('fixture',{id:linkedDraft.id,version:2});
+    assert.equal((await commerce.drafts('fixture',25,0)).length,1);
+    assert.equal((await commerce.productDetail(products[0])).listings.length,2);
     await assert.rejects(commerce.group('fixture',{name:'Nhóm trùng',products:[...products]}),/đã thuộc một nhóm khác/);
     assert.equal((await db.query('SELECT count(*)::int AS total FROM catalog_groups')).rows[0].total,1);
 

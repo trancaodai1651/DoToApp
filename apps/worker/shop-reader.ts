@@ -55,10 +55,10 @@ export async function shopeeView(page:Page):Promise<ViewDetail> {
   const route=url.protocol==='https:'&&host!=='OTHER'?shopeeRoute(url):'OTHER';
   const visible=(pattern:RegExp)=>page.getByText(pattern).filter({visible:true}).count().catch(()=>0);
   let view:ShopeeView;
-  if (route==='VERIFY'||await visible(shopeeChallengeText)) view='CHALLENGE';
+  if (await visible(shopeeErrorText)) view='SELLER_ERROR';
+  else if (route==='VERIFY'||await visible(shopeeChallengeText)) view='CHALLENGE';
   else if (host==='accounts.shopee.vn'||route==='LOGIN'||
     await page.locator('input[type="password"]:visible').count().catch(()=>0)) view='LOGIN';
-  else if (await visible(shopeeErrorText)) view='SELLER_ERROR';
   else view=host==='banhang.shopee.vn'&&route!=='OTHER'?'SELLER':host==='shopee.vn'?'BUYER':'OTHER';
   return {view,host,route};
 }
@@ -106,6 +106,8 @@ export async function verifyShopeeLogin(page:Page) {
   const hops=await settle(page);
   const start=await shopeeView(page);
   if (start.view==='CHALLENGE'||start.view==='LOGIN') throw new ShopViewError(viewState[start.view],{...start,hops});
+  if (start.view==='SELLER_ERROR'&&start.route==='VERIFY')
+    throw new ShopViewError('SELLER_ERROR',{...start,hops,recoveries:0});
   // At most one return to the Seller Center root: after an error page, the buyer home or a blank tab.
   let recoveries=0;
   const recover=async()=>{recoveries++;await visit(page,'SHOPEE',origins.SHOPEE+'/');};
@@ -114,7 +116,7 @@ export async function verifyShopeeLogin(page:Page) {
     if (new URL(page.url()).pathname.replace(/\/$/,'')!==shopeeProfile) {
       try {await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);}
       catch (error) {
-        if (!(error instanceof ShopViewError)||error.state!=='SELLER_ERROR'||recoveries) throw error;
+        if (!(error instanceof ShopViewError)||error.state!=='SELLER_ERROR'||error.detail?.route==='VERIFY'||recoveries) throw error;
         await recover();
         await visit(page,'SHOPEE',origins.SHOPEE+shopeeProfile);
       }

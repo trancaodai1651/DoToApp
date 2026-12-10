@@ -1,5 +1,11 @@
 # Trạng thái DotoApp
 
+## Chi tiết danh mục nhiều sàn và SEO ngày 10/12/2026
+
+- Màn hình Sản phẩm thêm chi tiết quan sát, các gian hàng đã liên kết, bộ lọc hai sàn và gợi ý theo tiêu đề trùng. Chỉ liên kết sau khi quản trị xác nhận. Hẹn lịch đọc theo phiên shop như trước.
+- Quản trị có thể tạo bản nháp từ một sản phẩm đã đọc hoặc tạo mới, sửa, xóa khỏi danh sách và xem trước gợi ý SEO dựa trên dữ kiện nhập. API lưu theo chủ bản nháp, kiểm phiên bản khi sửa/xóa, giữ nguyên dữ liệu quan sát và sổ tồn. Migration `020` chỉ thay đổi bảng bản nháp. Đồng bộ nội dung, thao tác ghi trực tiếp lên sàn và đối chiếu biến thể vẫn cần nghiệm thu riêng.
+- Shopee có thể trả trang “Trang không khả dụng” ngay trên tuyến xác minh. Worker phân loại theo nội dung thực, giữ phiên và không tự mở lại Kênh Người Bán từ trang lỗi xác minh. Fixture Chromium kiểm trường hợp này và xác minh OTP với kết quả riêng. Cần phiên thật được Shopee cho phép để ghi 5 sản phẩm vào PostgreSQL.
+
 ## Lưu phiên Shopee và đọc bố cục thật ngày 10/12/2026
 
 - Nhật ký máy B ghi nhận lần lưu vào được tuyến Hồ sơ Shop nhưng biểu mẫu hồ sơ chưa hiển thị đủ khi worker đọc. Trong phiên người dùng đã mở, xác minh được liên kết gian hàng của chính shop, quay lại tab Kênh Người Bán và lưu checkpoint trên máy B.
