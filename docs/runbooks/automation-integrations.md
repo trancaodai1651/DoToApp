@@ -14,10 +14,11 @@ Trang **Tự động hóa** (`/tu-dong-hoa`) dành cho quản trị viên xem tr
 
 ### Giao diện đầy đủ trên domain
 
-- Caddy trên mỗi máy chặn `/n8n/*` và `/OpenClaw/*` bằng `forward_auth` tới `GET /api/auth/automation-gate`. Phiên DoToApp phải thuộc quản trị viên. Khi chưa đăng nhập hoặc không đủ quyền, Caddy chuyển về `/tu-dong-hoa`. Cookie phiên DoToApp bị bỏ trước khi chuyển tiếp. n8n và OpenClaw vẫn giữ đăng nhập hoặc ghép cặp riêng.
+- Caddy trên mỗi máy chặn `/n8n/*` và `/OpenClaw/*` bằng `forward_auth` tới `GET /api/auth/automation-gate`. Phiên DoToApp phải thuộc quản trị viên. Khi chưa đăng nhập hoặc không đủ quyền, trình duyệt nhận 401 hoặc 403 từ API. Không thêm `handle_response` vào `forward_auth`: lần thử ngày 11/12/2026 với khối chuyển hướng 401 đã cho yêu cầu đi tiếp tới n8n. Cookie phiên DoToApp bị bỏ trước khi chuyển tiếp. n8n và OpenClaw vẫn giữ đăng nhập hoặc ghép cặp riêng.
 - Caddy chuyển tiếp tới Tailscale Serve `:8443` (n8n) và `:8444` (OpenClaw) của từng máy theo tên MagicDNS. Máy nào trả `/healthz` thì nhận yêu cầu, và chỉ writer chạy hai dịch vụ. Mẫu cấu hình nằm ở `infra/ingress/Caddyfile.example`.
 - n8n chạy với `N8N_PATH=/n8n/`, `N8N_EDITOR_BASE_URL` và `WEBHOOK_URL` là `https://doto.cloud09.id.vn/n8n/`. Caddy bỏ tiền tố `/n8n` vì n8n phục vụ REST, asset và webhook ở gốc. Webhook công khai cũng đi qua cổng quản trị, nên dịch vụ bên ngoài chưa gọi được. Lịch nội bộ gọi qua `127.0.0.1`, xem [lịch n8n](n8n-schedule.md).
 - OpenClaw đặt `gateway.controlUi.basePath=/OpenClaw` và thêm origin domain vào `gateway.controlUi.allowedOrigins`. `run-integration.mjs` cập nhật hai giá trị này khi khởi động. Thiết bị trình duyệt cần ghép cặp lại theo origin domain.
+- Caddy của B chạy trong container mạng bridge nên không tới được Tailscale Serve của chính B, chỉ tới được của A. Khi B là writer, yêu cầu vào connector của A vẫn mở được giao diện, còn yêu cầu vào connector của B nhận 502. Cần một đường riêng từ container tới dịch vụ trên máy B trước khi dựa vào tiếp quản sang B.
 - Drop-in `40-doto-console.conf` của `doto-integration@.service` đặt `DOTO_AUTOMATION_PUBLIC_ORIGIN=https://doto.cloud09.id.vn`, thay cho `DOTO_AUTOMATION_EMBED_ORIGIN`. Ở chế độ này n8n nghe thẳng cổng 5678 và không qua proxy nhúng. Để quay lui, đặt lại biến nhúng, chạy daemon-reload, khởi động lại hai tích hợp trên writer và dùng Caddyfile cũ.
 
 Các mục dưới đây mô tả cách nhúng cũ qua Tailscale, giữ để tham khảo khi quay lui.

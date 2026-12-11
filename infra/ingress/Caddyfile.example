@@ -6,15 +6,12 @@
 	admin off
 }
 (automation_gate) {
-	# DotoApp administrators only; others go to the DotoApp sign-in.
+	# DotoApp administrators only. A non-2xx answer (401/403) is returned to the client as is.
+	# Do not add handle_response here: a custom route for 401 let requests through in testing.
 	forward_auth {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
 		uri /api/auth/automation-gate
 		lb_policy first
 		lb_try_duration 2s
-		@denied status 401 403
-		handle_response @denied {
-			redir /tu-dong-hoa 302
-		}
 	}
 }
 (automation_upstream) {
