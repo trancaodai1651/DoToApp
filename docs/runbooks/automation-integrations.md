@@ -27,6 +27,7 @@ tailscale serve status
 ```
 
 Kiểm tra cả hai đường dẫn ghi **tailnet only**. Từ máy khách đã đăng nhập Tailscale, dùng tài khoản quản trị để mở **n8n** hoặc **OpenClaw** từ thanh bên DoToApp web.
+Nếu trình duyệt hiện yêu cầu truy cập mạng cục bộ, cấp quyền cho DoToApp rồi chọn **Kết nối lại**. Quyền được giới hạn theo các origin Tailscale đã cấu hình.
 
 1. Với n8n, điền email, tên và mật khẩu riêng ở màn hình **Set up owner account**. Chỉ tạo tài khoản chủ sở hữu một lần. Khi mở từ máy mới sau chuyển đổi, dùng cùng tài khoản nếu tab yêu cầu đăng nhập lại vì hai máy có địa chỉ HTTPS riêng.
 2. Với OpenClaw, chọn **Pair with a code instead** rồi **Get a code**. Giữ tab ở màn hình **Waiting for approval**. Quản trị Gateway chạy `openclaw pair <mã>` trong môi trường dịch vụ trên máy đang hoạt động và đối chiếu thiết bị trước khi duyệt. Mã ghép cặp có thời hạn. Chủ trình duyệt thao tác qua HTTPS và không phải đăng nhập SSH hoặc nhập Gateway token vào luồng dùng mã. [Lệnh ghép cặp OpenClaw](https://docs.openclaw.ai/cli/pair)

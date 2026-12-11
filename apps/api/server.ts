@@ -71,6 +71,10 @@ export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../
   app.use((req:express.Request,res:Response,next:express.NextFunction)=>{
     const framePolicy=isPagePath(req.path)&&frameSources.length?
       '; frame-src '+frameSources.join(' '):'';
+    if (framePolicy) {
+      const allowed=frameSources.map(origin=>'"'+origin+'"').join(' ');
+      res.set('Permissions-Policy','local-network=(self '+allowed+'), local-network-access=(self '+allowed+')');
+    }
     res.set({
       'Cache-Control':'private, no-store',
       'X-Content-Type-Options':'nosniff',

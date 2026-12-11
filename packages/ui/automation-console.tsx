@@ -47,7 +47,8 @@ export function AutomationConsole({ name }: { name: IntegrationName }) {
       <button type="button" onClick={() => setReload(value => value + 1)}>Kết nối lại</button>
     </div>
     {origin && <iframe key={origin+':'+reload} src={origin+'/'} title={title}
+      allow="local-network 'src'; local-network-access 'src'"
       referrerPolicy="no-referrer" sandbox="allow-same-origin allow-scripts allow-forms allow-downloads allow-popups"/>}
-    <p className="muted">Cần kết nối Tailscale. Khi vào một máy lần đầu, hãy đăng nhập n8n hoặc ghép cặp OpenClaw nếu được yêu cầu.</p>
+    <p className="muted">Cần kết nối Tailscale. Nếu trình duyệt hỏi quyền truy cập mạng cục bộ, chọn Cho phép rồi bấm Kết nối lại.</p>
   </section>;
 }
