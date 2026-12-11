@@ -9,7 +9,10 @@ import { TikTokProductUpdates } from '../api/tiktok-product-updates.js';
 const pool = database();
 const jobs = new Jobs(pool);
 const tiktokUpdates=new TikTokProductUpdates(pool);
-const owner = `${process.env.NODE_ID ?? 'local'}:${process.pid}`;
+const nodeId = process.env.NODE_ID ?? 'local';
+const owner = `${nodeId}:${process.pid}`;
+const primaryOrderNode = process.env.ORDER_IMPORT_PRIMARY_NODE?.trim();
+const requiredBusyNode = primaryOrderNode===nodeId ? undefined : primaryOrderNode || undefined;
 let draining = false;
 let nextMaintenance=0;
 const syncShutdown=new AbortController();
@@ -58,7 +61,7 @@ try {
           }
         });
       }
-      if (!await jobs.work(owner)) await delay(1000);
+      if (!await jobs.work(owner,requiredBusyNode)) await delay(1000);
     } catch {
       console.error('Worker chưa truy cập được hàng đợi.');
       await delay(4000);

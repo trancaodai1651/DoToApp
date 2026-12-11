@@ -13,6 +13,8 @@ Kiểm CPU, RAM, ổ đĩa, trạng thái dịch vụ, quyền SSH/sudo, Tailsca
 - Chạy `activate.sh ROOT COMMIT HEALTH_URL` từng node. Trước node tiếp theo, kiểm readiness và commit qua đường nội bộ và public. Marker drain khiến proxy rút origin qua health check; worker nhận SIGTERM và hoàn thành job nội bộ đang chạy. Nếu lỗi readiness, script thử khởi động release trước. Giữ schema tương thích và kiểm lại node cũ ngay.
 - `Caddyfile.example` chọn local trước, sau đó origin trực tiếp của peer. Hai Caddy không proxy lẫn nhau. Sử dụng app origin trực tiếp trên tailnet, kiểm tra ACL và chặn truy cập public. `cloudflared.yml.example` là mẫu một named tunnel với connector trên từng Ubuntu; mỗi connector tới Caddy loopback trên máy của nó. Kiểm quyền Cloudflare, hostname, UUID/DNS và các route đang tồn tại trước chuyển đổi. Khi Cloudflare Access bật, nghiệm thu cả phiên web và desktop. Cấu hình bypass cache cho API và dữ liệu riêng tư.
 
+- Để ưu tiên nhập đơn, đặt `ORDER_IMPORT_PRIMARY_NODE` bằng `NODE_ID` của máy chính trong `runtime.env` trên các worker. Worker phụ chỉ lấy tác vụ khi một lượt nhập trên máy chính còn lease hiệu lực. Khi máy chính ngừng, tác vụ chờ cho đến khi máy chính quay lại hoặc người vận hành đổi cấu hình ưu tiên theo kế hoạch tiếp quản. Quy tắc này chỉ áp dụng cho hàng đợi nhập đơn.
+
 ## Diễn tập
 
 Kiểm tra mất A, mất B, app dừng khi connector vẫn chạy, connector dừng, lỗi kết nối tailnet, xác thực và tệp CSV thực qua public HTTPS. Ghi thời gian phục hồi và dữ liệu/job sau sự cố. Tác vụ có tác động phải có idempotency hoặc đối soát, không bật thử lại proxy mù.

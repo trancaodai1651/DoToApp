@@ -232,12 +232,19 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const duplicate=await post('/orders/import',initial);
     assert.equal(first.id,duplicate.id);
     const jobs=new Jobs(pool);
+    assert.equal(await jobs.work('worker-B:1','worker-A'),false);
     const worked=await Promise.all([jobs.work('worker-A'),jobs.work('worker-B')]);
     assert.equal(worked.filter(Boolean).length,1);
     assert.equal((await get('/stock?q=AO'))[0].held_orders,6);
     const losing=input(event('D2','OPEN',times[1]!,1)+event('D3','OPEN',times[1]!,1,'missing'));
     const problem=await post('/orders/import',losing);
-    await jobs.work('worker-A');
+    await pool.query(`UPDATE jobs SET state='RUNNING',owner='worker-A:1',lease_until=now()-interval '1 second'
+      WHERE id=$1`,[first.id]);
+    assert.equal(await jobs.work('worker-B:1','worker-A'),false);
+    await pool.query(`UPDATE jobs SET state='RUNNING',lease_until=now()+interval '60 seconds',
+      owner='worker-A:1' WHERE id=$1`,[first.id]);
+    assert.equal(await jobs.work('worker-B:1','worker-A'),true);
+    await pool.query(`UPDATE jobs SET state='SUCCEEDED',owner=NULL,lease_until=NULL WHERE id=$1`,[first.id]);
     assert.equal((await get('/orders')).length,1);
     assert.equal((await get('/jobs')).find((job:{id:string})=>job.id===problem.id).state,'NEEDS_RECONCILIATION');
     const snapshot=(await get('/stock?q=AO'))[0];
