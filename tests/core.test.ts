@@ -156,10 +156,22 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
-    // Caddy forward_auth for the full-page n8n and OpenClaw routes.
-    assert.equal((await request('/auth/automation-gate')).status,204);
-    assert.equal((await request('/auth/automation-gate',undefined,{cookie:readonly})).status,403);
-    assert.equal((await request('/auth/automation-gate',undefined,{cookie:'dotoapp_session=invalid'})).status,401);
+    // Full-page n8n and OpenClaw: entry issues a path-scoped copy of the session, the ingress gate checks it.
+    const manual=(path:string,cookie='')=>fetch(base+path,{redirect:'manual',headers:{cookie}});
+    const entry=await manual('/auth/automation?app=n8n',session);
+    assert.equal(entry.status,302);
+    assert.equal(entry.headers.get('location'),'/n8n/');
+    assert.match(entry.headers.get('set-cookie')!,/^dotoapp_session=[^;]+; Path=\/n8n;.*HttpOnly.*SameSite=Strict/);
+    assert.equal(entry.headers.get('set-cookie')!.split(';')[0],session);
+    assert.equal((await manual('/auth/automation?app=OpenClaw',readonly)).headers.get('location'),'/tu-dong-hoa');
+    assert.equal((await manual('/auth/automation?app=n8n')).headers.get('location'),'/tu-dong-hoa');
+    assert.equal((await manual('/auth/automation?app=other',session)).status,404);
+    assert.equal((await manual('/auth/automation-gate?app=n8n',session)).status,204);
+    assert.equal((await manual('/auth/automation-gate?app=OpenClaw',readonly)).status,403);
+    assert.equal((await manual('/auth/automation-gate?app=n8n','dotoapp_session=invalid')).status,401);
+    const missing=await manual('/auth/automation-gate?app=OpenClaw');
+    assert.equal(missing.status,302);
+    assert.equal(missing.headers.get('location'),'/api/auth/automation?app=OpenClaw');
     const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU,Order Amount,Shipping Fee After Discount,SKU Subtotal After Discount,Payment Method,Warehouse Name
 ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO,220000,20000,50000,COD,Kho mẫu
 ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH,220000,20000,150000,COD,Kho mẫu
@@ -324,7 +336,10 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     await confirm('DESTINATION_CONFIRMED');
     assert.equal((await get('/stock?q=AO'))[0].in_transfer,0);
     assert.equal((await get('/dashboard')).attention,1);
-    await post('/auth/logout',{},200);
+    const out=await request('/auth/logout',{});
+    assert.equal(out.status,200);
+    const cleared=out.headers.getSetCookie().map(value=>value.match(/Path=([^;]+)/)?.[1]).sort();
+    assert.deepEqual(cleared,['/OpenClaw','/api','/n8n']);
     assert.equal((await request('/auth/me')).status,401);
   } finally {
     await app?.close();

@@ -11,7 +11,7 @@ import { HostMedia } from './host-media.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import type { CatalogDraft,CatalogListing,DraftShop } from './catalog-editor.js';
-import { competitorPath,draftPath,listingPath,newProductPath,orderPage,orderPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
+import { automationEntry,competitorPath,draftPath,listingPath,newProductPath,orderPage,orderPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
 import type { AfterSale } from '../contracts/commerce.js';
 import { OrderNotes,OrderPackingList,OrderSummaryPanels,SellerOrderActions,sellerOrderLink } from './seller-order-tools.js';
 import { isJtExpress,type CarrierTracking,type MarketplaceOrderKey,type OrderFulfillment,type OrderPackage,type OrderShipment } from '../contracts/marketplace-order.js';
@@ -520,7 +520,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const desktop='__TAURI_INTERNALS__' in window;
   useEffect(()=>{
     // The ingress serves the full n8n and OpenClaw interfaces under these paths.
-    if(consoleName&&admin&&!desktop) window.location.assign(screenPaths[screen]+'/');
+    if(consoleName&&admin&&!desktop) window.location.assign(automationEntry(screen));
   },[consoleName,admin,desktop,screen]);
   const productView=(Object.keys(productTabs) as (keyof typeof productTabs)[]).find(tab=>productTabs[tab]===route)??'Sản phẩm từ shop';
   const selectedOrder=orderPage(route);
@@ -642,7 +642,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         return admin||!['Màn hình USB','Kết nối không dây','Phát nhạc','Tự động hóa'].includes(name);
       }).map(([name,icon])=>name==='n8n'||name==='OpenClaw'?
         // Full n8n and OpenClaw interfaces, served by the ingress outside this app.
-        <a key={name} href={screenPaths[name]+'/'}><Icon name={icon}/>{name}</a>:
+        <a key={name} href={automationEntry(name)}><Icon name={icon}/>{name}</a>:
         <PageLink key={name} to={screenPaths[name]} go={go}
         className={screen===name?'selected':''} current={screen===name}><Icon name={icon}/>{name}</PageLink>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
@@ -724,7 +724,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Phát nhạc'&&admin&&<HostMedia/>}
       {screen==='Tự động hóa'&&(admin?<Integrations go={desktop?undefined:go}/>:<p role="alert">Trang này cần quyền quản trị.</p>)}
-      {consoleName&&(admin&&!desktop?<p role="status">Đang mở giao diện đầy đủ… <a href={screenPaths[screen]+'/'}>Mở {screen}</a></p>:
+      {consoleName&&(admin&&!desktop?<p role="status">Đang mở giao diện đầy đủ… <a href={automationEntry(screen)}>Mở {screen}</a></p>:
         <p role="alert">Giao diện này dành cho quản trị trên DoToApp web.</p>)}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <PageLink className="button-link" to={screenPaths['Tự động hóa']} go={go}>Quản lý n8n và OpenClaw</PageLink>

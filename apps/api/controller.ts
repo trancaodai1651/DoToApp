@@ -66,6 +66,16 @@ function writeOrigin(req: Request) {
 function cookieOptions() {
   return { httpOnly:true, sameSite:'strict' as const, path:'/api', secure:appOrigin().startsWith('https:') };
 }
+// The session cookie is scoped to /api. The full-page n8n and OpenClaw routes get a copy scoped
+// to their own path, which the ingress checks through automation-gate and strips before proxying.
+const automationPaths={n8n:'/n8n',OpenClaw:'/OpenClaw'} as const;
+function automationApp(value:unknown) {
+  if (value==='n8n'||value==='OpenClaw') return automationPaths[value];
+  throw new RuleError('Không có công cụ này.',404);
+}
+function clearSessionCookies(res:Response) {
+  for (const path of ['/api',...Object.values(automationPaths)]) res.clearCookie(cookie,{...cookieOptions(),path});
+}
 
 @Controller('api')
 export class Api {
@@ -702,17 +712,33 @@ export class Api {
   @Get('auth/me')
   me(@Req() req:Request) { return this.actor(req); }
 
-  // Caddy forward_auth for the full-page n8n and OpenClaw routes: administrators only.
+  // Caddy forward_auth for the full-page n8n and OpenClaw routes: administrators only. Without a
+  // path cookie the browser is sent to automation, which issues it from the /api session.
   @Get('auth/automation-gate')
-  @HttpCode(204)
-  async automationGate(@Req() req:Request) { await this.actor(req,admin); }
+  async automationGate(@Req() req:Request,@Res() res:Response,@Query('app') app:unknown) {
+    const path=automationApp(app);
+    res.setHeader('Cache-Control','private, no-store');
+    if (!token(req)) return res.redirect(302,'/api/auth/automation?app='+path.slice(1));
+    await this.actor(req,admin);
+    res.status(204).end();
+  }
+
+  @Get('auth/automation')
+  async automation(@Req() req:Request,@Res() res:Response,@Query('app') app:unknown) {
+    const path=automationApp(app);
+    res.setHeader('Cache-Control','private, no-store');
+    try {await this.actor(req,admin);}
+    catch {return res.redirect(302,'/tu-dong-hoa');}
+    res.cookie(cookie,token(req)!,{...cookieOptions(),path});
+    res.redirect(302,path+'/');
+  }
 
   @Post('auth/password')
   @HttpCode(200)
   async updatePassword(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() body:unknown) {
     const user=await this.actor(req);
     await this.identity.changePassword(user,passwordChange.parse(body));
-    res.clearCookie(cookie,cookieOptions());
+    clearSessionCookies(res);
     return {ok:true};
   }
 
@@ -721,7 +747,7 @@ export class Api {
   async logout(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     const user = await this.actor(req);
     await this.identity.logout(token(req)!,user.login);
-    res.clearCookie(cookie,cookieOptions());
+    clearSessionCookies(res);
     return { ok:true };
   }
 

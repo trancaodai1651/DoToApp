@@ -6,10 +6,11 @@
 	admin off
 }
 (automation_gate) {
-	# DotoApp administrators only. A non-2xx answer (401/403) is returned to the client as is.
+	# DotoApp administrators only. A non-2xx answer is returned to the client as is: 302 to
+	# /api/auth/automation when the path cookie is missing, 401/403 otherwise.
 	# Do not add handle_response here: a custom route for 401 let requests through in testing.
 	forward_auth {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
-		uri /api/auth/automation-gate
+		uri /api/auth/automation-gate?app={args[0]}
 		lb_policy first
 		lb_try_duration 2s
 	}
@@ -36,14 +37,14 @@ http://:8430 {
 	redir /OpenClaw /OpenClaw/ 308
 	# n8n runs with N8N_PATH=/n8n/ and expects the prefix stripped.
 	handle_path /n8n/* {
-		import automation_gate
+		import automation_gate n8n
 		reverse_proxy 127.0.0.1:18401 127.0.0.1:18402 {
 			import automation_upstream
 		}
 	}
 	# OpenClaw serves its Control UI under gateway.controlUi.basePath=/OpenClaw itself.
 	handle /OpenClaw/* {
-		import automation_gate
+		import automation_gate OpenClaw
 		reverse_proxy 127.0.0.1:18411 127.0.0.1:18412 {
 			import automation_upstream
 		}

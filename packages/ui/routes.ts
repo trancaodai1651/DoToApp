@@ -7,6 +7,8 @@ export const screenPaths = {
 } as const;
 
 export type Screen=keyof typeof screenPaths;
+// Full-page n8n and OpenClaw: the API issues their path cookie, then redirects to /n8n/ or /OpenClaw/.
+export const automationEntry=(name:string)=>'/api/auth/automation?app='+encodeURIComponent(name);
 export const productTabs={
   'Sản phẩm từ shop':'/san-pham', 'Danh mục SKU':'/san-pham/sku', 'Bản nháp nhiều sàn':'/san-pham/ban-nhap',
 } as const;

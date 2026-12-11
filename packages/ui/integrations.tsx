@@ -2,7 +2,7 @@ import { useEffect,useState } from 'react';
 import { api } from './api.js';
 import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 import { activeIntegrationConsole,type ClusterOverview,type IntegrationName,type IntegrationStatus } from '../contracts/infrastructure.js';
-import { screenPaths } from './routes.js';
+import { automationEntry } from './routes.js';
 
 type Machine={node:Igam3Id;services:IntegrationStatus[]};
 const names={n8n:'n8n',openclaw:'OpenClaw'} as const;
@@ -61,7 +61,7 @@ export function Integrations({go}:{go?:((path:string)=>void) | undefined}) {
       const ready=hosts.some(host=>host.services.some(service=>service.name===name&&service.ready&&service.writer));
       return <section className="studio-card" key={name}>
         <div className="studio-card-head"><h3>{names[name]}</h3>
-          {go&&ready&&!switching&&<a className="button-link primary" href={screenPaths[names[name]]+'/'}>Mở {names[name]}</a>}</div>
+          {go&&ready&&!switching&&<a className="button-link primary" href={automationEntry(names[name])}>Mở {names[name]}</a>}</div>
         <div className="wireless-content">{igam3Hosts.map(host=>{
           const service=hosts.find(item=>item.node===host.id)?.services.find(item=>item.name===name);
           const primary=cluster?.nodes[host.id].role==='primary';
