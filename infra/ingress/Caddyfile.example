@@ -56,7 +56,8 @@ http://:8430 {
 # A Caddy in a Docker bridge container cannot reach Serve on its own host: there the local hops
 # use the bridge proxy from infra/ingress/install-automation-bridge.sh instead
 # (reverse_proxy GATEWAY:18502 for n8n and GATEWAY:18512 for OpenClaw).
-http://127.0.0.1:18401 {
+# Matches every Host: requests keep the public hostname.
+http://:18401 {
 	bind 127.0.0.1
 	reverse_proxy https://{$DOTOAPP_LOCAL_TS}:8443 {
 		header_up Host {http.request.host}
@@ -64,7 +65,8 @@ http://127.0.0.1:18401 {
 		flush_interval -1
 	}
 }
-http://127.0.0.1:18402 {
+# Matches every Host: requests keep the public hostname.
+http://:18402 {
 	bind 127.0.0.1
 	reverse_proxy https://{$DOTOAPP_PEER_TS}:8443 {
 		header_up Host {http.request.host}
@@ -72,7 +74,8 @@ http://127.0.0.1:18402 {
 		flush_interval -1
 	}
 }
-http://127.0.0.1:18411 {
+# Matches every Host: requests keep the public hostname.
+http://:18411 {
 	bind 127.0.0.1
 	reverse_proxy https://{$DOTOAPP_LOCAL_TS}:8444 {
 		header_up Host {http.request.host}
@@ -80,7 +83,8 @@ http://127.0.0.1:18411 {
 		flush_interval -1
 	}
 }
-http://127.0.0.1:18412 {
+# Matches every Host: requests keep the public hostname.
+http://:18412 {
 	bind 127.0.0.1
 	reverse_proxy https://{$DOTOAPP_PEER_TS}:8444 {
 		header_up Host {http.request.host}

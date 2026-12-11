@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## n8n và OpenClaw trên tên miền riêng ngày 11/12/2026
+
+- n8n chuyển sang `https://n8n.cloud09.id.vn/`, OpenClaw sang `https://openclaw.cloud09.id.vn/`, cả hai ở gốc tên miền và dùng chung tunnel `c888c515…` với DoToApp. Connector của tunnel chạy trên cả A và B. `/n8n` và `/OpenClaw` trên doto.cloud09.id.vn chuyển 308 sang tên miền mới. Cổng cookie theo đường đã được gỡ. Hai dịch vụ giữ đăng nhập riêng, nên bật Cloudflare Access cho hai hostname. [Runbook tích hợp](runbooks/automation-integrations.md)
+- Nguyên nhân trang trắng ở `/n8n/` và `/OpenClaw/`: site nội bộ của Caddy được khai báo `http://127.0.0.1:184xx`, nên chỉ nhận Host `127.0.0.1`. Request thật mang Host công khai, không khớp site nào, và Caddy trả 200 rỗng. Các lần thử trước gọi bằng `127.0.0.1` nên không lộ lỗi. Đã đổi sang `http://:184xx` kèm `bind 127.0.0.1`. Với Host thật, A và B đều trả HTML, JS, REST và `/healthz` của n8n và OpenClaw kèm nội dung.
+- Release `5dcd8aabb2176df3579c06dfb479312625023cf9` (archive SHA-256 `312f15abf1b54b3de1911cf4d6d3925e03e5a5ec94df7836376ac0e00367cde1`, [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48762621748)) chạy trên A và B. `pnpm test` với PostgreSQL riêng đạt 33 bài. n8n trên A trả `BASE_PATH='/'`, OpenClaw không còn `basePath` và có origin mới.
+- **Chờ:** thêm hai Public Hostname (`HTTP api:8080`) vào tunnel trên Cloudflare. Sau đó cần kiểm qua Internet và thử dừng lần lượt từng connector.
+
 ## n8n và OpenClaw toàn trang trên domain ngày 11/12/2026
 
 - `/n8n/` và `/OpenClaw/` trên domain mở giao diện gốc đầy đủ, không còn khung trong DoToApp. Caddy chặn bằng phiên quản trị DoToApp, bỏ cookie DoToApp và chuyển tới Tailscale Serve của máy có dịch vụ trả `/healthz`. n8n dùng `N8N_PATH=/n8n/` với tiền tố được bỏ ở proxy, OpenClaw dùng `basePath` `/OpenClaw`. [Runbook tích hợp](runbooks/automation-integrations.md)
