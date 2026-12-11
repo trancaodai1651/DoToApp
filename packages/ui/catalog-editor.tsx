@@ -68,9 +68,9 @@ function AddImage({change,disabled,onBusy}:{change:(value:string)=>void;disabled
   </div>;
 }
 
-export function CatalogEditor({draft,source,title,description,shops,onSaved,onArchive,compareLink}:{
+export function CatalogEditor({draft,source,title,description,shops,onSaved,onArchive,compareLink,publishLink}:{
   draft?:CatalogDraft;source?:CatalogListing;title?:string;description?:string;shops:DraftShop[];
-  onSaved:(id:string,title:string)=>void;onArchive?:(version:number)=>void;compareLink?:ReactNode;
+  onSaved:(id:string,title:string,version:number)=>void;onArchive?:(version:number)=>void;compareLink?:ReactNode;publishLink?:ReactNode;
 }) {
   const [version,setVersion]=useState(draft?.version),[id]=useState(()=>draft?.id??crypto.randomUUID());
   const [name,setName]=useState(draft?.title??title??''),[summary,setSummary]=useState(draft?.description??description??'');
@@ -110,7 +110,8 @@ export function CatalogEditor({draft,source,title,description,shops,onSaved,onAr
     mutation.current=true;setBusy(true);
     try {
       const saved=await api<{id:string;version?:number}>(version?'/marketplace/product-drafts/edit':'/marketplace/product-drafts',result.data);
-      setVersion(saved.version??1);setMessage('Đã lưu bản nháp sản phẩm.');onSaved(saved.id,result.data.title);
+      const nextVersion=saved.version??1;
+      setVersion(nextVersion);setMessage('Đã lưu bản nháp sản phẩm.');onSaved(saved.id,result.data.title,nextVersion);
     } catch(reason) {
       setError(reason instanceof ApiError&&reason.status===409?reason.message+' Sao chép nội dung đang sửa trước khi tải lại.':(reason as Error).message);
     } finally {mutation.current=false;setBusy(false);}
@@ -119,7 +120,7 @@ export function CatalogEditor({draft,source,title,description,shops,onSaved,onAr
   return <form className="catalog-layout" onSubmit={submit}>
     <nav className="panel catalog-nav" aria-label="Các mục chi tiết sản phẩm">
       {sections.map(([id,label])=><button type="button" key={id} onClick={()=>document.getElementById(id)?.scrollIntoView({behavior:'smooth'})}>{label}</button>)}
-      {compareLink}
+      {compareLink}{publishLink}
     </nav>
     <div className="catalog-main">
       <Panel id="thong-tin" title="Thông tin cơ bản">

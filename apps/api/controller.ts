@@ -28,6 +28,8 @@ import { mediaAction,mediaLink } from '../../packages/contracts/media-player.js'
 import { audit,type Database } from './db.js';
 import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
+import { TikTokProductUpdates } from './tiktok-product-updates.js';
+import { tiktokProductAction,tiktokProductClose,tiktokProductPreview } from '../../packages/contracts/tiktok-product-update.js';
 import { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,readOrderNotices,saveCompetitor,removeCompetitor } from '../../packages/contracts/commerce.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
@@ -73,7 +75,8 @@ export class Api {
     @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess,
     @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs,
     @Inject(ShopBrowser) private readonly shopBrowser:ShopBrowser,
-    @Inject(Commerce) private readonly commerce:Commerce) {}
+    @Inject(Commerce) private readonly commerce:Commerce,
+    @Inject(TikTokProductUpdates) private readonly tiktokUpdates:TikTokProductUpdates) {}
 
   private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
@@ -150,6 +153,37 @@ export class Api {
   async marketplaceDraftDetail(@Req() req:Request,@Query('id') id:unknown) {
     const user=await this.actor(req,admin);
     return this.commerce.draftDetail(user.login,z.uuid().parse(id));
+  }
+
+  @Get('marketplace/tiktok-product-update')
+  async tiktokProductUpdate(@Req() req:Request,@Query('draftId') draftId:unknown) {
+    const user=await this.actor(req,admin);
+    return this.tiktokUpdates.state(user.login,z.uuid().parse(draftId));
+  }
+
+  @Post('marketplace/tiktok-product-update/preview')
+  async previewTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.tiktokUpdates.preview(user.login,tiktokProductPreview.parse(body));
+  }
+
+  @Post('marketplace/tiktok-product-update/confirm')
+  async confirmTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.tiktokUpdates.confirm(user.login,tiktokProductAction.parse(body).id);
+  }
+
+  @Post('marketplace/tiktok-product-update/recheck')
+  async recheckTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    return this.tiktokUpdates.recheck(user.login,tiktokProductAction.parse(body).id);
+  }
+
+  @Post('marketplace/tiktok-product-update/close')
+  async closeTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,admin);
+    const {id,evidence}=tiktokProductClose.parse(body);
+    return this.tiktokUpdates.close(user.login,id,evidence);
   }
 
   @Post('marketplace/competitor')

@@ -25,6 +25,15 @@ export async function assertNoTransfer(client:PoolClient,sku:string,platform:str
   if (conflict.rowCount) throw new RuleError('SKU đang có chuyển phân bổ cần hoàn tất hoặc đối soát.');
 }
 
+export async function assertNoTikTokInventoryWrite(client:PoolClient,sku:string,platform:string,shop:string) {
+  if(platform!=='TIKTOK_SHOP') return;
+  const result=await client.query(`SELECT 1 FROM tiktok_product_updates u WHERE u.shop=$1
+    AND u.state IN ('READY','SUBMITTING','VERIFY_READY','VERIFYING','NEEDS_RECONCILIATION')
+    AND COALESCE(u.result->'fields'->>'quantity','')<>'MATCH'
+    AND EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(u.plan->'quantity','[]'::jsonb)) q WHERE q->>'sku'=$2) LIMIT 1`,[shop,sku]);
+  if(result.rowCount) throw new RuleError('SKU đang có yêu cầu cập nhật số lượng TikTok Shop cần hoàn tất hoặc đối soát.');
+}
+
 function available(row: Stock) {
   return unallocated({
     onHand: row.on_hand, orders: row.held_orders, campaigns: row.held_campaigns,
@@ -161,6 +170,7 @@ export class Inventory {
         [input.sku,input.platform,input.shop]);
       const old = rows[0]?.free ?? 0;
       await assertNoTransfer(client,input.sku,input.platform,input.shop);
+      await assertNoTikTokInventoryWrite(client,input.sku,input.platform,input.shop);
       const age = Date.now() - Date.parse(input.observedAt);
       if (age < 0 || age > 86_400_000) throw new RuleError('Cần bằng chứng kiểm tra phân bổ trong 24 giờ qua.');
       if (input.quantity > old && input.quantity-old > available(row))

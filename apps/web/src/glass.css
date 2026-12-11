@@ -193,6 +193,14 @@ form label {color:#dce8ff}
 .catalog-check {align-self:end;display:flex;gap:6px;align-items:center}
 .catalog-check input {width:auto}
 .catalog-own-row {background:#a9c3ff13}
+.tiktok-update-fields {display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0}
+.tiktok-update-result {margin-top:16px;padding-top:8px;border-top:1px solid var(--line)}
+.tiktok-update-result ul {padding-left:1.4em}
+.tiktok-update-result .table-scroll {margin:12px 0;border:1px solid var(--line);border-radius:9px}
+.tiktok-update-result td {min-width:145px;max-width:440px;overflow-wrap:anywhere}
+.tiktok-update-result .catalog-check,.tiktok-update-result .row-actions {margin:10px 0}
+.tiktok-preview-images {min-width:135px;margin:0;gap:6px}
+.tiktok-preview-images img {width:62px;border-radius:5px}
 @media(max-width:900px) {
   .catalog-layout {display:block}
   .catalog-nav {position:static;display:flex;flex-wrap:wrap}

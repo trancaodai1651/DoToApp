@@ -19,6 +19,7 @@ type Member={login:string;role:'ADMIN'|'OPERATOR'|'VIEWER'};
 type Row=Record<string,unknown>;
 const CatalogEditor=lazy(()=>import('./catalog-editor.js').then(module=>({default:module.CatalogEditor})));
 const CatalogCompetitors=lazy(()=>import('./catalog-competitors.js').then(module=>({default:module.CatalogCompetitors})));
+const TikTokUpdate=lazy(()=>import('./tiktok-product-update.js').then(module=>({default:module.TikTokUpdate})));
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
@@ -203,7 +204,7 @@ function CreateCatalogProduct({source,title,description,compareLink,saved}:{sour
 function CatalogDraftPage({id,compare,base,sourcePage,go,revision,archive}:{id:string;compare:boolean;base:string;sourcePage?:ReactNode}&
   Pick<CatalogPageProps,'go'|'revision'|'archive'>) {
   const draft=useData<CatalogDraft>('/marketplace/product-draft?'+new URLSearchParams({id}),revision);
-  const [savedTitle,setSavedTitle]=useState('');
+  const [saved,setSaved]=useState<{title:string;version:number}>();
   if(draft.pending) return <p>Đang tải bản nháp sản phẩm…</p>;
   if(draft.error||!draft.data) return <p className="error" role="alert">{draft.error??'Không có chi tiết bản nháp.'}</p>;
   const data=draft.data;
@@ -211,12 +212,15 @@ function CatalogDraftPage({id,compare,base,sourcePage,go,revision,archive}:{id:s
   return <>
     <div className="catalog-breadcrumb"><PageLink to={sourcePage?screenPaths['Sản phẩm']:productTabs['Bản nháp nhiều sàn']} go={go}>
       {sourcePage?'Sản phẩm từ shop':'Bản nháp nhiều sàn'}</PageLink><span aria-hidden="true">/</span> Chi tiết sản phẩm</div>
-    <div className="page-title"><div><h1>{savedTitle||data.title}</h1><p>Bản nháp DotoApp</p></div>
+    <div className="page-title"><div><h1>{saved?.title??data.title}</h1><p>Bản nháp DotoApp</p></div>
       {data.source&&!sourcePage&&<PageLink className="button-link" to={listingPath(data.source)} go={go}>Sản phẩm trên shop</PageLink>}</div>
     {sourcePage}
-    <CatalogEditor draft={data} shops={[]} onSaved={(_id,title)=>setSavedTitle(title)}
-      onArchive={version=>archive(savedTitle?{...data,title:savedTitle}:data,version)}
-      compareLink={<PageLink className="button-link" to={competitorPath(base)} go={go}>So sánh đối thủ</PageLink>}/>
+    <CatalogEditor draft={data} shops={[]} onSaved={(_id,title,version)=>setSaved({title,version})}
+      onArchive={version=>archive(saved?{...data,title:saved.title}:data,version)}
+      compareLink={<PageLink className="button-link" to={competitorPath(base)} go={go}>So sánh đối thủ</PageLink>}
+      publishLink={data.source?.platform==='TIKTOK_SHOP'&&<button type="button" onClick={()=>document.getElementById('tiktok-publish')?.scrollIntoView({behavior:'smooth'})}>
+        Cập nhật TikTok Shop</button>}/>
+    {data.source?.platform==='TIKTOK_SHOP'&&<TikTokUpdate draftId={data.id} version={Math.max(saved?.version??0,data.version)}/>}
   </>;
 }
 

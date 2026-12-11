@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { transferInput, transferUpdate } from '../../packages/contracts/index.js';
 import { audit, transaction, type Database } from './db.js';
 import { RuleError } from './fault.js';
-import { assertNoTransfer,stockLock } from './inventory.js';
+import { assertNoTikTokInventoryWrite,assertNoTransfer,stockLock } from './inventory.js';
 
 export class Transfers {
   constructor(private readonly pool: Database) {}
@@ -18,6 +18,8 @@ export class Transfers {
       const {sku,source,destination,quantity,evidence}=input;
       await assertNoTransfer(client,sku,source.platform,source.shop);
       await assertNoTransfer(client,sku,destination.platform,destination.shop);
+      await assertNoTikTokInventoryWrite(client,sku,source.platform,source.shop);
+      await assertNoTikTokInventoryWrite(client,sku,destination.platform,destination.shop);
       const {rows}=await client.query(`SELECT a.free, s.on_hand >= s.safety+s.held_orders+s.held_campaigns+s.in_transfer+
         (SELECT sum(free) FROM allocations WHERE sku=s.sku) AS adequate
         FROM allocations a JOIN stock s USING(sku) WHERE a.sku=$1 AND a.platform=$2 AND a.shop=$3`,

@@ -11,4 +11,4 @@
 
 Mở **So sánh đối thủ** trong chi tiết sản phẩm. Các liên kết tìm kiếm mở kết quả công khai để chọn sản phẩm cần kiểm. Sau khi lưu bản nháp, thêm gian hàng, hạng mục, liên kết gốc, ngày quan sát và số liệu có thể xác minh. Chọn **Đã đối chiếu là cùng sản phẩm** khi mẫu và quy cách tương ứng. Bộ lọc **Cùng hạng mục** so khớp hạng mục đã nhập. Cột chênh lệch tính giá niêm yết đối thủ trừ giá niêm yết dự kiến của bản nháp. Để trống số liệu chưa quan sát được.
 
-Thao tác **Lưu bản nháp** ghi vào DotoApp. Để đối soát số lượng bán trên sàn, dùng luồng quản lý kho và xác minh theo [phạm vi kết nối shop](../shop-browser-sync.md).
+Thao tác **Lưu bản nháp** ghi vào DotoApp. Bản nháp liên kết sản phẩm TikTok có thao tác **Cập nhật TikTok Shop** sau khi shop cấp quyền Partner Center. [Runbook cập nhật TikTok Shop](tiktok-product-update.md)

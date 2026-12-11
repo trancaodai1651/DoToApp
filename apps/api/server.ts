@@ -21,6 +21,7 @@ import { FileAccess } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
 import { ShopBrowser } from './shop-browser.js';
 import { Commerce } from './commerce.js';
+import { TikTokProductUpdates } from './tiktok-product-updates.js';
 import { isPagePath } from '../../packages/ui/routes.js';
 
 @Catch()
@@ -58,6 +59,7 @@ export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../
       {provide:Pilots,useValue:new Pilots(pool)},
       {provide:ShopBrowser,useValue:new ShopBrowser(pool,hostOps)},
       {provide:Commerce,useValue:new Commerce(pool)},
+      {provide:TikTokProductUpdates,useValue:new TikTokProductUpdates(pool)},
     ],
   })
   class AppModule {}

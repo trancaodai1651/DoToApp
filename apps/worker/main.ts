@@ -4,9 +4,11 @@ import { Jobs } from '../api/jobs.js';
 import { HostOps } from '../api/host-ops.js';
 import { FolderSyncs } from '../api/folder-syncs.js';
 import { readPeerUsbApps } from './usb-app-feed.js';
+import { TikTokProductUpdates } from '../api/tiktok-product-updates.js';
 
 const pool = database();
 const jobs = new Jobs(pool);
+const tiktokUpdates=new TikTokProductUpdates(pool);
 const owner = `${process.env.NODE_ID ?? 'local'}:${process.pid}`;
 let draining = false;
 let nextMaintenance=0;
@@ -34,6 +36,13 @@ const replication=(async ()=>{
     await delay(3000,undefined,{signal:syncShutdown.signal}).catch(()=>undefined);
   }
 })();
+const productWrites=(async ()=>{
+  while(!syncShutdown.signal.aborted) {
+    try {await tiktokUpdates.work();}
+    catch {console.error('Worker chưa xử lý được hàng đợi cập nhật TikTok Shop.');}
+    await delay(2000,undefined,{signal:syncShutdown.signal}).catch(()=>undefined);
+  }
+})();
 try {
   while (!draining) {
     try {
@@ -59,6 +68,7 @@ try {
   stop();
   await closeShopBrowser?.();
   await replication;
+  await productWrites;
   await usbApps;
   await pool.end();
 }

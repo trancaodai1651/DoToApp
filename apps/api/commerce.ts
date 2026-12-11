@@ -122,8 +122,10 @@ export class Commerce {
   async archiveDraft(actor:string,{id,version}:DraftArchive) {
     return transaction(this.db,async client=>{
       const removed=await client.query(`UPDATE marketplace_product_drafts SET archived_at=now(),version=version+1,updated_at=now()
-        WHERE id=$1 AND actor=$2 AND version=$3 AND archived_at IS NULL`,[id,actor,version]);
-      if (!removed.rowCount) throw new RuleError('Bản nháp đã thay đổi hoặc đã được xóa. Hãy tải lại danh sách.',409);
+        WHERE id=$1 AND actor=$2 AND version=$3 AND archived_at IS NULL AND NOT EXISTS (
+          SELECT 1 FROM tiktok_product_updates u WHERE u.draft_id=$1 AND u.state IN
+          ('READY','SUBMITTING','VERIFY_READY','VERIFYING','PENDING_REVIEW','NEEDS_RECONCILIATION'))`,[id,actor,version]);
+      if (!removed.rowCount) throw new RuleError('Bản nháp đã thay đổi, đã được xóa hoặc còn yêu cầu TikTok đang xử lý.',409);
       await audit(client,actor,'MARKETPLACE_DRAFT_ARCHIVED',id);
       return {id,archived:true};
     });

@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Cập nhật sản phẩm TikTok Shop ngày 11/12/2026
+
+- Bản nháp liên kết SKU trên TikTok Shop có mục **Cập nhật TikTok Shop**. Luồng chọn trường → xem trước trước/sau → xác nhận → gửi một lần → đọc lại kiểm từng trường. Nội dung khớp trong bản đang duyệt được báo riêng. Nếu phản hồi gửi bị gián đoạn, DotoApp đọc đối chiếu và chỉ cho kiểm lại bằng yêu cầu đọc.
+- Migration `022` lưu ảnh chụp của lần xác nhận, phiên bản, đích shop/sản phẩm, trạng thái và kết quả đối chiếu. Tăng số lượng cần ánh xạ SKU kho riêng, tồn đã phân bổ đủ, bản nhập đơn mới đã đối soát và bằng chứng của quản trị. Shop Việt Nam cần ứng dụng TikTok Partner Center đã được duyệt. A/B hiện chưa có cấu hình quyền ghi. [Runbook cập nhật TikTok Shop](runbooks/tiktok-product-update.md)
+
 ## URL riêng, chỉnh sửa sản phẩm và đối chiếu đối thủ ngày 11/12/2026
 
 - Mỗi mục điều hướng, tab Sản phẩm và Kho & Đơn, chi tiết sản phẩm và trang so sánh đều có đường dẫn riêng. Trang trực tiếp và tải lại dùng cùng phiên đăng nhập. Các đường dẫn API và tệp thiếu giữ mã 404.
