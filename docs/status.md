@@ -2,8 +2,10 @@
 
 ## Cập nhật sản phẩm TikTok Shop ngày 11/12/2026
 
-- Bản nháp liên kết SKU trên TikTok Shop có mục **Cập nhật TikTok Shop**. Luồng chọn trường → xem trước trước/sau → xác nhận → gửi một lần → đọc lại kiểm từng trường. Nội dung khớp trong bản đang duyệt được báo riêng. Nếu phản hồi gửi bị gián đoạn, DotoApp đọc đối chiếu và chỉ cho kiểm lại bằng yêu cầu đọc.
+- Bản nháp liên kết sản phẩm TikTok Shop có mục **Cập nhật TikTok Shop**. Luồng chọn trường → xem bảng trước và sau → xác nhận → gửi một lần → đọc lại kiểm từng trường. Nội dung khớp trong bản đang duyệt được báo riêng. Nếu phản hồi gửi bị gián đoạn, DotoApp đọc đối chiếu và chỉ cho kiểm lại bằng yêu cầu đọc.
 - Migration `022` lưu ảnh chụp của lần xác nhận, phiên bản, đích shop/sản phẩm, trạng thái và kết quả đối chiếu. Tăng số lượng cần ánh xạ SKU kho riêng, tồn đã phân bổ đủ, bản nhập đơn mới đã đối soát và bằng chứng của quản trị. Shop Việt Nam cần ứng dụng TikTok Partner Center đã được duyệt. A/B hiện chưa có cấu hình quyền ghi. [Runbook cập nhật TikTok Shop](runbooks/tiktok-product-update.md)
+- Edge đã kiểm trạng thái thiếu quyền và luồng xem trước, xác nhận, chờ duyệt, đọc lại trên dữ liệu tổng hợp. PostgreSQL kiểm hủy quyền trước khi tải ảnh, hai worker lấy cùng yêu cầu, phản hồi ghi bị mất và tồn thay đổi sau khi đã đọc lại khớp. Typecheck, build và Cargo đạt. `pnpm test` cục bộ đạt 31/38, bảy bài Linux bỏ qua trên Windows.
+- Release `c58c42165cf2e81b8e087af627c3eeafef45fbfa` chạy trên A, B và domain với SHA-256 `c75fd38babc0b23b4343fbbf621ae868027e0a30111c3f4ee94ade9f9786b414`. Đã đối chiếu checksum bản sao nền 02:30 trên B trước khi chạy migration. Linux CI đạt 33/33. Domain trả 200 cho 28 đường dẫn giao diện và 401 cho API tra trạng thái, xác nhận cập nhật khi chưa đăng nhập. Đã kiểm writer có migration `022`, không có yêu cầu nào đã xác nhận và quyền ghi đang tắt. Ghi thật và xác minh trên shop phát triển chờ chủ shop cấp quyền. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48696609732)
 
 ## URL riêng, chỉnh sửa sản phẩm và đối chiếu đối thủ ngày 11/12/2026
 
