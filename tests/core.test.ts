@@ -13,6 +13,7 @@ import { makeApp } from '../apps/api/server.js';
 import { Jobs } from '../apps/api/jobs.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
+import { observationOrderState } from '../packages/adapters/tiktok-observations.js';
 import { draftPath,isPagePath,listingPath,orderPage,orderPath,productPage } from '../packages/ui/routes.js';
 
 test('URL sản phẩm có thể mở trực tiếp và không bắt nhầm tuyến API hoặc tài nguyên',()=>{
@@ -23,6 +24,8 @@ test('URL sản phẩm có thể mở trực tiếp và không bắt nhầm tuy�
   const order={platform:'TIKTOK_SHOP',shop:'Shop A & B',order_id:'ORD/0001'};
   assert.deepEqual(orderPage(orderPath(order)),order);
   assert.ok(isPagePath(orderPath(order)));
+  assert.equal(observationOrderState('Đang chờ vận chuyển'),'PENDING_SHIPMENT');
+  assert.equal(observationOrderState('Đang chờ gửi hàng'),'PENDING_SHIPMENT');
   for(const page of ['/kho-don/tu-san/','/san-pham/sku',path,draftPath(draft)+'/doi-thu']) assert.ok(isPagePath(page));
   for(const page of ['/api/san-pham','/assets/san-pham.js','/san-pham/shop/SHOPEE/%99/1','/san-pham/khong-ton-tai']) assert.ok(!isPagePath(page));
 });

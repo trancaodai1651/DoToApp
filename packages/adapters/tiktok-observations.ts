@@ -27,7 +27,7 @@ export function observationOrderState(text:string):ObservedOrderState {
   if (/^(?:đã hủy|đã huỷ|đã bị hủy|canceled|cancelled)(?:$|\s)/.test(value)) return 'CANCELLED';
   if (/^(?:đã giao|đã hoàn tất|đã hoàn thành|hoàn thành|delivered|completed)(?:$|\s)/.test(value)) return 'DELIVERED';
   if (/^(?:đang vận chuyển|đã vận chuyển|đang giao|đang trung chuyển|đã gửi|đã bàn giao|in transit|shipped)(?:$|\s)/.test(value)) return 'IN_TRANSIT';
-  if (/^(?:chờ vận chuyển|chờ gửi|cần gửi|cần vận chuyển|chờ xác nhận|(?:đang )?chờ lấy hàng|chờ bàn giao|to ship|awaiting shipment|awaiting collection|ready to ship)(?:$|\s)/.test(value)) return 'PENDING_SHIPMENT';
+  if (/^(?:(?:đang )?chờ vận chuyển|đang chờ gửi hàng|chờ gửi|cần gửi|cần vận chuyển|chờ xác nhận|(?:đang )?chờ lấy hàng|chờ bàn giao|to ship|awaiting shipment|awaiting collection|ready to ship)(?:$|\s)/.test(value)) return 'PENDING_SHIPMENT';
   if (/^(?:chờ xử lý|đang xử lý|chờ thanh toán|pending|unpaid|on hold)(?:$|\s)/.test(value)) return 'PENDING';
   return 'UNKNOWN';
 }
