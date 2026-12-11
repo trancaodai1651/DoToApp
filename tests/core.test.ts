@@ -15,7 +15,25 @@ import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
 import { observationOrderState } from '../packages/adapters/tiktok-observations.js';
 import { draftPath,isPagePath,listingPath,orderPage,orderPath,productPage } from '../packages/ui/routes.js';
-import { reconcileRejoin,rejoinFailureMessage,rejoinLimitMs,type ClusterOverview,type SwitchProgress } from '../packages/contracts/infrastructure.js';
+import { activeIntegrationConsole,privateConsoleUrl,reconcileRejoin,rejoinFailureMessage,rejoinLimitMs,type ClusterOverview,type IntegrationStatus,type SwitchProgress } from '../packages/contracts/infrastructure.js';
+
+test('Giao diện tích hợp theo máy ghi duy nhất và không mở qua Funnel',()=>{
+  const host='alpha.example.ts.net';
+  const route=host+':8443';
+  const serve={TCP:{8443:{HTTPS:true}},Web:{[route]:{Handlers:{'/':{Proxy:'http://127.0.0.1:5678'}}}}};
+  const url=privateConsoleUrl('n8n',host+'.',serve);
+  assert.equal(url,'https://'+route+'/');
+  assert.equal(privateConsoleUrl('n8n',host,{...serve,AllowFunnel:{[route]:true}}),undefined);
+  assert.equal(privateConsoleUrl('openclaw',host,serve),undefined);
+  assert.equal(privateConsoleUrl('n8n','alpha.example.org',serve),undefined);
+  const running:IntegrationStatus={name:'n8n',ready:true,state:'running',writer:true,consoleUrl:url};
+  const stopped:IntegrationStatus={name:'n8n',ready:false,state:'stopped',writer:false};
+  assert.equal(activeIntegrationConsole('n8n',[{services:[running]},{services:[stopped]}]),url);
+  const other={...running,consoleUrl:'https://beta.example.ts.net:8443/'};
+  assert.equal(activeIntegrationConsole('n8n',[{services:[stopped]},{services:[other]}]),other.consoleUrl);
+  assert.equal(activeIntegrationConsole('n8n',[{services:[running]},{services:[other]}]),undefined);
+  assert.equal(activeIntegrationConsole('n8n',[{services:[{...running,writer:false}]}]),undefined);
+});
 
 test('Chuyển PostgreSQL theo trạng thái standby thực tế sau khi mất phản hồi',()=>{
   const job:SwitchProgress={target:'backup',from:'master',phase:'rejoining',at:'2026-12-11T00:00:00.000Z',message:'Đang đồng bộ'};

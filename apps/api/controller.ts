@@ -535,7 +535,7 @@ export class Api {
     await this.actor(req,admin);
     const nodes=clusterNode.options;
     return Promise.all(nodes.map(async node=>({node,services:await Promise.all(integrationName.options.map(async name=>{
-      try {return await this.hostOps.json(node,'/integration?name='+name,undefined,{timeout:3500});}
+      try {return await this.hostOps.json(node,'/integration?name='+name,undefined,{timeout:5500});}
       catch {return {name,state:'unavailable',ready:false};}
     }))})));
   }

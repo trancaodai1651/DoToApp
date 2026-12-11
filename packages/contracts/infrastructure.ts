@@ -40,7 +40,32 @@ export function reconcileRejoin(job:SwitchProgress|null,nodes:ClusterOverview['n
 export const integrationName=z.enum(['n8n','openclaw']);
 export const integrationAction=z.object({action:z.enum(['start','stop'])}).strict();
 export type IntegrationName=z.infer<typeof integrationName>;
-export type IntegrationStatus={name:IntegrationName;state:'running'|'starting'|'stopping'|'stopped'|'failed'|'unavailable';ready:boolean};
+export const integrationPorts={n8n:{local:5678,https:8443},openclaw:{local:18789,https:8444}} as const;
+export type IntegrationStatus={name:IntegrationName;state:'running'|'starting'|'stopping'|'stopped'|'failed'|'unavailable';ready:boolean;
+  writer?:boolean;consoleUrl?:string};
+
+export function privateConsoleUrl(name:IntegrationName,dnsName:string,config:unknown) {
+  const host=dnsName.toLowerCase().replace(/\.$/,'');
+  const {https,local}=integrationPorts[name];
+  if (!/^(?:[a-z0-9-]+\.){2,}ts\.net$/.test(host)) return;
+  const entry=host+':'+https;
+  const shape=z.object({
+    TCP:z.record(z.string(),z.object({HTTPS:z.boolean().optional()})),
+    Web:z.record(z.string(),z.object({Handlers:z.record(z.string(),z.object({Proxy:z.string().optional()}))})),
+    AllowFunnel:z.record(z.string(),z.boolean()).optional(),
+  }).safeParse(config);
+  if (!shape.success) return;
+  const {TCP,Web,AllowFunnel}=shape.data;
+  if (TCP[String(https)]?.HTTPS!==true||AllowFunnel?.[entry]||
+      Web[entry]?.Handlers['/']?.Proxy!=='http://127.0.0.1:'+local) return;
+  return 'https://'+entry+'/';
+}
+
+export function activeIntegrationConsole(name:IntegrationName,hosts:{services:IntegrationStatus[]}[]) {
+  const ready=hosts.flatMap(host=>host.services).filter(service=>service.name===name&&service.ready);
+  const only=ready[0];
+  return ready.length===1&&only?.writer?only.consoleUrl:undefined;
+}
 export type HardwareSnapshot={
   at:string; disks:{device:string;model:string;size:number;transport:string;temperature?:number;wear?:number;
     mediaErrors?:number;hours?:number;health:'passed'|'failed'|'unavailable'}[];
