@@ -4,6 +4,7 @@
 
 - Điều 14 của điều khoản nhà bán hàng TikTok Shop Việt Nam yêu cầu TikTok chấp thuận rõ ràng bằng văn bản khi dùng phương tiện tự động để truy cập nền tảng. Chủ shop xác nhận chưa có chấp thuận. Chưa thực hiện thao tác Playwright trên Seller Center thật. [Điều khoản nhà bán hàng TikTok Shop Việt Nam](https://seller-vn.tiktok.com/university/essay?knowledge_id=2581017870255874)
 - Thêm kiểm thử Playwright trên web DotoApp cục bộ. Edge xác nhận trạng thái chưa cấp quyền, bảng xem trước ảnh, tiêu đề, mô tả và số lượng SKU, bước xác nhận, kết quả đang duyệt và đọc lại. Bài kiểm chỉ kết nối ứng dụng cục bộ và dùng PostgreSQL riêng.
+- `pnpm check` và `pnpm build` đạt. `pnpm test` trên Windows đạt 32/39, bảy bài dành cho Linux bỏ qua. Linux CI đạt 34/34, gồm bài Playwright qua Chromium. Commit `8180f15` bổ sung kiểm thử và tài liệu. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48698234853)
 
 ## Cập nhật sản phẩm TikTok Shop ngày 11/12/2026
 
