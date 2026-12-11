@@ -139,6 +139,14 @@ test('TikTok chỉ gửi sau xác nhận và đọc lại ảnh, nội dung đan
     assert.equal(live.skus[0]!.inventory[0]!.quantity,5);
     const allocations=await db.query(`SELECT free FROM allocations WHERE shop=$1 ORDER BY sku`,[shop]);
     assert.deepEqual(allocations.rows.map(row=>row.free),[8,8]);
+
+    await db.query(`UPDATE marketplace_product_drafts SET title='Tiêu đề đã được sửa sau lượt trước',version=4 WHERE id=$1`,[draftId]);
+    const revoked=await updates.preview(actor,{draftId,version:4,fields:['title','images']});
+    await updates.confirm(actor,revoked.id);
+    await db.query('UPDATE accounts SET active=false WHERE login=$1',[actor]);
+    await updates.work();
+    assert.equal((await updates.state(actor,draftId)).update?.state,'REJECTED');
+    assert.deepEqual([writes,uploads,stockWrites],[1,2,2]);
   } finally {
     await db.end();
     await management.query('DROP DATABASE '+name);

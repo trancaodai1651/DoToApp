@@ -186,11 +186,17 @@ export class TikTokProductUpdates {
     let cipher:string|undefined;
     let attempted=false;
     try {
+      if(row.state==='SUBMITTING') {
+        if(Date.now()-row.created_at.getTime()>previewLifetime) {
+          await this.finish(row,'EXPIRED',{message:'Yêu cầu hết hạn trước khi gửi. Tạo bản xem trước mới.'});return true;
+        }
+        await transaction(this.db,async client=>{
+          await this.assertDraft(client,row);
+          await this.assertStock(client,row);
+        });
+      }
       cipher=await adapter.shop();
       if(row.state==='VERIFYING') {await this.verify(row,adapter,cipher,requestIds);return true;}
-      if(Date.now()-row.created_at.getTime()>previewLifetime) {
-        await this.finish(row,'EXPIRED',{message:'Yêu cầu hết hạn trước khi gửi. Tạo bản xem trước mới.'});return true;
-      }
       const remote=await adapter.read(cipher,row.product);
       if(fingerprint(remote,row.plan)!==row.baseline) throw new RuleError('Sản phẩm TikTok đã thay đổi từ khi xem trước.');
       const {content,expected}=await prepareTikTokContent(adapter,remote,row.plan);
