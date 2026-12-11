@@ -1,7 +1,8 @@
 import { useEffect,useState,type FormEvent,type MouseEvent } from 'react';
 import { api } from './api.js';
 import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
-import { mediaLink,mediaViewport,type MediaAction,type MediaSnapshot } from '../contracts/media-player.js';
+import { mediaLink,mediaViewport,receiverWindow,type AudioOutput,type BluetoothReceiver,type MediaAction,
+  type MediaSnapshot } from '../contracts/media-player.js';
 
 const providers={youtube:'YouTube',spotify:'Spotify',soundcloud:'SoundCloud'};
 const outputLabels={usb:'USB / cổng âm thanh',analog:'Cổng analog',bluetooth:'Bluetooth',hdmi:'HDMI',other:'Âm thanh'};
@@ -119,12 +120,13 @@ function Player({node}:{node:Igam3Id}) {
               {([['spotifyPrevious','Bài trước'],['spotifyPlay','Phát'],['spotifyPause','Tạm dừng'],['spotifyNext','Bài tiếp']] as const)
                 .map(([action,label])=><button disabled={busy} key={action} onClick={()=>void change({action})}>{label}</button>)}
             </div></>:data?.spotifyService?<><p>Mở ứng dụng Spotify trên cùng mạng và chọn {node==='backup'?'IGAM3 M1 A':'IGAM3 M1 B'} trong Thiết bị khả dụng.</p>
+              <p>Spotify Connect chỉ phát với tài khoản Premium. Với Spotify Free, phát trên điện thoại rồi dùng Nhận âm thanh Bluetooth.</p>
               <button disabled={busy} onClick={()=>void change({action:'spotifyRestart'})}>Khởi động lại Spotify Connect</button></>:
               <button disabled={busy||!data} onClick={()=>void change({action:'spotifyStart'})}>Bật Spotify Connect</button>}
           </div>
         </div>
       </section>
-      <section className="studio-card">
+      <div className="media-side"><section className="studio-card">
         <div className="studio-card-head"><h3>Đầu ra âm thanh</h3></div>
         <div className="wireless-content">
           {data?.outputs.length?<label>Loa hoặc tai nghe<select value={output?.id??''}
@@ -146,6 +148,62 @@ function Player({node}:{node:Igam3Id}) {
           </>}
         </div>
       </section>
+      <Receiver receiver={data?.receiver} output={output} busy={busy} change={change}/></div>
     </div>
   </>;
+}
+
+const windowNotes:Partial<Record<NonNullable<BluetoothReceiver['window']>['state'],string>>={
+  expired:'Đã hết thời gian ghép đôi. Máy đã ẩn lại.',closed:'Đã đóng ghép đôi. Máy đang ẩn.',
+};
+
+export function Receiver({receiver,output,busy,change}:{receiver?:BluetoothReceiver;output?:AudioOutput;busy:boolean;
+  change:(action:MediaAction)=>Promise<void>}) {
+  const [seconds,setSeconds]=useState<number>(receiverWindow.choices[1]);
+  const pairing=receiver?.window;
+  const open=!!pairing&&['starting','open','confirm','pairing'].includes(pairing.state);
+  const left=pairing?.until?Math.max(0,Math.round((pairing.until-Date.now())/1000)):0;
+  const stream=receiver?.streams[0];
+  const usable=!!receiver?.ready&&receiver.sink;
+  const status=!receiver?'Đang tải…':!receiver.hardware?'Máy chưa có bộ thu Bluetooth.':!receiver.ready?'BlueZ chưa sẵn sàng.':
+    !receiver.sink?'Chưa bật nhận âm thanh. Chạy infra/media/bluetooth-receiver.sh trên máy này.':
+    stream?'Đang nhận từ '+stream.name+(stream.output?' → '+stream.output:''):
+    open?'Đang hiện với tên '+receiver.name+(left?' · còn '+left+' giây':''):'Đang ẩn · tên '+receiver.name;
+  return <section className="studio-card">
+    <div className="studio-card-head"><h3>Nhận âm thanh Bluetooth</h3>{stream&&<span className="studio-state is-live">Đang nhận</span>}</div>
+    <div className="wireless-content">
+      <p role="status">{status}</p>
+      {usable&&<p>Điện thoại hoặc máy tính phát nhạc (kể cả Spotify Free) qua Bluetooth vào máy này. Âm thanh ra {output?.label??'đầu ra đang chọn'}.</p>}
+      {usable&&!open&&<form className="media-form" onSubmit={event=>{event.preventDefault();void change({action:'receiverOpen',seconds});}}>
+        <label>Thời gian cho ghép đôi<select value={seconds} disabled={busy} onChange={event=>setSeconds(Number(event.target.value))}>
+          {receiverWindow.choices.map(value=><option key={value} value={value}>{value<120?value+' giây':value/60+' phút'}</option>)}
+        </select></label>
+        <button className="primary" disabled={busy}>Mở ghép đôi</button>
+      </form>}
+      {pairing&&<div className="wireless-pair" role="status">
+        {pairing.state==='confirm'?<>
+          <p>{(pairing.device?.name??'Một thiết bị')+' muốn ghép đôi.'}{pairing.code?<> Mã trên thiết bị phải là <strong>{pairing.code}</strong>.</>:''}</p>
+          <div className="row-actions">
+            <button className="primary" disabled={busy} onClick={()=>void change({action:'receiverReply',id:pairing.id,accept:true})}>Cho phép</button>
+            <button disabled={busy} onClick={()=>void change({action:'receiverReply',id:pairing.id,accept:false})}>Từ chối</button>
+          </div>
+        </>:open?<p>{pairing.state==='pairing'?'Đang ghép đôi '+(pairing.device?.name??'')+'…':
+          'Trên điện thoại, bật Bluetooth và chọn '+(receiver?.name||'máy này')+'. DotoApp sẽ hỏi bạn trước khi cho ghép đôi.'}</p>:
+          <p>{pairing.state==='paired'?'Đã ghép đôi '+(pairing.device?.name??'thiết bị')+'. Phát nhạc trên thiết bị đó để nghe qua máy này.':
+            pairing.message??windowNotes[pairing.state]??''}</p>}
+        {open&&<button disabled={busy} onClick={()=>void change({action:'receiverClose'})}>Đóng ghép đôi</button>}
+      </div>}
+      {!!receiver?.devices.length&&<ul className="wireless-list">
+        {receiver.devices.map(device=><li key={device.address}>
+          <div><strong>{device.name}</strong><small>{device.connected?'Đang kết nối':'Đã ghép đôi'}</small></div>
+          <div className="row-actions">
+            {device.connected&&<button disabled={busy} onClick={()=>void change({action:'receiverDisconnect',address:device.address})}>Ngắt</button>}
+            <button disabled={busy} onClick={()=>{
+              if (window.confirm('Quên '+device.name+'? Thiết bị sẽ phải ghép đôi lại.')) void change({action:'receiverForget',address:device.address});
+            }}>Quên</button>
+          </div>
+        </li>)}
+      </ul>}
+    </div>
+  </section>;
 }

@@ -10,7 +10,7 @@ from app_panel import paint_app
 from app_usage import attach_peer, claude, collect, fresh, music, safe_summary, status_line, write_summary
 from configure_usage import install
 from ember_render import THEMES
-from panel import app_cycle, device_theme, device_values, read_client_device, scene_frame
+from panel import app_cycle, device_history, device_theme, device_values, read_client_device, scene_frame, uptime_text
 
 
 class AppScreens(unittest.TestCase):
@@ -109,6 +109,32 @@ class AppScreens(unittest.TestCase):
             self.assertNotIn('gpu.temp',device_values(active))
             write_summary(state,'client-device',{'expires':int((now+20)*1000),'sample':{**sample,'mode':'web'}})
             self.assertIsNone(read_client_device(state,now))
+
+    def test_client_device_extra_readings(self):
+        sample=dict(mode='desktop',os='Windows',cores=12,width=2560,height=1440,cpu=10,ram=37,ramTotal=32,disk=55,
+                    uptime=290293,netDown=16539.0,netUp=2048.0,cpuClock=3401,gpuName='GeForce RTX 2070 SUPER',
+                    gpuLoad=7.0,gpuTemp=52.0,gpuVramUsed=5.3,gpuVramTotal=8.0,gpuPower=16.9)
+        values=device_values(sample)
+        self.assertEqual(values['sys.uptime'],'3d 8h')
+        self.assertEqual(uptime_text(4500),'1h 15m')
+        self.assertEqual((values['gpu.temp'],values['gpu.vram.used'],values['cpu.clock']),(52.0,5.3,3401))
+        self.assertAlmostEqual(values['gpu.vram'],66.25)
+        self.assertNotIn('cpu.temp',values)
+        history={}
+        first=device_history(history,sample,values)
+        again=device_history(history,dict(sample),values)
+        later=device_history(history,{**sample,'netDown':900.0},{**values,'net.down':900.0})
+        self.assertEqual(first['_histories']['net.down'],(16539.0,))
+        self.assertEqual(again['_sequence'],1)
+        self.assertEqual((later['_sequence'],later['_histories']['net.down']),(2,(16539.0,900.0)))
+        runtime=datetime.now()
+        for theme in THEMES:
+            with self.subTest(theme=theme), tempfile.TemporaryDirectory() as folder:
+                scene={'kind':'theme','theme':theme,'positions':{}}
+                full=scene_frame(Path(folder),{},scene,later,runtime)
+                bare=scene_frame(Path(folder),{},scene,device_values({**sample,'gpuLoad':None,'gpuTemp':None,
+                                 'gpuVramUsed':None,'netDown':None,'uptime':None}),runtime)
+                self.assertNotEqual(full.tobytes(),bare.tobytes())
 
     def test_all_app_screens_follow_each_theme(self):
         now=datetime.now()
