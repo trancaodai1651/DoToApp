@@ -23,6 +23,7 @@ import { ShopBrowser } from './shop-browser.js';
 import { Commerce } from './commerce.js';
 import { TikTokProductUpdates } from './tiktok-product-updates.js';
 import { isPagePath } from '../../packages/ui/routes.js';
+import { consoleOrigin } from '../../packages/contracts/infrastructure.js';
 
 @Catch()
 class HttpErrors implements ExceptionFilter {
@@ -65,12 +66,16 @@ export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../
   class AppModule {}
   const app=await NestFactory.create(AppModule,{bodyParser:false,logger:['error','warn']});
   app.getHttpAdapter().getInstance().disable('x-powered-by');
-  app.use((_req:express.Request,res:Response,next:express.NextFunction)=>{
+  const frameSources=[...new Set((process.env.DOTO_AUTOMATION_FRAME_ORIGINS??'').split(/\s+/)
+    .map(origin=>consoleOrigin(origin)).filter(Boolean))];
+  app.use((req:express.Request,res:Response,next:express.NextFunction)=>{
+    const framePolicy=isPagePath(req.path)&&frameSources.length?
+      '; frame-src '+frameSources.join(' '):'';
     res.set({
       'Cache-Control':'private, no-store',
       'X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"+framePolicy,
     });
     next();
   });

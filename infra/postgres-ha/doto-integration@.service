@@ -1,0 +1,19 @@
+[Unit]
+Description=DotoApp integration (%i)
+After=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=6
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/doto-integrations/runtime/node-v24.24.0-linux-x64/bin/node %h/.local/share/doto-integrations/bin/run-integration.mjs %i
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+TimeoutStopSec=15
+KillMode=mixed
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

@@ -2,12 +2,13 @@ import { useEffect,useState } from 'react';
 import { api } from './api.js';
 import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 import { activeIntegrationConsole,type ClusterOverview,type IntegrationName,type IntegrationStatus } from '../contracts/infrastructure.js';
+import { screenPaths } from './routes.js';
 
 type Machine={node:Igam3Id;services:IntegrationStatus[]};
-const names={n8n:'n8n',openclaw:'OpenClaw'};
+const names={n8n:'n8n',openclaw:'OpenClaw'} as const;
 const states={running:'Sẵn sàng',starting:'Đang khởi động',stopping:'Đang dừng',stopped:'Đã dừng',failed:'Lỗi dịch vụ',unavailable:'Chưa kết nối'};
 
-export function Integrations() {
+export function Integrations({go}:{go?:((path:string)=>void) | undefined}) {
   const path='/infrastructure/integrations';
   const [hosts,setHosts]=useState<Machine[]>([]);
   const [cluster,setCluster]=useState<ClusterOverview>();
@@ -61,7 +62,8 @@ export function Integrations() {
       const ready=hosts.some(host=>host.services.some(service=>service.name===name&&service.ready));
       return <section className="studio-card" key={name}>
         <div className="studio-card-head"><h3>{names[name]}</h3>
-          {url&&<a className="button-link primary" href={url} target="_blank" rel="noopener noreferrer">Mở {names[name]}</a>}</div>
+          {go?<button className="primary" onClick={()=>go(screenPaths[names[name]])}>Mở {names[name]}</button>:
+            url&&<a className="button-link primary" href={url} target="_blank" rel="noopener noreferrer">Mở {names[name]}</a>}</div>
         {ready&&!url&&!switching&&<p>Đang chạy. Chưa xác minh được đường dẫn HTTPS riêng.</p>}
         <div className="wireless-content">{igam3Hosts.map(host=>{
           const service=hosts.find(item=>item.node===host.id)?.services.find(item=>item.name===name);
@@ -74,7 +76,7 @@ export function Integrations() {
           </div>;
         })}</div></section>;
     })}</div>
-    <p>Mở giao diện gốc từ máy đã đăng nhập Tailscale và được cấp quyền.</p>
+    <p>Mở giao diện từ thiết bị đã đăng nhập Tailscale và được cấp quyền.</p>
     {writer&&!switching&&!directReady&&<details><summary>Truy cập tạm qua SSH</summary>
       <p>Chạy lệnh trên máy của bạn khi đường dẫn HTTPS riêng chưa được bật.</p>
       <code>ssh -N -o ExitOnForwardFailure=yes -L 5678:127.0.0.1:5678 -L 18789:127.0.0.1:18789 trancaodai@{writer.hostname}</code>

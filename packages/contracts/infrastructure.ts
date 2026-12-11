@@ -44,6 +44,16 @@ export const integrationPorts={n8n:{local:5678,https:8443},openclaw:{local:18789
 export type IntegrationStatus={name:IntegrationName;state:'running'|'starting'|'stopping'|'stopped'|'failed'|'unavailable';ready:boolean;
   writer?:boolean;consoleUrl?:string};
 
+export function consoleOrigin(value:string,name?:IntegrationName) {
+  try {
+    const url=new URL(value);
+    const ports=name?[integrationPorts[name].https]:Object.values(integrationPorts).map(entry=>entry.https);
+    if (url.protocol!=='https:'||!/^(?:[a-z0-9-]+\.){2,}ts\.net$/.test(url.hostname)||
+        !ports.includes(Number(url.port) as 8443|8444)||url.username||url.password||url.pathname!=='/'||url.search||url.hash) return;
+    return url.origin;
+  } catch { return undefined; }
+}
+
 export function privateConsoleUrl(name:IntegrationName,dnsName:string,config:unknown) {
   const host=dnsName.toLowerCase().replace(/\.$/,'');
   const {https,local}=integrationPorts[name];

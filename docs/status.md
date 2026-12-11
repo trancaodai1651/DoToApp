@@ -1,5 +1,9 @@
 # Trạng thái DotoApp
 
+## Nhúng n8n và OpenClaw trong DoToApp
+
+- Thêm mục quản trị `/n8n` và `/OpenClaw` trong DoToApp web. Khung giao diện tự chuyển theo dịch vụ duy nhất đã sẵn sàng trên writer. Ingress HTTPS giữ giới hạn Tailscale, CSP giới hạn trang cha và cookie phiên n8n được phân vùng theo trang cha. [Runbook tích hợp](runbooks/automation-integrations.md)
+
 ## Trang chi tiết và thao tác đơn TikTok Shop ngày 11/12/2026
 
 - Trang đơn có URL riêng, giữ đơn hàng, thanh toán, kho, kiện, lịch sử và lưu ý nội bộ. Phiếu đóng gói DotoApp in từ danh sách sản phẩm. Menu mở đúng đơn Seller Center cho vận chuyển và in, hủy, giấy tờ, lưu ý TikTok và liên hệ khách. Shop chưa có quyền API cho các thao tác này. Quyền xem người nhận và bằng chứng giao do Seller Center kiểm soát. [Runbook đơn sàn](runbooks/order-fulfillment.md)

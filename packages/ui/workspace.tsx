@@ -6,6 +6,7 @@ import { useDeviceSharing } from './device-display.js';
 import { Wireless } from './wireless.js';
 import { DatabaseTopology,HostHardware } from './infrastructure.js';
 import { Integrations } from './integrations.js';
+import { AutomationConsole } from './automation-console.js';
 import { PostgresBackup,usePostgresBackup } from './postgres-backup.js';
 import { HostMedia } from './host-media.js';
 import { ShopPilot } from './pilots.js';
@@ -36,7 +37,7 @@ const status:Record<string,string>={
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
     ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
-  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Tự động hóa','tasks'],['Màn hình USB','server'],['Kết nối không dây','wireless'],['Phát nhạc','music']]},
+  {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Tự động hóa','tasks'],['n8n','tasks'],['OpenClaw','server'],['Màn hình USB','server'],['Kết nối không dây','wireless'],['Phát nhạc','music']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -516,6 +517,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const [inboxOpen,setInboxOpen]=useState(false);
   const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
   const screen=(Object.keys(screenPaths) as Screen[]).find(name=>route===screenPaths[name]||route.startsWith(screenPaths[name]+'/'))??'Tổng quan';
+  const consoleName=screen==='n8n'?'n8n':screen==='OpenClaw'?'openclaw':undefined;
+  const desktop='__TAURI_INTERNALS__' in window;
   const productView=(Object.keys(productTabs) as (keyof typeof productTabs)[]).find(tab=>productTabs[tab]===route)??'Sản phẩm từ shop';
   const selectedOrder=orderPage(route);
   const stockView=selectedOrder?'Đơn từ sàn':(Object.keys(stockTabs) as (keyof typeof stockTabs)[]).find(tab=>stockTabs[tab]===route)??'Tồn kho';
@@ -631,7 +634,10 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   }
   return <div className="shell">
     <aside className="sidebar"><Brand/>{groups.map(group=><nav key={group.label} aria-label={group.label}>
-      <p>{group.label}</p>{group.items.filter(([name])=>admin||!['Màn hình USB','Kết nối không dây','Phát nhạc','Tự động hóa'].includes(name)).map(([name,icon])=><PageLink key={name} to={screenPaths[name]} go={go}
+      <p>{group.label}</p>{group.items.filter(([name])=>{
+        if (name==='n8n'||name==='OpenClaw') return admin&&!desktop;
+        return admin||!['Màn hình USB','Kết nối không dây','Phát nhạc','Tự động hóa'].includes(name);
+      }).map(([name,icon])=><PageLink key={name} to={screenPaths[name]} go={go}
         className={screen===name?'selected':''} current={screen===name}><Icon name={icon}/>{name}</PageLink>)}
     </nav>)}<footer className="sidebar-footer"><span className="avatar">{member.login.slice(0,2).toUpperCase()}</span>
       <div><strong>{member.login}</strong><small>{{ADMIN:'Quản trị',OPERATOR:'Vận hành',VIEWER:'Chỉ đọc'}[member.role]}</small></div>
@@ -644,7 +650,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         <button aria-live="polite" onClick={()=>{setInboxOpen(true);refreshInbox();}}>
         Thông báo{orderInbox.unread?` (${orderInbox.unread})`:''}</button>
       <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></div></header>
-      <div className="container">{!catalog&&<header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
+      <div className={consoleName?'container automation-container':'container'}>{!catalog&&<header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
         {write&&screen==='Sản phẩm'&&<div className="row-actions">
           {admin&&<PageLink className="button-link primary" to={newProductPath} go={go}>+ Thêm sản phẩm nhiều sàn</PageLink>}
           <button onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>
@@ -711,7 +717,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {screen==='Màn hình USB'&&admin&&<UsbScreens sharing={deviceSharing}/>}
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Phát nhạc'&&admin&&<HostMedia/>}
-      {screen==='Tự động hóa'&&(admin?<Integrations/>:<p role="alert">Trang này cần quyền quản trị.</p>)}
+      {screen==='Tự động hóa'&&(admin?<Integrations go={desktop?undefined:go}/>:<p role="alert">Trang này cần quyền quản trị.</p>)}
+      {consoleName&&(admin&&!desktop?<AutomationConsole key={consoleName} name={consoleName}/>:<p role="alert">Giao diện này dành cho quản trị trên DoToApp web.</p>)}
       {screen==='Hạ tầng'&&<><Infrastructure revision={revision}/>{admin&&<>
         <PageLink className="button-link" to={screenPaths['Tự động hóa']} go={go}>Quản lý n8n và OpenClaw</PageLink>
         <DatabaseTopology/>
