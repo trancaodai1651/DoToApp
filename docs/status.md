@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Giờ đặt hàng và vận chuyển đơn sàn ngày 11/12/2026
+
+- Hai bảng đơn sắp theo giờ đặt mới nhất, với giờ Việt Nam và nhóm đơn chưa có giờ đặt ở cuối. Từng mã đơn mở các kiện, mã vận đơn, đơn vị vận chuyển và mốc thực tế trong bản xuất. Trạng thái DotoApp từng đọc được ghi riêng theo thời điểm quan sát.
+- Migration `023` thêm dữ liệu từ CSV và lưu lịch sử trạng thái mới nhận theo đơn và shop. Dữ liệu cũ khởi tạo từ trạng thái đã lưu. Luồng nhập giữ các mốc vận chuyển chuẩn hóa và loại thông tin người nhận. [Runbook đơn sàn](runbooks/order-fulfillment.md)
+
 ## Playwright và Seller Center TikTok Shop ngày 11/12/2026
 
 - Điều 14 của điều khoản nhà bán hàng TikTok Shop Việt Nam yêu cầu TikTok chấp thuận rõ ràng bằng văn bản khi dùng phương tiện tự động để truy cập nền tảng. Chủ shop xác nhận chưa có chấp thuận. Chưa thực hiện thao tác Playwright trên Seller Center thật. [Điều khoản nhà bán hàng TikTok Shop Việt Nam](https://seller-vn.tiktok.com/university/essay?knowledge_id=2581017870255874)

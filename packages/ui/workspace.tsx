@@ -12,6 +12,7 @@ import { ShopBrowser } from './shop-browser.js';
 import type { CatalogDraft,CatalogListing,DraftShop } from './catalog-editor.js';
 import { competitorPath,draftPath,listingPath,newProductPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
 import type { AfterSale } from '../contracts/commerce.js';
+import type { OrderFulfillment } from '../contracts/marketplace-order.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
@@ -87,7 +88,8 @@ const stockColumns:Column[]=[
   ['allocated','Đã cấp'],['unallocated','Chưa cấp',r=><span className={Number(r.unallocated)<0?'negative':'quantity'}>{value(r.unallocated)}</span>],
 ];
 const orderColumns:Column[]=[['order_id','Mã đơn'],['platform','Kênh'],['shop','Cửa hàng'],
-  ['state','Trạng thái',r=>pill(r.state)],['updated_at','Sàn cập nhật'],['observed_at','Đã quan sát'],['returned_at','Nhận hoàn']];
+  ['placed_at','Thời gian đặt hàng',r=>r.placed_at?value(r.placed_at):'Chưa có'],['state','Trạng thái',r=>pill(r.state)],
+  ['updated_at','Sàn cập nhật'],['observed_at','Đã quan sát'],['returned_at','Nhận hoàn']];
 const marketPlatform:Record<string,string>={TIKTOK_SHOP:'TikTok Shop',SHOPEE:'Shopee'};
 const observedStates:Record<string,string>={PENDING_SHIPMENT:'Chờ vận chuyển',IN_TRANSIT:'Đang vận chuyển',DELIVERED:'Đã giao',
   CANCELLED:'Đã hủy',RETURNED:'Đã hoàn hàng',REFUNDED:'Đã hoàn tiền',PENDING:'Chờ xử lý',RETURN_REQUESTED:'Đang chờ trả hàng',
@@ -103,7 +105,8 @@ const draftColumns:Column[]=[['title','Sản phẩm',r=><strong>{value(r.title)}
     <div key={target.platform+target.shop}>{marketPlatform[target.platform]} · {target.shop}</div>)??'—'],
   ['price_vnd','Giá dự kiến (₫)'],['quantity','Số lượng dự kiến'],['created_at','Tạo lúc']];
 const marketOrderColumns:Column[]=[['order_id','Mã đơn'],['platform','Sàn',r=>marketPlatform[String(r.platform)]??value(r.platform)],
-  ['shop','Shop'],['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],
+  ['shop','Shop'],['placed_at','Thời gian đặt hàng',r=>r.placed_at?value(r.placed_at):'Chưa có'],
+  ['state','Nhóm trạng thái',r=>observedStates[String(r.state)]??observedStates.UNKNOWN],['status','Trạng thái trên sàn'],
   ['after_sales','Trả hàng và hoàn tiền',r=>(r.after_sales as AfterSale[]|null)?.map(entry=>
     <div key={entry.type+entry.state}>{afterSaleTypes[entry.type]} · {observedStates[entry.state]}</div>)??'—'],['observed_at','Đọc lúc']];
 const transferColumns:Column[]=[
@@ -151,8 +154,36 @@ function List({endpoint,columns,revision,actions,filters,search=false,title,extr
   </section>;
 }
 
-function MarketOrders({revision}:{revision:number}) {
+const milestoneNames={PAID:'Đã thanh toán',READY:'Sẵn sàng giao cho đơn vị vận chuyển',SHIPPED:'Đã bàn giao cho đơn vị vận chuyển',
+  DELIVERED:'Đã giao hàng',CANCELLED:'Đã hủy'} as const;
+const sellerOrders:Record<string,string>={TIKTOK_SHOP:'https://seller-vn.tiktok.com/order',SHOPEE:'https://banhang.shopee.vn/portal/sale/order'};
+
+function OrderTimeline({row}:{row:Row}) {
+  const params=new URLSearchParams({platform:String(row.platform),shop:String(row.shop),order:String(row.order_id)});
+  const {data,error,pending}=useData<OrderFulfillment>('/marketplace/order-fulfillment?'+params);
+  if(pending) return <p role="status">Đang tải quá trình vận chuyển…</p>;
+  if(error||!data) return <p className="error" role="alert">{error??'Chưa có thông tin vận chuyển.'}</p>;
+  const stages=[
+    ...(data.placed_at?[{at:data.placed_at,title:'Đã đặt hàng',source:'Thời gian trong bản xuất'}]:[]),
+    ...data.milestones.map(event=>({at:event.at,title:milestoneNames[event.kind],source:'Thời gian trong bản xuất',tracking:event.trackingCode})),
+    ...data.observations.map(event=>({at:event.seen_at,title:event.status||observedStates[event.state]||'Đã ghi nhận trên sàn',source:'DotoApp đọc trạng thái'})),
+  ].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  return <>
+    <dl className="details"><div><dt>Mã đơn</dt><dd>{data.order_id}</dd></div><div><dt>Cửa hàng</dt><dd>{marketPlatform[data.platform]} · {data.shop}</dd></div>
+      <div><dt>Thời gian đặt hàng</dt><dd>{data.placed_at?value(data.placed_at):'Chưa có trong bản xuất'}</dd></div>
+      <div><dt>Trạng thái ghi nhận</dt><dd>{data.status||observedStates[data.state]||observedStates.UNKNOWN}</dd></div></dl>
+    {data.shipments.length>0&&<section><h3>Kiện hàng</h3><ul className="order-packages">{data.shipments.map(item=><li key={item.trackingCode}>
+      <code>{item.trackingCode}</code>{item.carrier&&<span>{item.carrier}</span>}</li>)}</ul></section>}
+    <section><h3>Các mốc đã ghi nhận</h3>{stages.length>0?<ol className="order-timeline">{stages.map((step,index)=><li key={index}>
+      <strong>{step.title}</strong><time dateTime={step.at}>{value(step.at)}</time><small>{step.source}{'tracking' in step&&step.tracking?' · '+step.tracking:''}</small>
+    </li>)}</ol>:<p>Chưa có mốc vận chuyển. Có thể bổ sung bằng bản xuất từ sàn.</p>}</section>
+    {sellerOrders[data.platform]&&<a className="button-link" href={sellerOrders[data.platform]} target="_blank" rel="noreferrer">Mở danh sách đơn trên {marketPlatform[data.platform]}</a>}
+  </>;
+}
+
+function MarketOrders({revision,openOrder,write,onImported}:{revision:number;openOrder:(row:Row)=>void;write:boolean;onImported:()=>void}) {
   const coverage=useData<Row[]>('/marketplace/order-coverage',revision);
+  const [showImport,setShowImport]=useState(false);
   return <>
     {coverage.error&&<p className="error" role="alert">{coverage.error}</p>}
     {coverage.data?.map(row=>{
@@ -171,8 +202,10 @@ function MarketOrders({revision}:{revision:number}) {
           'Chưa đọc được dữ liệu'}</>}
       </p>;
     })}
-    <List endpoint="/marketplace/orders" title="Đơn quan sát từ sàn" columns={marketOrderColumns} revision={revision}
-      filters={Object.entries(observedStates)} search/>
+    {showImport&&write&&<ShopPilot onSaved={onImported}/>}
+    <List endpoint="/marketplace/orders" title="Đơn từ sàn · Giờ đặt mới nhất" columns={marketOrderColumns} revision={revision}
+      extras={write&&<button type="button" aria-expanded={showImport} onClick={()=>setShowImport(old=>!old)}>{showImport?'Đóng nhập tệp':'Nhập tệp từ sàn'}</button>}
+      filters={Object.entries(observedStates)} search actions={row=><button onClick={()=>openOrder(row)}>Vận chuyển</button>}/>
   </>;
 }
 
@@ -430,6 +463,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const setScreen=(name:Screen)=>go(screenPaths[name]);
   const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
   const open=(title:string,content:ReactNode)=>setDrawer({title,content});
+  const openOrder=(row:Row)=>open('Quá trình vận chuyển',<OrderTimeline row={row}/>);
   const refreshInbox=()=>void api<OrderInbox>('/order-notices').then(setOrderInbox).catch(()=>undefined);
   useEffect(()=>{
     if(goPath()==='/') {
@@ -575,14 +609,16 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           <PageLink className={'button-link '+(stockView===tab?'active':'')} key={tab} to={to} go={go} current={stockView===tab}>{tab}</PageLink>)}</nav>
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
-          stockView==='Shop'?(admin?<ShopBrowser/>:<p className="error" role="alert">Trang Shop cần quyền quản trị.</p>):stockView==='Đơn từ sàn'?<MarketOrders revision={revision}/>:
+          stockView==='Shop'?(admin?<ShopBrowser/>:<p className="error" role="alert">Trang Shop cần quyền quản trị.</p>):stockView==='Đơn từ sàn'?
+          <MarketOrders revision={revision} openOrder={openOrder} write={write} onImported={refresh}/>:
           stockView==='Pilot dữ liệu sàn'?(write?<ShopPilot/>:<p className="error" role="alert">Trang này cần quyền vận hành.</p>):
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
           <><List key="orders" endpoint="/orders" title="Đơn đã nhập" columns={orderColumns} revision={revision} search
             filters={['OPEN','SHIPPED','CANCELLED'].map(state=>[state,status[state]!])}
-            actions={write?r=>r.state==='SHIPPED'&&!r.returned_at?<button onClick={()=>form('Nhận đủ hàng hoàn','/orders/return',[evidenceField],
-              {platform:r.platform,shop:r.shop,orderId:r.order_id})}>Nhận hoàn</button>:null:undefined}/>
+            actions={r=><div className="row-actions"><button onClick={()=>openOrder(r)}>Vận chuyển</button>
+              {write&&r.state==='SHIPPED'&&!r.returned_at&&<button onClick={()=>form('Nhận đủ hàng hoàn','/orders/return',[evidenceField],
+                {platform:r.platform,shop:r.shop,orderId:r.order_id})}>Nhận hoàn</button>}</div>}/>
           <Freshness revision={revision}/></>}
       </>}
       {setup&&<List key={screen} endpoint={'/proposals?kind='+kind[screen]} title={'Hồ sơ '+screen.toLowerCase()} columns={proposalColumns} revision={revision}

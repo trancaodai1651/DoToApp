@@ -34,6 +34,23 @@ export class Pilots {
       [randomUUID(),...key,actor,data.totals,JSON.stringify(data.records)]);
       const row=rows[0];
       if (row) {
+        if(data.fulfillment.length) {
+          const result=await client.query(`INSERT INTO marketplace_order_exports(platform,shop,order_id,placed_at,status,state,shipments,milestones,imported_at)
+            SELECT $1,$2,item->>'order',(item->>'placedAt')::timestamptz,item->>'status',item->>'state',
+              item->'shipments',item->'milestones',$4 FROM jsonb_array_elements($3::jsonb) AS item ORDER BY item->>'order'
+            ON CONFLICT(platform,shop,order_id) DO UPDATE SET
+              placed_at=COALESCE(marketplace_order_exports.placed_at,excluded.placed_at),
+              status=excluded.status,state=excluded.state,imported_at=excluded.imported_at,
+              shipments=(SELECT COALESCE(jsonb_agg(ship.data ORDER BY ship.data->>'trackingCode'),'[]'::jsonb) FROM (
+                SELECT DISTINCT ON (entry->>'trackingCode') entry AS data FROM jsonb_array_elements(
+                  excluded.shipments||marketplace_order_exports.shipments) WITH ORDINALITY AS shipment(entry,position)
+                ORDER BY entry->>'trackingCode',(entry ? 'carrier') DESC,position) ship),
+              milestones=(SELECT COALESCE(jsonb_agg(m.data ORDER BY m.data->>'at',m.data->>'kind'),'[]'::jsonb) FROM (
+                SELECT DISTINCT entry AS data FROM jsonb_array_elements(excluded.milestones||marketplace_order_exports.milestones) AS entry) m)
+            WHERE marketplace_order_exports.placed_at IS NULL OR excluded.placed_at IS NULL OR marketplace_order_exports.placed_at=excluded.placed_at`,
+          [data.platform,data.shop,JSON.stringify(data.fulfillment),row.observed_at]);
+          if(result.rowCount!==data.fulfillment.length) throw new RuleError('Giờ đặt trong tệp khác giờ đã lưu. Hãy đối soát mã đơn và múi giờ trước khi lưu.',409);
+        }
         await audit(client,actor,'SHOP_PILOT_SAVED',row.id,{platform:data.platform,shop:data.shop,...data.totals});
         return {...row,duplicate:false};
       }

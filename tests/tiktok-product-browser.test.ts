@@ -13,6 +13,7 @@ import { Commerce } from '../apps/api/commerce.js';
 import { setAccount } from '../apps/api/identity.js';
 import { migrate } from '../apps/api/migrate.js';
 import { makeApp } from '../apps/api/server.js';
+import { Pilots } from '../apps/api/pilots.js';
 import { createMarketplaceDraft } from '../packages/contracts/commerce.js';
 import type { ProductUpdate } from '../packages/contracts/tiktok-product-update.js';
 
@@ -41,6 +42,11 @@ test('Playwright kiểm bảng xem trước, xác nhận và đọc lại trong 
     const draft=createMarketplaceDraft.parse({id:draftId,title:'Tên mới của sản phẩm kiểm thử',description:'Mô tả mới',priceVnd:40000,
       quantity:12,images:[picture],details:{variants:[{id:randomUUID(),name:'Đỏ',sku:'RED',quantity:12,image:picture}]},source,targets:[]});
     await new Commerce(pool).draft(actor,draft);
+    await new Pilots(pool).save(actor,{platform:source.platform,shop:source.shop,csv:`Order ID,SKU ID,Order Status,Created Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name
+SHIP-OLDER,RED,Đã giao,2026-10-03 08:15,2026-10-03 10:20,2026-10-04 09:10,1,TEST-SHIP-OLDER,GHN
+SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,SPX`});
+    await pool.query(`INSERT INTO shop_tiktok_observations (shop,module,remote_id,data,observed_at)
+      VALUES($1,'ORDERS','SHIP-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now())`,[source.shop]);
     await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),logLevel:'error',
       build:{outDir:frontend,emptyOutDir:true}});
     app=await makeApp(pool,frontend);
@@ -106,6 +112,17 @@ test('Playwright kiểm bảng xem trước, xác nhận và đọc lại trong 
     await section.getByRole('button',{name:'Đọc lại từ TikTok Shop'}).click();
     await section.getByText('Đã khớp, số lượng hiện đã đổi',{exact:false}).waitFor();
     assert.deepEqual(actions,['preview','confirm','recheck']);
+    assert.equal((await page.goto(base+'/kho-don/tu-san'))?.status(),200);
+    const grid=page.getByRole('table').filter({has:page.getByRole('columnheader',{name:'Thời gian đặt hàng'})});
+    await grid.getByRole('cell',{name:'SHIP-NEWER',exact:true}).waitFor();
+    const orderRows=grid.locator('tbody tr');
+    assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-NEWER','SHIP-OLDER','SHIP-UNKNOWN']);
+    assert.match(await orderRows.first().innerText(),/13:42/);
+    await orderRows.nth(1).getByRole('button',{name:'Vận chuyển'}).click();
+    const timeline=page.getByRole('dialog',{name:'Quá trình vận chuyển'});
+    await timeline.getByText('TEST-SHIP-OLDER',{exact:true}).waitFor();
+    await timeline.getByText('Đã bàn giao cho đơn vị vận chuyển',{exact:true}).waitFor();
+    await timeline.getByText('Đã giao hàng',{exact:true}).waitFor();
     assert.deepEqual(blockedDestinations,[]);
   } finally {
     await browser?.close();

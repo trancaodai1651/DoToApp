@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'csv-parse/sync';
+import { exportOrderFields } from './order-fulfillment-export.js';
 
 const sources = {
   TIKTOK_SHOP: {
@@ -38,7 +39,10 @@ export function readPilot(platform:PilotPlatform,csv:string) {
       throw new Error('Dòng '+(index+2)+' thiếu mã đơn, SKU, trạng thái hoặc số lượng hợp lệ.');
     return {order,sku,state,units:Number(quantity)};
   });
-  const fingerprint=createHash('sha256').update(JSON.stringify(records.map(record=>JSON.stringify(record)).sort())).digest('hex');
+  const normalizedLines=records.map(record=>JSON.stringify(record)).sort();
+  const lineFingerprint=createHash('sha256').update(JSON.stringify(normalizedLines)).digest('hex');
+  const fulfillment=exportOrderFields(header)(rows,records);
+  const fingerprint=fulfillment.length?createHash('sha256').update(JSON.stringify([lineFingerprint,fulfillment])).digest('hex'):lineFingerprint;
   const byState=new Map<string,Set<string>>();
   const orderStates=new Map<string,Set<string>>();
   for (const record of records) {
@@ -48,11 +52,13 @@ export function readPilot(platform:PilotPlatform,csv:string) {
     orderStates.get(record.order)!.add(record.state);
   }
   return {
-    records,fingerprint,totals:{
+    records,fingerprint,lineFingerprint,fulfillment,totals:{
       lines:records.length,orders:orderStates.size,units:records.reduce((sum,line)=>sum+line.units,0),
       skuCount:new Set(records.map(record=>record.sku)).size,
       mixedStates:[...orderStates.values()].filter(states=>states.size>1).length,
       byState:Object.fromEntries([...byState].map(([state,orders])=>[state,orders.size])),
+      ...(fulfillment.length?{withOrderTime:fulfillment.filter(order=>order.placedAt).length,
+        withTracking:fulfillment.filter(order=>order.shipments.length).length,deliveryMilestones:fulfillment.reduce((sum,order)=>sum+order.milestones.length,0)}:{}),
     },
   };
 }

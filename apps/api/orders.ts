@@ -44,9 +44,10 @@ export class Orders {
   }
 
   async list(search: string, state: string, limit: number, offset: number) {
-    const { rows } = await this.pool.query(`SELECT platform,shop,order_id,state,lines,updated_at,observed_at,returned_at
-      FROM shop_orders WHERE ($1='' OR strpos(lower(order_id),lower($1))>0 OR strpos(lower(shop),lower($1))>0)
-      AND ($2='' OR state=$2) ORDER BY observed_at DESC, platform, shop, order_id LIMIT $3 OFFSET $4`,
+    const { rows } = await this.pool.query(`SELECT platform,shop,order_id,o.state,o.lines,o.updated_at,o.observed_at,o.returned_at,e.placed_at
+      FROM shop_orders o LEFT JOIN marketplace_order_exports e USING(platform,shop,order_id)
+      WHERE ($1='' OR strpos(lower(order_id),lower($1))>0 OR strpos(lower(shop),lower($1))>0)
+      AND ($2='' OR o.state=$2) ORDER BY e.placed_at DESC NULLS LAST,o.observed_at DESC,platform,shop,order_id LIMIT $3 OFFSET $4`,
     [search,state,limit,offset]);
     return rows;
   }

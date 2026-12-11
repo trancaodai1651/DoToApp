@@ -116,6 +116,35 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
+    const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone
+ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,GHN,0900000000
+ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001`;
+    const exportInput={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',csv:report};
+    assert.equal((await post('/pilots/preview',exportInput)).totals.withOrderTime,2);
+    await post('/pilots',exportInput);
+    assert.equal((await post('/pilots',exportInput)).duplicate,true);
+    await pool.query(`INSERT INTO shop_tiktok_observations(shop,module,remote_id,data,observed_at) VALUES
+      ('FIXTUREVN','ORDERS','ORDER-OLD','{"status":"Đang vận chuyển","orderState":"IN_TRANSIT"}',now()-interval '2 hours'),
+      ('FIXTUREVN','ORDERS','ORDER-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now())`);
+    await pool.query(`UPDATE shop_tiktok_observations SET data='{"status":"Đã giao","orderState":"DELIVERED"}',observed_at=now()
+      WHERE remote_id='ORDER-OLD'`);
+    await pool.query(`UPDATE shop_tiktok_observations SET observed_at=now() WHERE remote_id='ORDER-OLD'`);
+    const sorted=await get('/marketplace/orders');
+    assert.deepEqual(sorted.map((order:{order_id:string})=>order.order_id),['ORDER-NEW','ORDER-OLD','ORDER-UNKNOWN']);
+    assert.equal(sorted[0].placed_at,'2026-10-04T01:40:00.000Z');
+    assert.equal(sorted[2].placed_at,null);
+    assert.equal((await get('/marketplace/orders?limit=1&offset=1'))[0].order_id,'ORDER-OLD');
+    const fulfillment=await get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD');
+    assert.deepEqual(fulfillment.shipments,[{trackingCode:'TEST-TRACK-OLD',carrier:'GHN'}]);
+    assert.deepEqual(fulfillment.milestones.map((event:{kind:string})=>event.kind),['READY','SHIPPED','DELIVERED']);
+    assert.deepEqual(fulfillment.observations.map((event:{state:string})=>event.state),['IN_TRANSIT','DELIVERED']);
+    assert.doesNotMatch(JSON.stringify(fulfillment),/0900000000/);
+    const anotherShop=await request('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=OTHER&order=ORDER-OLD');
+    assert.equal(anotherShop.status,404);
+    await post('/pilots',{...exportInput,csv:report.replace('08:20:00','08:30:00')},409);
+    await post('/pilots/preview',{...exportInput,csv:report.replace('04/10/2026 08:40','31/02/2026 08:40')},400);
+    const snapshots=await pool.query('SELECT count(*)::int AS total FROM shop_pilot_snapshots');
+    assert.equal(snapshots.rows[0].total,1);
     const draftId=randomUUID(),variantId=randomUUID(),competitorId=randomUUID();
     const product={id:draftId,title:'Ly gốm mẫu',description:'Ly gốm 300 ml dùng thử trong bộ kiểm tra.',priceVnd:48_000,quantity:12,
       images:['https://example.test/ly.jpg'],details:{category:'Nhà cửa / Ly',brand:'Mẫu',origin:'Việt Nam',organization:'Hợp tác xã mẫu',

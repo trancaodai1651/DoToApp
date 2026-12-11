@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import type { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,saveCompetitor } from '../../packages/contracts/commerce.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
+import type { MarketplaceOrderKey } from '../../packages/contracts/marketplace-order.js';
 
 type Group=z.infer<typeof createProductGroup>;
 type Draft=z.infer<typeof createMarketplaceDraft>;
@@ -201,19 +202,19 @@ export class Commerce {
   }
 
   async observedOrders(search:string,state:string,limit:number,offset:number) {
-    return (await this.db.query(`WITH orders AS (
-        SELECT * FROM marketplace_observations WHERE module='ORDERS'
-      ), after_sales AS (
-        SELECT * FROM marketplace_observations WHERE module='AFTER_SALES'
-      ), combined AS (
-        SELECT platform,shop,remote_id AS order_id,o.data->>'status' AS status,
-          COALESCE(o.data->>'orderState','UNKNOWN') AS state,r.data->'afterSales' AS after_sales,
-          greatest(o.observed_at,r.observed_at) AS observed_at FROM orders o
-        FULL JOIN after_sales r USING(platform,shop,remote_id)
-      ) SELECT * FROM combined
+    return (await this.db.query(`SELECT platform,shop,order_id,status,state,after_sales,observed_at,placed_at FROM marketplace_order_overview
       WHERE ($2='' OR state=$2 OR after_sales @> jsonb_build_array(jsonb_build_object('state',$2::text)))
       AND ($1='' OR strpos(lower(concat_ws(' ',order_id,shop,status)),lower($1))>0)
-      ORDER BY observed_at DESC,platform,shop,order_id LIMIT $3 OFFSET $4`,[search,state,limit,offset])).rows;
+      ORDER BY placed_at DESC NULLS LAST,observed_at DESC NULLS LAST,platform,shop,order_id LIMIT $3 OFFSET $4`,[search,state,limit,offset])).rows;
+  }
+
+  async orderFulfillment({platform,shop,order}:MarketplaceOrderKey) {
+    const {rows:[result]}=await this.db.query(`SELECT data.*,COALESCE((SELECT jsonb_agg(to_jsonb(history) ORDER BY history.seen_at)
+      FROM (SELECT state,status,seen_at FROM marketplace_order_observed_states WHERE (platform,shop,order_id)=($1,$2,$3)
+        ORDER BY seen_at DESC,state,status LIMIT 100) history),'[]'::jsonb) AS observations
+      FROM marketplace_order_overview data WHERE (platform,shop,order_id)=($1,$2,$3)`,[platform,shop,order]);
+    if(!result) throw new RuleError('Chưa có thông tin vận chuyển cho đơn này.',404);
+    return result;
   }
 
   async orderCoverage() {

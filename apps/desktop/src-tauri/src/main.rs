@@ -68,6 +68,7 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/marketplace/tiktok-product-update"
                 | "/marketplace/orders"
                 | "/marketplace/order-coverage"
+                | "/marketplace/order-fulfillment"
                 | "/order-notices"
         );
     }
