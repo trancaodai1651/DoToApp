@@ -7,8 +7,8 @@ export const screenPaths = {
 } as const;
 
 export type Screen=keyof typeof screenPaths;
-// Full-page n8n and OpenClaw: the API issues their path cookie, then redirects to /n8n/ or /OpenClaw/.
-export const automationEntry=(name:string)=>'/api/auth/automation?app='+encodeURIComponent(name);
+// n8n and OpenClaw have their own hostnames on the same Cloudflare tunnel as DotoApp.
+export const automationEntry=(name:string)=>name==='n8n'?'https://n8n.cloud09.id.vn/':'https://openclaw.cloud09.id.vn/';
 export const productTabs={
   'Sản phẩm từ shop':'/san-pham', 'Danh mục SKU':'/san-pham/sku', 'Bản nháp nhiều sàn':'/san-pham/ban-nhap',
 } as const;

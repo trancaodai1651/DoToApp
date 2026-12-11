@@ -63,9 +63,10 @@ try {
     HOME: home, TZ: 'Asia/Ho_Chi_Minh' };
   const ports = { n8n: [5678, 15678, 8443], openclaw: [18789, 28789, 8444] };
   const [localPort, proxyTargetPort, tlsPort] = ports[name];
-  // Full-page mode: the public ingress serves n8n at /n8n/ (prefix stripped) and OpenClaw at
-  // /OpenClaw/ through Tailscale Serve on this node. It replaces the embedded console.
-  const publicOrigin = process.env.DOTO_AUTOMATION_PUBLIC_ORIGIN;
+  // Own-hostname mode: the Cloudflare tunnel on both nodes serves n8n.cloud09.id.vn and
+  // openclaw.cloud09.id.vn through Caddy and Tailscale Serve, at the root path. It replaces the
+  // embedded console.
+  const publicOrigin = process.env[name === 'n8n' ? 'DOTO_AUTOMATION_N8N_ORIGIN' : 'DOTO_AUTOMATION_OPENCLAW_ORIGIN'];
   if (publicOrigin && new URL(publicOrigin).origin !== publicOrigin) throw new Error('Invalid public origin');
   const frameParent = publicOrigin ? undefined : process.env.DOTO_AUTOMATION_EMBED_ORIGIN;
   const servicePort = frameParent ? proxyTargetPort : localPort;
@@ -97,8 +98,8 @@ try {
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'true', N8N_DEFAULT_BINARY_DATA_MODE: 'database',
     });
     if (consoleOrigin) Object.assign(env, { N8N_EDITOR_BASE_URL: consoleOrigin, N8N_PROXY_HOPS: '1' });
-    if (publicOrigin) Object.assign(env, { N8N_PATH: '/n8n/', N8N_EDITOR_BASE_URL: publicOrigin + '/n8n/',
-      WEBHOOK_URL: publicOrigin + '/n8n/', N8N_PROXY_HOPS: '1' });
+    if (publicOrigin) Object.assign(env, { N8N_EDITOR_BASE_URL: publicOrigin + '/',
+      WEBHOOK_URL: publicOrigin + '/', N8N_PROXY_HOPS: '1' });
     args = ['start'];
   } else {
     const path = join(state, 'openclaw.json');
@@ -115,8 +116,8 @@ try {
       const config = JSON.parse(readFileSync(path, 'utf8'));
       const ui = ((config.gateway ??= {}).controlUi ??= {});
       const origins = new Set(ui.allowedOrigins ?? []);
-      if (ui.basePath !== '/OpenClaw' || !origins.has(publicOrigin)) {
-        ui.basePath = '/OpenClaw';
+      if (ui.basePath !== undefined || !origins.has(publicOrigin)) {
+        delete ui.basePath;
         ui.allowedOrigins = [...origins.add(publicOrigin)];
         writeFileSync(path + '.next', JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
         renameSync(path + '.next', path);

@@ -5,16 +5,6 @@
 {
 	admin off
 }
-(automation_gate) {
-	# DotoApp administrators only. A non-2xx answer is returned to the client as is: 302 to
-	# /api/auth/automation when the path cookie is missing, 401/403 otherwise.
-	# Do not add handle_response here: a custom route for 401 let requests through in testing.
-	forward_auth {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
-		uri /api/auth/automation-gate?app={args[0]}
-		lb_policy first
-		lb_try_duration 2s
-	}
-}
 (automation_upstream) {
 	# Only the PostgreSQL writer runs n8n and OpenClaw; the other node fails /healthz.
 	lb_policy first
@@ -25,30 +15,29 @@
 	health_passes 1
 	health_fails 1
 	header_up X-Forwarded-Proto https
-	header_up Cookie "(?:^|;\s*)dotoapp_session=[^;]*;?\s*" ""
 	flush_interval -1
+}
+# n8n and OpenClaw have their own hostnames on the same tunnel (service http://api:8430 style),
+# served at the root path. They keep their own sign-in; protect them with Cloudflare Access.
+http://n8n.cloud09.id.vn:8430 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:18401 127.0.0.1:18402 {
+		import automation_upstream
+	}
+}
+http://openclaw.cloud09.id.vn:8430 {
+	bind 127.0.0.1
+	reverse_proxy 127.0.0.1:18411 127.0.0.1:18412 {
+		import automation_upstream
+	}
 }
 http://:8430 {
 	bind 127.0.0.1
 	header /api/* Cache-Control "private, no-store"
-	@openclaw_lower path_regexp ^/openclaw(/.*)?$
-	redir @openclaw_lower /OpenClaw/ 308
-	redir /n8n /n8n/ 308
-	redir /OpenClaw /OpenClaw/ 308
-	# n8n runs with N8N_PATH=/n8n/ and expects the prefix stripped.
-	handle_path /n8n/* {
-		import automation_gate n8n
-		reverse_proxy 127.0.0.1:18401 127.0.0.1:18402 {
-			import automation_upstream
-		}
-	}
-	# OpenClaw serves its Control UI under gateway.controlUi.basePath=/OpenClaw itself.
-	handle /OpenClaw/* {
-		import automation_gate OpenClaw
-		reverse_proxy 127.0.0.1:18411 127.0.0.1:18412 {
-			import automation_upstream
-		}
-	}
+	# The former path routes moved to their own hostnames.
+	redir /n8n* https://n8n.cloud09.id.vn/ 308
+	@openclaw path_regexp ^/(?i:openclaw)(/.*)?$
+	redir @openclaw https://openclaw.cloud09.id.vn/ 308
 	handle {
 		reverse_proxy {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
 			lb_policy first

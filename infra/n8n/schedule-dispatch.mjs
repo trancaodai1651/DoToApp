@@ -20,7 +20,7 @@ const { Client } = required('pg');
 const node = hostname().split('.')[0];
 if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(node)) throw new Error('Invalid hostname');
 // n8n listens on 15678 only behind the old embedded console; full-page mode uses 5678.
-const port = process.env.DOTO_AUTOMATION_EMBED_ORIGIN && !process.env.DOTO_AUTOMATION_PUBLIC_ORIGIN ? 15678 : 5678;
+const port = process.env.DOTO_AUTOMATION_EMBED_ORIGIN && !process.env.DOTO_AUTOMATION_N8N_ORIGIN ? 15678 : 5678;
 const writerSql = "SELECT NOT pg_is_in_recovery() AND current_setting('transaction_read_only')='off' AS writer";
 const RUN_TIMEOUT = 10 * 60_000;
 
