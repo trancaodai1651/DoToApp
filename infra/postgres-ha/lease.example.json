@@ -1,0 +1,11 @@
+{
+  "node": "dotoaicloud01",
+  "listen": "TAILSCALE-IP-OF-THIS-NODE:55480",
+  "peers": {
+    "dotoaicloud02": "TAILSCALE-IP-OF-B:55480",
+    "duketran-pc": "TAILSCALE-IP-OF-WITNESS:55480"
+  },
+  "key": "64 hex characters, generated once and identical on all three machines",
+  "n8n_user": "trancaodai",
+  "takeover": false
+}

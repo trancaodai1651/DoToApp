@@ -10,7 +10,17 @@ Ngày 11/12/2026 đã cài n8n 2.50.9, OpenClaw 2026.12.8 và Node.js 24.24.0 d�
 
 ## Cấu hình từng dịch vụ
 
-Trang **Tự động hóa** (`/tu-dong-hoa`) dành cho quản trị viên xem trạng thái và khởi động hoặc dừng n8n/OpenClaw. Hai mục riêng **n8n** (`/n8n`) và **OpenClaw** (`/OpenClaw`) mở giao diện gốc trong DoToApp web. Khung giao diện tự đổi khi API xác nhận đúng một dịch vụ đã sẵn sàng trên máy PostgreSQL ghi.
+Trang **Tự động hóa** (`/tu-dong-hoa`) dành cho quản trị viên xem trạng thái và khởi động hoặc dừng n8n/OpenClaw. Từ ngày 11/12/2026, `https://doto.cloud09.id.vn/n8n/` và `https://doto.cloud09.id.vn/OpenClaw/` mở giao diện đầy đủ của hai công cụ, không nằm trong khung DoToApp.
+
+### Giao diện đầy đủ trên domain
+
+- Caddy trên mỗi máy chặn `/n8n/*` và `/OpenClaw/*` bằng `forward_auth` tới `GET /api/auth/automation-gate`. Phiên DoToApp phải thuộc quản trị viên. Khi chưa đăng nhập hoặc không đủ quyền, Caddy chuyển về `/tu-dong-hoa`. Cookie phiên DoToApp bị bỏ trước khi chuyển tiếp. n8n và OpenClaw vẫn giữ đăng nhập hoặc ghép cặp riêng.
+- Caddy chuyển tiếp tới Tailscale Serve `:8443` (n8n) và `:8444` (OpenClaw) của từng máy theo tên MagicDNS. Máy nào trả `/healthz` thì nhận yêu cầu, và chỉ writer chạy hai dịch vụ. Mẫu cấu hình nằm ở `infra/ingress/Caddyfile.example`.
+- n8n chạy với `N8N_PATH=/n8n/`, `N8N_EDITOR_BASE_URL` và `WEBHOOK_URL` là `https://doto.cloud09.id.vn/n8n/`. Caddy bỏ tiền tố `/n8n` vì n8n phục vụ REST, asset và webhook ở gốc. Webhook công khai cũng đi qua cổng quản trị, nên dịch vụ bên ngoài chưa gọi được. Lịch nội bộ gọi qua `127.0.0.1`, xem [lịch n8n](n8n-schedule.md).
+- OpenClaw đặt `gateway.controlUi.basePath=/OpenClaw` và thêm origin domain vào `gateway.controlUi.allowedOrigins`. `run-integration.mjs` cập nhật hai giá trị này khi khởi động. Thiết bị trình duyệt cần ghép cặp lại theo origin domain.
+- Drop-in `40-doto-console.conf` của `doto-integration@.service` đặt `DOTO_AUTOMATION_PUBLIC_ORIGIN=https://doto.cloud09.id.vn`, thay cho `DOTO_AUTOMATION_EMBED_ORIGIN`. Ở chế độ này n8n nghe thẳng cổng 5678 và không qua proxy nhúng. Để quay lui, đặt lại biến nhúng, chạy daemon-reload, khởi động lại hai tích hợp trên writer và dùng Caddyfile cũ.
+
+Các mục dưới đây mô tả cách nhúng cũ qua Tailscale, giữ để tham khảo khi quay lui.
 
 Khai báo `DOTO_AUTOMATION_FRAME_ORIGINS` trong cấu hình runtime DoToApp bằng bốn origin Tailscale HTTPS của hai dịch vụ trên A/B, phân cách bằng khoảng trắng. Cài `run-integration.mjs` và `integration-console.mjs` cạnh nhau trong thư mục `bin` của dịch vụ tích hợp. Đặt `DOTO_AUTOMATION_EMBED_ORIGIN` bằng origin HTTPS của DoToApp trong drop-in systemd của hai unit tích hợp. Giữ nguyên ánh xạ Serve hiện có. Proxy loopback giữ chính sách nội dung của giao diện và chỉ cho phép DoToApp làm trang cha. Để quay lui ingress, bỏ biến trong drop-in, chạy daemon-reload và khởi động lại các tích hợp trên writer.
 

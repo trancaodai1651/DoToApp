@@ -702,6 +702,11 @@ export class Api {
   @Get('auth/me')
   me(@Req() req:Request) { return this.actor(req); }
 
+  // Caddy forward_auth for the full-page n8n and OpenClaw routes: administrators only.
+  @Get('auth/automation-gate')
+  @HttpCode(204)
+  async automationGate(@Req() req:Request) { await this.actor(req,admin); }
+
   @Post('auth/password')
   @HttpCode(200)
   async updatePassword(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() body:unknown) {

@@ -1,18 +1,100 @@
-# DotoApp connector uses http://127.0.0.1:8430. Run only a DotoApp route here.
+# DotoApp connector uses http://127.0.0.1:8430. Only cloudflared reaches this site.
 # DOTOAPP_LOCAL_ORIGIN, DOTOAPP_PEER_ORIGIN: direct Tailnet app addresses IP:4300.
-# Swap local/peer on the second host. Only Caddy accepts public ingress through cloudflared.
+# DOTOAPP_LOCAL_TS, DOTOAPP_PEER_TS: MagicDNS names of the two nodes (Tailscale Serve 8443/8444).
+# Swap local/peer on the second host. See docs/runbooks/automation-integrations.md.
+{
+	admin off
+}
+(automation_gate) {
+	# DotoApp administrators only; others go to the DotoApp sign-in.
+	forward_auth {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
+		uri /api/auth/automation-gate
+		lb_policy first
+		lb_try_duration 2s
+		@denied status 401 403
+		handle_response @denied {
+			redir /tu-dong-hoa 302
+		}
+	}
+}
+(automation_upstream) {
+	# Only the PostgreSQL writer runs n8n and OpenClaw; the other node fails /healthz.
+	lb_policy first
+	lb_try_duration 3s
+	health_uri /healthz
+	health_interval 3s
+	health_timeout 3s
+	health_passes 1
+	health_fails 1
+	header_up X-Forwarded-Proto https
+	header_up Cookie "(?:^|;\s*)dotoapp_session=[^;]*;?\s*" ""
+	flush_interval -1
+}
 http://:8430 {
-  bind 127.0.0.1
-  header /api/* Cache-Control "private, no-store"
-  reverse_proxy {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
-    lb_policy first
-    lb_try_duration 0s
-    health_uri /api/health/ready
-    health_status 200
-    health_interval 2s
-    health_timeout 1s
-    health_passes 2
-    health_fails 2
-    fail_duration 5s
-  }
+	bind 127.0.0.1
+	header /api/* Cache-Control "private, no-store"
+	@openclaw_lower path_regexp ^/openclaw(/.*)?$
+	redir @openclaw_lower /OpenClaw/ 308
+	redir /n8n /n8n/ 308
+	redir /OpenClaw /OpenClaw/ 308
+	# n8n runs with N8N_PATH=/n8n/ and expects the prefix stripped.
+	handle_path /n8n/* {
+		import automation_gate
+		reverse_proxy 127.0.0.1:18401 127.0.0.1:18402 {
+			import automation_upstream
+		}
+	}
+	# OpenClaw serves its Control UI under gateway.controlUi.basePath=/OpenClaw itself.
+	handle /OpenClaw/* {
+		import automation_gate
+		reverse_proxy 127.0.0.1:18411 127.0.0.1:18412 {
+			import automation_upstream
+		}
+	}
+	handle {
+		reverse_proxy {$DOTOAPP_LOCAL_ORIGIN} {$DOTOAPP_PEER_ORIGIN} {
+			lb_policy first
+			lb_try_duration 0s
+			health_uri /api/health/ready
+			health_status 200
+			health_interval 2s
+			health_timeout 1s
+			health_passes 2
+			health_fails 2
+			fail_duration 5s
+		}
+	}
+}
+# One hop per node, so each TLS connection to Tailscale Serve carries that node's name.
+http://127.0.0.1:18401 {
+	bind 127.0.0.1
+	reverse_proxy https://{$DOTOAPP_LOCAL_TS}:8443 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
+}
+http://127.0.0.1:18402 {
+	bind 127.0.0.1
+	reverse_proxy https://{$DOTOAPP_PEER_TS}:8443 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
+}
+http://127.0.0.1:18411 {
+	bind 127.0.0.1
+	reverse_proxy https://{$DOTOAPP_LOCAL_TS}:8444 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
+}
+http://127.0.0.1:18412 {
+	bind 127.0.0.1
+	reverse_proxy https://{$DOTOAPP_PEER_TS}:8444 {
+		header_up Host {http.request.host}
+		header_up X-Forwarded-Proto https
+		flush_interval -1
+	}
 }

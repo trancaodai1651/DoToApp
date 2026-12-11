@@ -3,7 +3,8 @@ set -euo pipefail
 base=/etc/doto-pg-ha
 source "$base/node.env"
 [[ "${1:-}" =~ ^doto-[a-z0-9-]+$ ]]
-docker run -d --name doto-pg-ha --restart unless-stopped --network host \
+# The lease agent (doto-ha-agent) starts this container; Docker never restarts it on its own.
+docker run -d --name doto-pg-ha --restart no --network host \
   --env PGDATA=/standby/pgdata --mount "type=volume,src=$1,dst=/standby" \
   --mount "type=bind,src=$base/config,dst=/run/doto-ha,readonly" \
   --mount "type=bind,src=/var/lib/doto-pg-ha/archive,dst=/wal-archive" \

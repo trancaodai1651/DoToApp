@@ -31,6 +31,8 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://doto_test:local-ci-only@127.0.0.1:5432/doto_test
           TEST_BROWSER_CHANNEL: chromium
+      - run: python3 -m unittest test_ha_lease
+        working-directory: infra/postgres-ha
       - run: bash infra/release/package.sh
       - uses: actions/upload-artifact@v7
         with:

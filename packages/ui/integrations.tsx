@@ -58,13 +58,10 @@ export function Integrations({go}:{go?:((path:string)=>void) | undefined}) {
     {actionError&&<p className="error" role="alert">{actionError}</p>}
     {switching&&<p role="status">Đang chuyển PostgreSQL. Chờ đồng bộ standby trước khi khởi động dịch vụ.</p>}
     <div className="hardware-grid">{(Object.keys(names) as IntegrationName[]).map(name=>{
-      const url=switching?undefined:activeIntegrationConsole(name,hosts);
-      const ready=hosts.some(host=>host.services.some(service=>service.name===name&&service.ready));
+      const ready=hosts.some(host=>host.services.some(service=>service.name===name&&service.ready&&service.writer));
       return <section className="studio-card" key={name}>
         <div className="studio-card-head"><h3>{names[name]}</h3>
-          {go?<button className="primary" onClick={()=>go(screenPaths[names[name]])}>Mở {names[name]}</button>:
-            url&&<a className="button-link primary" href={url} target="_blank" rel="noopener noreferrer">Mở {names[name]}</a>}</div>
-        {ready&&!url&&!switching&&<p>Đang chạy. Chưa xác minh được đường dẫn HTTPS riêng.</p>}
+          {go&&ready&&!switching&&<a className="button-link primary" href={screenPaths[names[name]]+'/'}>Mở {names[name]}</a>}</div>
         <div className="wireless-content">{igam3Hosts.map(host=>{
           const service=hosts.find(item=>item.node===host.id)?.services.find(item=>item.name===name);
           const primary=cluster?.nodes[host.id].role==='primary';
@@ -76,7 +73,7 @@ export function Integrations({go}:{go?:((path:string)=>void) | undefined}) {
           </div>;
         })}</div></section>;
     })}</div>
-    <p>Mở giao diện từ thiết bị đã đăng nhập Tailscale và được cấp quyền.</p>
+    <p>Giao diện đầy đủ mở tại <code>/n8n/</code> và <code>/OpenClaw/</code> trên domain DotoApp, sau khi đăng nhập bằng tài khoản quản trị. Mỗi công cụ vẫn yêu cầu đăng nhập hoặc ghép cặp riêng.</p>
     {writer&&!switching&&!directReady&&<details><summary>Truy cập tạm qua SSH</summary>
       <p>Chạy lệnh trên máy của bạn khi đường dẫn HTTPS riêng chưa được bật.</p>
       <code>ssh -N -o ExitOnForwardFailure=yes -L 5678:127.0.0.1:5678 -L 18789:127.0.0.1:18789 trancaodai@{writer.hostname}</code>

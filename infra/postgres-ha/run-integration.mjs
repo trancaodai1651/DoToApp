@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { readFileSync, mkdirSync, existsSync, writeFileSync } from 'node:fs';
+import { readFileSync, mkdirSync, existsSync, writeFileSync, renameSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
@@ -63,7 +63,11 @@ try {
     HOME: home, TZ: 'Asia/Ho_Chi_Minh' };
   const ports = { n8n: [5678, 15678, 8443], openclaw: [18789, 28789, 8444] };
   const [localPort, proxyTargetPort, tlsPort] = ports[name];
-  const frameParent = process.env.DOTO_AUTOMATION_EMBED_ORIGIN;
+  // Full-page mode: the public ingress serves n8n at /n8n/ (prefix stripped) and OpenClaw at
+  // /OpenClaw/ through Tailscale Serve on this node. It replaces the embedded console.
+  const publicOrigin = process.env.DOTO_AUTOMATION_PUBLIC_ORIGIN;
+  if (publicOrigin && new URL(publicOrigin).origin !== publicOrigin) throw new Error('Invalid public origin');
+  const frameParent = publicOrigin ? undefined : process.env.DOTO_AUTOMATION_EMBED_ORIGIN;
   const servicePort = frameParent ? proxyTargetPort : localPort;
   let consoleOrigin;
   if (frameParent) {
@@ -93,6 +97,8 @@ try {
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'true', N8N_DEFAULT_BINARY_DATA_MODE: 'database',
     });
     if (consoleOrigin) Object.assign(env, { N8N_EDITOR_BASE_URL: consoleOrigin, N8N_PROXY_HOPS: '1' });
+    if (publicOrigin) Object.assign(env, { N8N_PATH: '/n8n/', N8N_EDITOR_BASE_URL: publicOrigin + '/n8n/',
+      WEBHOOK_URL: publicOrigin + '/n8n/', N8N_PROXY_HOPS: '1' });
     args = ['start'];
   } else {
     const path = join(state, 'openclaw.json');
@@ -105,6 +111,17 @@ try {
         connection: { source: 'env', provider: 'default', id: 'OPENCLAW_DATABASE_DSN' } } },
       memory: { search: { provider: 'none' } },
     }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    if (publicOrigin) {
+      const config = JSON.parse(readFileSync(path, 'utf8'));
+      const ui = ((config.gateway ??= {}).controlUi ??= {});
+      const origins = new Set(ui.allowedOrigins ?? []);
+      if (ui.basePath !== '/OpenClaw' || !origins.has(publicOrigin)) {
+        ui.basePath = '/OpenClaw';
+        ui.allowedOrigins = [...origins.add(publicOrigin)];
+        writeFileSync(path + '.next', JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+        renameSync(path + '.next', path);
+      }
+    }
     const dsn = new URL('postgresql://' + host + ':55432/' + credentials.database);
     dsn.username = credentials.user;
     dsn.password = credentials.password;

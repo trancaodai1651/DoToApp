@@ -90,7 +90,19 @@ SQL
     test "$id" = "$current"
     test "$(printf 'SELECT pg_is_in_recovery();\n' | pg postgres)" = t
     test "$(printf "SELECT rolcanlogin FROM pg_roles WHERE rolname='dotoapp_runtime';\n" | pg postgres)" = f
+    if [[ -f /etc/doto-ha/lease.json ]]; then
+      # The lease agent must hold the write lease for this node before PostgreSQL may write.
+      install -d -m 0700 /run/doto-ha
+      touch /run/doto-ha/want-lease
+      held=
+      for _ in {1..28}; do
+        if /usr/local/libexec/doto-ha-lease holds /etc/doto-ha/lease.json; then held=1; break; fi
+        sleep 1
+      done
+      if [[ -z "$held" ]]; then rm -f /run/doto-ha/want-lease; exit 75; fi
+    fi
     test "$(printf 'SELECT pg_promote(true,20);\n' | pg postgres)" = t
+    rm -f /run/doto-ha/want-lease
     postgres_status ;;
   resume)
     test "$(printf 'SELECT pg_is_in_recovery();\n' | pg postgres)" = f

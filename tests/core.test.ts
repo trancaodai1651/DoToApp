@@ -156,6 +156,10 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
+    // Caddy forward_auth for the full-page n8n and OpenClaw routes.
+    assert.equal((await request('/auth/automation-gate')).status,204);
+    assert.equal((await request('/auth/automation-gate',undefined,{cookie:readonly})).status,403);
+    assert.equal((await request('/auth/automation-gate',undefined,{cookie:'dotoapp_session=invalid'})).status,401);
     const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU,Order Amount,Shipping Fee After Discount,SKU Subtotal After Discount,Payment Method,Warehouse Name
 ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO,220000,20000,50000,COD,Kho mẫu
 ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH,220000,20000,150000,COD,Kho mẫu

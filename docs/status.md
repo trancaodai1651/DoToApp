@@ -1,5 +1,19 @@
 # Trạng thái DotoApp
 
+## n8n và OpenClaw toàn trang trên domain ngày 11/12/2026
+
+- `/n8n/` và `/OpenClaw/` trên domain mở giao diện gốc đầy đủ, không còn khung trong DoToApp. Caddy chặn bằng phiên quản trị DoToApp, bỏ cookie DoToApp và chuyển tới Tailscale Serve của máy có dịch vụ trả `/healthz`. n8n dùng `N8N_PATH=/n8n/` với tiền tố được bỏ ở proxy, OpenClaw dùng `basePath` `/OpenClaw`. [Runbook tích hợp](runbooks/automation-integrations.md)
+- Trước khi đổi, đã kiểm trên B bằng n8n và OpenClaw tạm, dữ liệu tạm, cổng loopback riêng: n8n phục vụ REST, asset và webhook ở gốc dù có `N8N_PATH`, còn OpenClaw phục vụ asset dưới `basePath`. Đã kiểm bằng Caddy tạm trên A: chuyển tiếp tới Serve cần đúng tên TLS theo từng máy, và matcher `path` không phân biệt hoa thường nên `/openclaw` dùng `path_regexp`. Tiến trình và tệp thử đã được dọn.
+
+## Chuẩn bị diễn tập mất điện A lúc đến lịch n8n ngày 11/12/2026
+
+- Kiểm chỉ đọc lúc 15:52: A primary, B standby streaming, lệch 0. n8n chạy trên A qua `doto-integration@n8n.service` và chỉ chạy khi PostgreSQL cục bộ là writer. Unit trên B đang `disabled`.
+- Chưa rút điện. Có bốn điểm chặn: chưa có thành phần promote B khi mất A; container PostgreSQL trên A dùng `restart unless-stopped` nên sẽ mở lại writer khi có điện; Schedule Trigger của n8n không chạy bù; replication async có thể làm một lượt chạy lại. [Runbook diễn tập](runbooks/n8n-failover-drill.md)
+- Chủ hệ thống chọn A tự fence theo lease, trọng tài duketran-pc, chạy bù 6 giờ ([0002](decisions/0002-write-lease.md)). Đã viết agent lease kèm guard systemd, trọng tài Windows, bước chờ lease trong `pg-operation promote`, và `pg-run` dùng `restart=no` ([runbook](runbooks/postgres-lease.md)). Đã viết sổ lượt `doto_schedule` và bộ điều phối n8n ([runbook](runbooks/n8n-schedule.md)).
+- Mô phỏng A/B/trọng tài đạt 17 bài trên Windows và trên B: mất điện A, phân vùng từng đường, agent treo, trọng tài khởi động lại, chuyển có kế hoạch hai chiều, HTTP có chữ ký, cùng 40 chuỗi lỗi ngẫu nhiên với 20 lần tiếp quản. Không lúc nào có hai writer, và máy đã bị thay không ghi lại. Mô phỏng đã bắt được một lỗi bản đầu: voter tin epoch chưa đạt đa số. Đã sửa. `pnpm check`, `pnpm build` đạt. `pnpm test` với PostgreSQL 17 cục bộ riêng đạt 29 bài, gồm sổ lượt: chạy bù, bỏ mốc ngoài 6 giờ, kết quả chưa rõ sau đổi timeline, giờ Việt Nam và hai bộ điều phối tranh nhau. Trên B đã xác minh cgroup v2 `cgroup.kill`, đường volume và `CLOCK_BOOTTIME`.
+- **Chưa triển khai** lên duketran-pc, A, B. Bộ điều phối chưa chạy với n8n thật. Cài agent cần sudo trên A/B và quyền quản trị trên duketran-pc.
+- `infra/postgres-ha/drill-observe.sh` chỉ đọc trạng thái PostgreSQL và n8n trên hai máy, báo khi có hai writer hoặc hai n8n. Đã chạy trên A/B thật và nhận `verdict=ok writers=1 n8n_nodes=1`.
+
 ## Nhúng n8n và OpenClaw trong DoToApp
 
 - Thêm mục quản trị `/n8n` và `/OpenClaw` trong DoToApp web. Khung giao diện tự chuyển theo dịch vụ duy nhất đã sẵn sàng trên writer. Ingress HTTPS giữ giới hạn Tailscale, CSP giới hạn trang cha và cookie phiên n8n được phân vùng theo trang cha. [Runbook tích hợp](runbooks/automation-integrations.md)
