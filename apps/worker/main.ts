@@ -12,7 +12,8 @@ const tiktokUpdates=new TikTokProductUpdates(pool);
 const nodeId = process.env.NODE_ID ?? 'local';
 const owner = `${nodeId}:${process.pid}`;
 const primaryOrderNode = process.env.ORDER_IMPORT_PRIMARY_NODE?.trim();
-const requiredBusyNode = primaryOrderNode===nodeId ? undefined : primaryOrderNode || undefined;
+const isPrimaryOrderWorker = primaryOrderNode===nodeId;
+const preferredNode = isPrimaryOrderWorker ? undefined : primaryOrderNode || undefined;
 let draining = false;
 let nextMaintenance=0;
 const syncShutdown=new AbortController();
@@ -46,6 +47,20 @@ const productWrites=(async ()=>{
     await delay(2000,undefined,{signal:syncShutdown.signal}).catch(()=>undefined);
   }
 })();
+let orderWorkerAnnounced = !isPrimaryOrderWorker;
+const orderWorkerHeartbeat = (async ()=>{
+  if (!isPrimaryOrderWorker) return;
+  while (!syncShutdown.signal.aborted) {
+    try {
+      await jobs.markOrderWorkerAlive(nodeId);
+      orderWorkerAnnounced = true;
+    } catch {
+      orderWorkerAnnounced = false;
+      console.error('Worker chính chưa cập nhật được tín hiệu hàng đợi đơn.');
+    }
+    await delay(5000,undefined,{signal:syncShutdown.signal}).catch(()=>undefined);
+  }
+})();
 try {
   while (!draining) {
     try {
@@ -61,7 +76,7 @@ try {
           }
         });
       }
-      if (!await jobs.work(owner,requiredBusyNode)) await delay(1000);
+      if (!orderWorkerAnnounced || !await jobs.work(owner,preferredNode)) await delay(1000);
     } catch {
       console.error('Worker chưa truy cập được hàng đợi.');
       await delay(4000);
@@ -72,6 +87,7 @@ try {
   await closeShopBrowser?.();
   await replication;
   await productWrites;
+  await orderWorkerHeartbeat;
   await usbApps;
   await pool.end();
 }

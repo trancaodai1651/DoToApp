@@ -232,6 +232,7 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const duplicate=await post('/orders/import',initial);
     assert.equal(first.id,duplicate.id);
     const jobs=new Jobs(pool);
+    await jobs.markOrderWorkerAlive('worker-A');
     assert.equal(await jobs.work('worker-B:1','worker-A'),false);
     const worked=await Promise.all([jobs.work('worker-A'),jobs.work('worker-B')]);
     assert.equal(worked.filter(Boolean).length,1);
@@ -250,10 +251,22 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const snapshot=(await get('/stock?q=AO'))[0];
     await post('/stock/allocate',{sku:'AO',platform:'SHOPEE',shop:'SHOP',quantity:13,version:snapshot.version,
       observedAt,evidence:'Đã kiểm lại tồn trên sàn'},409);
-    await post('/orders/import',input(event('D1','SHIPPED',times[2]!)));
-    await jobs.work('worker-B');
+    const interrupted=await post('/orders/import',input(event('D1','SHIPPED',times[2]!)));
+    const abandonedToken=randomUUID();
+    await pool.query(`UPDATE jobs SET state='RUNNING',owner='worker-A:1',lease_token=$2,
+      lease_until=now()+interval '60 seconds',attempts=1 WHERE id=$1`,[interrupted.id,abandonedToken]);
+    await pool.query(`UPDATE periodic_maintenance SET last_run=now()-interval '16 seconds'
+      WHERE task='order_import_worker:worker-A'`);
+    assert.equal(await jobs.work('worker-B:1','worker-A'),false);
+    await pool.query("UPDATE jobs SET lease_until=now()-interval '1 second' WHERE id=$1",[interrupted.id]);
+    const takeovers=await Promise.all([jobs.work('worker-B:1','worker-A'),jobs.work('worker-B:2','worker-A')]);
+    assert.equal(takeovers.filter(Boolean).length,1);
+    assert.equal((await pool.query(`SELECT count(*)::int AS count FROM audit
+      WHERE action='IMPORT_SUCCEEDED' AND subject=$1`,[interrupted.id])).rows[0].count,1);
     await post('/orders/import',input(event('D1','OPEN',times[1]!)));
-    await jobs.work('worker-B');
+    await jobs.markOrderWorkerAlive('worker-A');
+    assert.equal(await jobs.work('worker-B:1','worker-A'),false);
+    assert.equal(await jobs.work('worker-A:1'),true);
     assert.equal((await get('/orders'))[0].state,'SHIPPED');
     assert.equal((await get('/stock?q=AO'))[0].on_hand,14);
     await post('/orders/return',{platform:'SHOPEE',shop:'SHOP',orderId:'D1',evidence:'Đã đủ hàng, nguyên vẹn'});
