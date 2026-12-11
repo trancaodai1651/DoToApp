@@ -20,7 +20,7 @@ type Field=keyof typeof fields;
 export type ExportOrderFacts={order:string;placedAt?:string;status:string;state:ObservedOrderState;
   shipments:OrderShipment[];milestones:DeliveryMilestone[]};
 
-function orderTime(input:string):string|undefined {
+export function orderTime(input:string):string|undefined {
   if(!input||/^(?:-|n\/?a|null)$/i.test(input)) return;
   // A date with no time carries no evidence for the actual hour of placement or delivery.
   if(/^\d{4}-\d{1,2}-\d{1,2}$|^\d{1,2}\/\d{1,2}\/\d{4}$/.test(input)) return;

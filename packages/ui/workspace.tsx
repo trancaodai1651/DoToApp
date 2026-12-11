@@ -12,7 +12,7 @@ import { ShopBrowser } from './shop-browser.js';
 import type { CatalogDraft,CatalogListing,DraftShop } from './catalog-editor.js';
 import { competitorPath,draftPath,listingPath,newProductPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
 import type { AfterSale } from '../contracts/commerce.js';
-import type { OrderFulfillment } from '../contracts/marketplace-order.js';
+import { isJtExpress,type CarrierTracking,type MarketplaceOrderKey,type OrderFulfillment,type OrderShipment } from '../contracts/marketplace-order.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
@@ -131,9 +131,9 @@ function GridTable({rows,columns,actions,empty='Chưa có dữ liệu'}:{rows:Ro
     {!rows.length&&<tr><td className="empty" colSpan={columns.length+(actions?1:0)}>{empty}</td></tr>}
   </tbody></table></div>;
 }
-function List({endpoint,columns,revision,actions,filters,search=false,title,extras}:{
+function List({endpoint,columns,revision,actions,filters,search=false,searchHint='Tìm theo mã hoặc tên',title,extras}:{
   endpoint:string;columns:Column[];revision:number;actions?:(row:Row)=>ReactNode;
-  filters?:[string,string][];search?:boolean;title:string;extras?:ReactNode;
+  filters?:[string,string][];search?:boolean;searchHint?:string;title:string;extras?:ReactNode;
 }) {
   const [q,setQ]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
   const params=new URLSearchParams({q,state:filter,limit:'20',offset:String(page*20)});
@@ -142,7 +142,7 @@ function List({endpoint,columns,revision,actions,filters,search=false,title,extr
   return <section className="panel">
     <header className="panel-head"><h2>{title}</h2>{extras}</header>
     {(search||filters)&&<div className="filters">
-      {search&&<label className="search"><Icon name="search"/><input aria-label="Tìm kiếm" placeholder="Tìm theo mã hoặc tên" value={q}
+      {search&&<label className="search"><Icon name="search"/><input aria-label="Tìm kiếm" placeholder={searchHint} value={q}
         onChange={e=>{setQ(e.target.value);setPage(0);}}/></label>}
       {filters&&<select aria-label="Bộ lọc" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}>
         <option value="">Tất cả</option>{filters.map(([key,label])=><option value={key} key={key}>{label}</option>)}
@@ -158,8 +158,37 @@ const milestoneNames={PAID:'Đã thanh toán',READY:'Sẵn sàng giao cho đơn 
   DELIVERED:'Đã giao hàng',CANCELLED:'Đã hủy'} as const;
 const sellerOrders:Record<string,string>={TIKTOK_SHOP:'https://seller-vn.tiktok.com/order',SHOPEE:'https://banhang.shopee.vn/portal/sale/order'};
 
-function OrderTimeline({row}:{row:Row}) {
-  const params=new URLSearchParams({platform:String(row.platform),shop:String(row.shop),order:String(row.order_id)});
+function CarrierShipment({item,order,initial,refreshAvailable}:{item:OrderShipment;order:MarketplaceOrderKey;
+  initial?:CarrierTracking;refreshAvailable:boolean}) {
+  const [tracking,setTracking]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const jt=isJtExpress(item.carrier);
+  const carrierUrl='https://jtexpress.vn/vi/tracking?'+new URLSearchParams({billcode:item.trackingCode,type:'track'});
+  async function refresh() {
+    setBusy(true);setError('');
+    try {
+      setTracking(await api<CarrierTracking>('/marketplace/order-fulfillment/refresh',{...order,trackingCode:item.trackingCode}));
+    } catch(failure) {setError((failure as Error).message);}
+    finally {setBusy(false);}
+  }
+  return <li>
+    <div className="row-actions"><code>{item.trackingCode}</code>{item.carrier&&<span>{item.carrier}</span>}</div>
+    {jt&&<div className="row-actions">
+      <a className="button-link" href={carrierUrl} target="_blank" rel="noreferrer">Tra cứu trên J&amp;T Express</a>
+      {refreshAvailable&&<button disabled={busy} onClick={()=>void refresh()}>{busy?'Đang lấy hành trình…':'Cập nhật từ J&T Express'}</button>}
+    </div>}
+    {error&&<p role="alert" className="error">{error}</p>}
+    {tracking&&<>
+      <p>J&amp;T Express · Kiểm tra lúc {value(tracking.checkedAt)}</p>
+      <ol className="order-timeline" aria-label={'Hành trình '+item.trackingCode}>{tracking.events.map((event,index)=><li key={index}>
+        <strong>{event.title}</strong><time dateTime={event.at}>{value(event.at)}</time>{event.location&&<small>{event.location}</small>}
+      </li>)}</ol>
+    </>}
+  </li>;
+}
+
+function OrderTimeline({row,write}:{row:Row;write:boolean}) {
+  const order={platform:row.platform,shop:String(row.shop),order:String(row.order_id)} as MarketplaceOrderKey;
+  const params=new URLSearchParams(order);
   const {data,error,pending}=useData<OrderFulfillment>('/marketplace/order-fulfillment?'+params);
   if(pending) return <p role="status">Đang tải quá trình vận chuyển…</p>;
   if(error||!data) return <p className="error" role="alert">{error??'Chưa có thông tin vận chuyển.'}</p>;
@@ -167,14 +196,29 @@ function OrderTimeline({row}:{row:Row}) {
     ...(data.placed_at?[{at:data.placed_at,title:'Đã đặt hàng',source:'Thời gian trong bản xuất'}]:[]),
     ...data.milestones.map(event=>({at:event.at,title:milestoneNames[event.kind],source:'Thời gian trong bản xuất',tracking:event.trackingCode})),
     ...data.observations.map(event=>({at:event.seen_at,title:event.status||observedStates[event.state]||'Đã ghi nhận trên sàn',source:'DotoApp đọc trạng thái'})),
-  ].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at));
+  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
   return <>
     <dl className="details"><div><dt>Mã đơn</dt><dd>{data.order_id}</dd></div><div><dt>Cửa hàng</dt><dd>{marketPlatform[data.platform]} · {data.shop}</dd></div>
       <div><dt>Thời gian đặt hàng</dt><dd>{data.placed_at?value(data.placed_at):'Chưa có trong bản xuất'}</dd></div>
       <div><dt>Trạng thái ghi nhận</dt><dd>{data.status||observedStates[data.state]||observedStates.UNKNOWN}</dd></div></dl>
-    {data.shipments.length>0&&<section><h3>Kiện hàng</h3><ul className="order-packages">{data.shipments.map(item=><li key={item.trackingCode}>
-      <code>{item.trackingCode}</code>{item.carrier&&<span>{item.carrier}</span>}</li>)}</ul></section>}
-    <section><h3>Các mốc đã ghi nhận</h3>{stages.length>0?<ol className="order-timeline">{stages.map((step,index)=><li key={index}>
+    <section>
+      <h3>Sản phẩm trong đơn</h3>
+      {data.items.length>0?<GridTable rows={data.items} columns={[
+        ['name','Sản phẩm',item=><>{item.name?value(item.name):'Chưa có tên'}{item.product&&<small className="order-product-code">{value(item.product)}</small>}</>],
+        ['variation','Phân loại'],['sku','SKU',item=><><code>{value(item.sellerSku??item.sku)}</code>
+          {item.sellerSku&&item.sku&&item.sellerSku!==item.sku&&<small className="order-product-code">Mã SKU {value(item.sku)}</small>}</>],
+        ['quantity','SL'],
+        ...(data.items.some(item=>item.unitPrice!==undefined)?[['unitPrice','Đơn giá gốc (₫)',(item:Row)=>item.unitPrice===undefined?'—':number.format(Number(item.unitPrice))] as Column]:[]),
+      ]}/>:<p>Chưa có dòng sản phẩm. Nhập bản xuất đơn hàng từ sàn để bổ sung.</p>}
+    </section>
+    <section><h3>Kiện hàng</h3>
+      {data.shipments.length>0?<ul className="order-packages">{data.shipments.map(item=><CarrierShipment key={item.trackingCode}
+        item={item} order={order} initial={Object.hasOwn(data.tracking,item.trackingCode)?data.tracking[item.trackingCode]:undefined}
+        refreshAvailable={write&&data.carrierRefreshAvailable}/>)}</ul>:<p>Chưa có mã vận đơn.</p>}
+      {!data.carrierRefreshAvailable&&data.shipments.some(item=>isJtExpress(item.carrier))&&
+        <p>Shop chưa kết nối quyền tra cứu J&amp;T Express. Mở trang của hãng để xác thực và lấy hành trình mới nhất.</p>}
+    </section>
+    <section><h3>Các mốc đã ghi nhận từ sàn</h3>{stages.length>0?<ol className="order-timeline">{stages.map((step,index)=><li key={index}>
       <strong>{step.title}</strong><time dateTime={step.at}>{value(step.at)}</time><small>{step.source}{'tracking' in step&&step.tracking?' · '+step.tracking:''}</small>
     </li>)}</ol>:<p>Chưa có mốc vận chuyển. Có thể bổ sung bằng bản xuất từ sàn.</p>}</section>
     {sellerOrders[data.platform]&&<a className="button-link" href={sellerOrders[data.platform]} target="_blank" rel="noreferrer">Mở danh sách đơn trên {marketPlatform[data.platform]}</a>}
@@ -205,7 +249,8 @@ function MarketOrders({revision,openOrder,write,onImported}:{revision:number;ope
     {showImport&&write&&<ShopPilot onSaved={onImported}/>}
     <List endpoint="/marketplace/orders" title="Đơn từ sàn · Giờ đặt mới nhất" columns={marketOrderColumns} revision={revision}
       extras={write&&<button type="button" aria-expanded={showImport} onClick={()=>setShowImport(old=>!old)}>{showImport?'Đóng nhập tệp':'Nhập tệp từ sàn'}</button>}
-      filters={Object.entries(observedStates)} search actions={row=><button onClick={()=>openOrder(row)}>Vận chuyển</button>}/>
+      filters={Object.entries(observedStates)} search searchHint="Tìm theo mã đơn, mã vận đơn hoặc shop"
+      actions={row=><button onClick={()=>openOrder(row)}>Chi tiết đơn</button>}/>
   </>;
 }
 
@@ -463,7 +508,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const setScreen=(name:Screen)=>go(screenPaths[name]);
   const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
   const open=(title:string,content:ReactNode)=>setDrawer({title,content});
-  const openOrder=(row:Row)=>open('Quá trình vận chuyển',<OrderTimeline row={row}/>);
+  const openOrder=(row:Row)=>open('Chi tiết đơn hàng',<OrderTimeline key={JSON.stringify([row.platform,row.shop,row.order_id])} row={row} write={write}/>);
   const refreshInbox=()=>void api<OrderInbox>('/order-notices').then(setOrderInbox).catch(()=>undefined);
   useEffect(()=>{
     if(goPath()==='/') {
@@ -616,7 +661,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
           <><List key="orders" endpoint="/orders" title="Đơn đã nhập" columns={orderColumns} revision={revision} search
             filters={['OPEN','SHIPPED','CANCELLED'].map(state=>[state,status[state]!])}
-            actions={r=><div className="row-actions"><button onClick={()=>openOrder(r)}>Vận chuyển</button>
+            actions={r=><div className="row-actions"><button onClick={()=>openOrder(r)}>Chi tiết đơn</button>
               {write&&r.state==='SHIPPED'&&!r.returned_at&&<button onClick={()=>form('Nhận đủ hàng hoàn','/orders/return',[evidenceField],
                 {platform:r.platform,shop:r.shop,orderId:r.order_id})}>Nhận hoàn</button>}</div>}/>
           <Freshness revision={revision}/></>}

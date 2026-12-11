@@ -4,7 +4,8 @@ import type { z } from 'zod';
 import type { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,saveCompetitor } from '../../packages/contracts/commerce.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
-import type { MarketplaceOrderKey } from '../../packages/contracts/marketplace-order.js';
+import { isJtExpress,type CarrierEvent,type MarketplaceOrderKey,type OrderShipment,type ShipmentKey } from '../../packages/contracts/marketplace-order.js';
+import { fetchJtTracking,jtTrackingEnabled } from '../../packages/adapters/jt-tracking.js';
 
 type Group=z.infer<typeof createProductGroup>;
 type Draft=z.infer<typeof createMarketplaceDraft>;
@@ -204,17 +205,70 @@ export class Commerce {
   async observedOrders(search:string,state:string,limit:number,offset:number) {
     return (await this.db.query(`SELECT platform,shop,order_id,status,state,after_sales,observed_at,placed_at FROM marketplace_order_overview
       WHERE ($2='' OR state=$2 OR after_sales @> jsonb_build_array(jsonb_build_object('state',$2::text)))
-      AND ($1='' OR strpos(lower(concat_ws(' ',order_id,shop,status)),lower($1))>0)
+      AND ($1='' OR strpos(lower(concat_ws(' ',order_id,shop,status)),lower($1))>0 OR EXISTS (
+        SELECT 1 FROM jsonb_array_elements(shipments) shipment WHERE strpos(lower(shipment->>'trackingCode'),lower($1))>0))
       ORDER BY placed_at DESC NULLS LAST,observed_at DESC NULLS LAST,platform,shop,order_id LIMIT $3 OFFSET $4`,[search,state,limit,offset])).rows;
   }
 
   async orderFulfillment({platform,shop,order}:MarketplaceOrderKey) {
-    const {rows:[result]}=await this.db.query(`SELECT data.*,COALESCE((SELECT jsonb_agg(to_jsonb(history) ORDER BY history.seen_at)
-      FROM (SELECT state,status,seen_at FROM marketplace_order_observed_states WHERE (platform,shop,order_id)=($1,$2,$3)
-        ORDER BY seen_at DESC,state,status LIMIT 100) history),'[]'::jsonb) AS observations
-      FROM marketplace_order_overview data WHERE (platform,shop,order_id)=($1,$2,$3)`,[platform,shop,order]);
-    if(!result) throw new RuleError('Chưa có thông tin vận chuyển cho đơn này.',404);
-    return result;
+    const {rows:[result]}=await this.db.query(`WITH details AS (
+      SELECT * FROM marketplace_order_overview WHERE (platform,shop,order_id)=($1,$2,$3)
+    ), warehouse AS (
+      SELECT * FROM shop_orders WHERE (platform,shop,order_id)=($1,$2,$3)
+    )
+    SELECT platform,shop,order_id,d.placed_at,d.status,COALESCE(d.state,w.state,'UNKNOWN') AS state,
+      COALESCE(d.observed_at,w.observed_at) AS observed_at,
+      COALESCE(d.shipments,'[]'::jsonb) AS shipments,COALESCE(d.milestones,'[]'::jsonb) AS milestones,
+      COALESCE((SELECT jsonb_agg(to_jsonb(history) ORDER BY history.seen_at)
+        FROM (SELECT state,status,seen_at FROM marketplace_order_observed_states WHERE (platform,shop,order_id)=($1,$2,$3)
+          ORDER BY seen_at DESC,state,status LIMIT 100) history),'[]'::jsonb) AS observations,
+      COALESCE(i.items,(SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('product',line->>'product',
+        'variation',line->>'variant','sku',m.sku,'name',s.name,'quantity',line->'quantity')) ORDER BY position)
+        FROM jsonb_array_elements(w.lines) WITH ORDINALITY AS lines(line,position)
+        LEFT JOIN mappings m ON (m.platform,m.shop,m.product,m.variant)=($1,$2,line->>'product',line->>'variant')
+        LEFT JOIN stock s ON s.sku=m.sku),'[]'::jsonb) AS items,
+      CASE WHEN i.items IS NOT NULL THEN 'EXPORT' WHEN w.lines IS NOT NULL THEN 'WAREHOUSE' END AS "itemSource",
+      COALESCE((SELECT jsonb_object_agg(tracking_code,jsonb_build_object('checkedAt',checked_at,'events',events))
+        FROM marketplace_carrier_tracking WHERE (platform,shop,order_id)=($1,$2,$3)),'{}'::jsonb) AS tracking
+    FROM details d FULL JOIN warehouse w USING(platform,shop,order_id)
+      LEFT JOIN marketplace_order_items i USING(platform,shop,order_id)
+    WHERE (platform,shop,order_id)=($1,$2,$3)`,[platform,shop,order]);
+    if(!result) throw new RuleError('Chưa có chi tiết cho đơn này.',404);
+    return {...result,carrierRefreshAvailable:platform==='TIKTOK_SHOP'&&jtTrackingEnabled(shop)};
+  }
+
+  async refreshCarrierTracking(actor:string,key:ShipmentKey) {
+    const {platform,shop,order,trackingCode}=key;
+    const {shipments,carrierRefreshAvailable,tracking}=await this.orderFulfillment(key);
+    if(!(shipments as OrderShipment[]).some(item=>item.trackingCode===trackingCode&&isJtExpress(item.carrier)))
+      throw new RuleError('Mã vận đơn J&T Express chưa được ghi nhận cho đơn này.',404);
+    if(!carrierRefreshAvailable) throw new RuleError('Shop chưa kết nối quyền tra cứu J&T Express.',409);
+    const startedAt=new Date();
+    const recent=Object.hasOwn(tracking,trackingCode)?tracking[trackingCode]:undefined;
+    if(recent&&startedAt.getTime()-Date.parse(recent.checkedAt)<30_000) return recent;
+    let events:CarrierEvent[];
+    try {
+      events=await fetchJtTracking(trackingCode);
+    } catch {
+      throw new RuleError('J&T Express chưa trả về hành trình. Hãy kiểm tra trực tiếp trên trang của hãng rồi thử lại.',502);
+    }
+    return transaction(this.db,async client=>{
+      const {rows:[updated]}=await client.query(`INSERT INTO marketplace_carrier_tracking AS saved
+        (platform,shop,order_id,tracking_code,events,checked_at)
+        SELECT $1,$2,$3,$4,$5,$6 FROM marketplace_order_exports
+        WHERE (platform,shop,order_id)=($1,$2,$3) AND shipments @> jsonb_build_array(jsonb_build_object('trackingCode',$4::text))
+        ON CONFLICT(platform,shop,order_id,tracking_code) DO UPDATE SET events=excluded.events,checked_at=excluded.checked_at
+        WHERE saved.checked_at<excluded.checked_at
+        RETURNING checked_at AS "checkedAt",events`,[platform,shop,order,trackingCode,JSON.stringify(events),startedAt]);
+      if(updated) {
+        await audit(client,actor,'CARRIER_TRACKING_REFRESHED','J&T Express',{events:events.length});
+        return updated;
+      }
+      const {rows:[latest]}=await client.query(`SELECT checked_at AS "checkedAt",events FROM marketplace_carrier_tracking
+        WHERE (platform,shop,order_id,tracking_code)=($1,$2,$3,$4)`,[platform,shop,order,trackingCode]);
+      if(!latest) throw new RuleError('Mã vận đơn đã thay đổi. Hãy mở lại chi tiết đơn.',409);
+      return latest;
+    });
   }
 
   async orderCoverage() {

@@ -42,9 +42,9 @@ test('Playwright kiểm bảng xem trước, xác nhận và đọc lại trong 
     const draft=createMarketplaceDraft.parse({id:draftId,title:'Tên mới của sản phẩm kiểm thử',description:'Mô tả mới',priceVnd:40000,
       quantity:12,images:[picture],details:{variants:[{id:randomUUID(),name:'Đỏ',sku:'RED',quantity:12,image:picture}]},source,targets:[]});
     await new Commerce(pool).draft(actor,draft);
-    await new Pilots(pool).save(actor,{platform:source.platform,shop:source.shop,csv:`Order ID,SKU ID,Order Status,Created Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name
-SHIP-OLDER,RED,Đã giao,2026-10-03 08:15,2026-10-03 10:20,2026-10-04 09:10,1,TEST-SHIP-OLDER,GHN
-SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,SPX`});
+    await new Pilots(pool).save(actor,{platform:source.platform,shop:source.shop,csv:`Order ID,SKU ID,Order Status,Created Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Product Name,Variation,Seller SKU,SKU Unit Original Price
+SHIP-OLDER,RED,Đã giao,2026-10-03 08:15,2026-10-03 10:20,2026-10-04 09:10,2,TEST-SHIP-OLDER,J&T Express,Ly gốm mẫu,Đỏ / 300 ml,LY-DO,48000
+SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,SPX,Ly gốm mẫu,Đỏ / 300 ml,LY-DO,48000`});
     await pool.query(`INSERT INTO shop_tiktok_observations (shop,module,remote_id,data,observed_at)
       VALUES($1,'ORDERS','SHIP-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now())`,[source.shop]);
     await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),logLevel:'error',
@@ -118,8 +118,20 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     const orderRows=grid.locator('tbody tr');
     assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-NEWER','SHIP-OLDER','SHIP-UNKNOWN']);
     assert.match(await orderRows.first().innerText(),/13:42/);
-    await orderRows.nth(1).getByRole('button',{name:'Vận chuyển'}).click();
-    const timeline=page.getByRole('dialog',{name:'Quá trình vận chuyển'});
+    await page.getByPlaceholder('Tìm theo mã đơn, mã vận đơn hoặc shop').fill('test-ship-older');
+    await grid.getByRole('cell',{name:'SHIP-NEWER',exact:true}).waitFor({state:'hidden'});
+    await grid.getByRole('cell',{name:'SHIP-OLDER',exact:true}).waitFor();
+    assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-OLDER']);
+    await orderRows.first().getByRole('button',{name:'Chi tiết đơn'}).click();
+    const timeline=page.getByRole('dialog',{name:'Chi tiết đơn hàng'});
+    await timeline.getByRole('heading',{name:'Sản phẩm trong đơn'}).waitFor();
+    const items=timeline.getByRole('table');
+    for(const name of ['Ly gốm mẫu','Đỏ / 300 ml','LY-DO','2','48.000']) await items.getByText(name,{exact:true}).waitFor();
+    const jt=timeline.getByRole('link',{name:'Tra cứu trên J&T Express'});
+    const link=new URL((await jt.getAttribute('href'))!);
+    assert.equal(link.hostname,'jtexpress.vn');
+    assert.equal(link.searchParams.get('billcode'),'TEST-SHIP-OLDER');
+    assert.equal(await timeline.getByRole('button',{name:'Cập nhật từ J&T Express'}).count(),0);
     await timeline.getByText('TEST-SHIP-OLDER',{exact:true}).waitFor();
     await timeline.getByText('Đã bàn giao cho đơn vị vận chuyển',{exact:true}).waitFor();
     await timeline.getByText('Đã giao hàng',{exact:true}).waitFor();

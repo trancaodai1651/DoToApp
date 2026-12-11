@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Sản phẩm trong đơn và tra cứu mã vận đơn ngày 11/12/2026
+
+- **Chi tiết đơn** hiển thị tên, phân loại, SKU, số lượng và đơn giá gốc theo dữ liệu sàn. Đơn kho có thể hiện tên và SKU theo ánh xạ đã có. Migration `025` chuyển dòng SKU và số lượng từ các bản nhập cũ sang chỉ mục theo mã đơn. Bản xuất mới chỉ lưu các cột sản phẩm cần đối soát.
+- Ô tìm kiếm nhận mã vận đơn. Từng kiện J&T có đường dẫn tra cứu điền sẵn mã. Migration `024` lưu lịch sử lần đọc thành công qua Logistics Trace. Shop chưa có quyền Logistics Trace, nên chỉ đường dẫn chính thức và mốc đã ghi nhận có thể sử dụng. Chủ shop yêu cầu tạm hoãn bổ sung giờ đặt cho 12 đơn. [Runbook đơn sàn](runbooks/order-fulfillment.md)
+
 ## Giờ đặt hàng và vận chuyển đơn sàn ngày 11/12/2026
 
 - Hai bảng đơn sắp theo giờ đặt mới nhất, với giờ Việt Nam và nhóm đơn chưa có giờ đặt ở cuối. Từng mã đơn mở các kiện, mã vận đơn, đơn vị vận chuyển và mốc thực tế trong bản xuất. Trạng thái DotoApp từng đọc được ghi riêng theo thời điểm quan sát.

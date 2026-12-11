@@ -202,7 +202,10 @@ form label {color:#dce8ff}
 .tiktok-preview-images {min-width:135px;margin:0;gap:6px}
 .tiktok-preview-images img {width:62px;border-radius:5px}
 .order-packages,.order-timeline {list-style:none;padding:0;margin:12px 0}
-.order-packages li {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0}
+.order-packages>li {display:grid;gap:8px;padding:10px 0}
+.order-packages>li+li {border-top:1px solid var(--line)}
+.order-packages p {margin:0}
+.order-product-code {display:block;color:var(--muted);overflow-wrap:anywhere}
 .order-timeline {border-left:2px solid var(--line);margin-left:5px}
 .order-timeline li {position:relative;display:grid;gap:4px;padding:0 0 16px 16px;overflow-wrap:anywhere}
 .order-timeline li::before {content:'';position:absolute;left:-6px;top:6px;border-radius:50%;width:10px;height:10px;background:var(--accent)}

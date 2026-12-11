@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'csv-parse/sync';
+import type { OrderItem } from '../contracts/marketplace-order.js';
 import { exportOrderFields } from './order-fulfillment-export.js';
 
 const sources = {
@@ -19,6 +20,41 @@ const sources = {
 export type PilotPlatform = keyof typeof sources;
 export type PilotLine = { order:string; sku:string; state:string; units:number };
 const clean = (value:string) => value.normalize('NFC').trim();
+const itemFields={
+  product:['product id','mã sản phẩm','id sản phẩm'],
+  name:['product name','tên sản phẩm'],
+  variation:['variation','tên phân loại','phân loại hàng','tên phân loại hàng'],
+  sellerSku:['seller sku','sku của người bán','mã sku người bán'],
+  unitPrice:['sku unit original price','đơn giá gốc sku','giá gốc đơn vị sku'],
+} as const;
+
+function orderItems(header:string[],rows:string[][],records:PilotLine[]) {
+  const columns=Object.entries(itemFields).flatMap(([field,labels])=>{
+    const matches=header.flatMap((cell,index)=>(labels as readonly string[]).includes(cell)?[index]:[]);
+    return matches.length===1?[[field,matches[0]!] as const]:[];
+  });
+  const orders=new Map<string,Map<string,OrderItem>>();
+  for(const [index,record] of records.entries()) {
+    const fields:OrderItem={sku:record.sku,quantity:record.units};
+    for(const [key,column] of columns) {
+      const cell=clean(rows[index]?.[column]??'').replace(/\s+/g,' ');
+      if(!cell||cell.length>500||/[\u0000-\u001f\u007f]/.test(cell)) continue;
+      if(key==='unitPrice'&&!/^\d{1,12}(?:\.\d{1,2})?$/.test(cell)) continue;
+      if(key==='sellerSku'&&cell==='-') continue;
+      Object.assign(fields,{[key]:cell});
+    }
+    const {quantity,...description}=fields;
+    const key=JSON.stringify(description);
+    let items=orders.get(record.order);
+    if(!items) {items=new Map();orders.set(record.order,items);}
+    const previous=items.get(key);
+    if(previous) previous.quantity+=quantity;
+    else items.set(key,fields);
+  }
+  return [...orders].sort(([a],[b])=>a.localeCompare(b)).map(([order,items])=>({
+    order,items:[...items].sort(([a],[b])=>a.localeCompare(b)).map(([,item])=>item),
+  }));
+}
 
 export function readPilot(platform:PilotPlatform,csv:string) {
   const columns=sources[platform];
@@ -42,7 +78,10 @@ export function readPilot(platform:PilotPlatform,csv:string) {
   const normalizedLines=records.map(record=>JSON.stringify(record)).sort();
   const lineFingerprint=createHash('sha256').update(JSON.stringify(normalizedLines)).digest('hex');
   const fulfillment=exportOrderFields(header)(rows,records);
-  const fingerprint=fulfillment.length?createHash('sha256').update(JSON.stringify([lineFingerprint,fulfillment])).digest('hex'):lineFingerprint;
+  const items=orderItems(header,rows,records);
+  const richItems=items.some(order=>order.items.some(item=>Object.keys(item).length>2));
+  const hashData=[lineFingerprint,fulfillment,...(richItems?[items]:[])];
+  const fingerprint=fulfillment.length||richItems?createHash('sha256').update(JSON.stringify(hashData)).digest('hex'):lineFingerprint;
   const byState=new Map<string,Set<string>>();
   const orderStates=new Map<string,Set<string>>();
   for (const record of records) {
@@ -52,7 +91,7 @@ export function readPilot(platform:PilotPlatform,csv:string) {
     orderStates.get(record.order)!.add(record.state);
   }
   return {
-    records,fingerprint,lineFingerprint,fulfillment,totals:{
+    records,fingerprint,lineFingerprint,fulfillment,items,totals:{
       lines:records.length,orders:orderStates.size,units:records.reduce((sum,line)=>sum+line.units,0),
       skuCount:new Set(records.map(record=>record.sku)).size,
       mixedStates:[...orderStates.values()].filter(states=>states.size>1).length,

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
 import { z } from 'zod';
 import { readPilot } from '../../packages/adapters/shop-pilot.js';
 import { platform } from '../../packages/contracts/index.js';
@@ -8,6 +9,13 @@ import { RuleError } from './fault.js';
 const input=z.object({
   platform,shop:z.string().trim().min(1).max(80),csv:z.string().min(1).max(1_500_000),
 }).strict();
+
+export function saveExportedItems(client:PoolClient,platform:string,shop:string,items:ReturnType<typeof readPilot>['items'],observedAt:Date) {
+  return client.query(`INSERT INTO marketplace_order_items(platform,shop,order_id,items,observed_at)
+    SELECT $1,$2,item->>'order',item->'items',$4 FROM jsonb_array_elements($3::jsonb) item ORDER BY item->>'order'
+    ON CONFLICT(platform,shop,order_id) DO UPDATE SET items=excluded.items,observed_at=excluded.observed_at
+    WHERE marketplace_order_items.observed_at<=excluded.observed_at`,[platform,shop,JSON.stringify(items),observedAt]);
+}
 
 export class Pilots {
   constructor(private readonly pool:Database) {}
@@ -51,6 +59,7 @@ export class Pilots {
           [data.platform,data.shop,JSON.stringify(data.fulfillment),row.observed_at]);
           if(result.rowCount!==data.fulfillment.length) throw new RuleError('Giờ đặt trong tệp khác giờ đã lưu. Hãy đối soát mã đơn và múi giờ trước khi lưu.',409);
         }
+        await saveExportedItems(client,data.platform,data.shop,data.items,row.observed_at);
         await audit(client,actor,'SHOP_PILOT_SAVED',row.id,{platform:data.platform,shop:data.shop,...data.totals});
         return {...row,duplicate:false};
       }

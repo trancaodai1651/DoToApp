@@ -30,7 +30,7 @@ import { RuleError } from './fault.js';
 import { Commerce } from './commerce.js';
 import { TikTokProductUpdates } from './tiktok-product-updates.js';
 import { tiktokProductAction,tiktokProductClose,tiktokProductPreview } from '../../packages/contracts/tiktok-product-update.js';
-import { marketplaceOrder } from '../../packages/contracts/marketplace-order.js';
+import { marketplaceOrder,shipmentKey } from '../../packages/contracts/marketplace-order.js';
 import { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,readOrderNotices,saveCompetitor,removeCompetitor } from '../../packages/contracts/commerce.js';
 
 const guestRoles = ['ADMIN','OPERATOR','VIEWER'] as const;
@@ -235,6 +235,12 @@ export class Api {
   async marketplaceOrderFulfillment(@Req() req:Request,@Query() query:unknown) {
     await this.actor(req);
     return this.commerce.orderFulfillment(marketplaceOrder.parse(query));
+  }
+
+  @Post('marketplace/order-fulfillment/refresh')
+  async refreshMarketplaceCarrier(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,operators);
+    return this.commerce.refreshCarrierTracking(user.login,shipmentKey.parse(body));
   }
 
   @Get('order-notices')

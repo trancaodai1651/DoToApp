@@ -116,9 +116,10 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
-    const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone
-ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,GHN,0900000000
-ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001`;
+    const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU
+ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO
+ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH
+ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001,Ly gốm,Đỏ,LY-DO`;
     const exportInput={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',csv:report};
     assert.equal((await post('/pilots/preview',exportInput)).totals.withOrderTime,2);
     await post('/pilots',exportInput);
@@ -135,13 +136,27 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     assert.equal(sorted[2].placed_at,null);
     assert.equal((await get('/marketplace/orders?limit=1&offset=1'))[0].order_id,'ORDER-OLD');
     const fulfillment=await get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD');
-    assert.deepEqual(fulfillment.shipments,[{trackingCode:'TEST-TRACK-OLD',carrier:'GHN'}]);
+    assert.deepEqual(fulfillment.shipments,[{trackingCode:'TEST-TRACK-OLD',carrier:'J&T Express'}]);
+    assert.equal(fulfillment.itemSource,'EXPORT');
+    assert.deepEqual(fulfillment.items,[
+      {sku:'ITEM-2',name:'Ly gốm',variation:'Xanh',sellerSku:'LY-XANH',quantity:3},
+      {sku:'ITEM',name:'Ly gốm',variation:'Đỏ',sellerSku:'LY-DO',quantity:1},
+    ]);
+    assert.deepEqual((await get('/marketplace/orders?q=test-track-old')).map((order:{order_id:string})=>order.order_id),['ORDER-OLD']);
+    const refreshPath='/marketplace/order-fulfillment/refresh';
+    const shipment={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',order:'ORDER-OLD',trackingCode:'TEST-TRACK-OLD'};
+    assert.equal((await request(refreshPath,shipment,{cookie:readonly})).status,403);
+    await post(refreshPath,{...shipment,trackingCode:'TEST-TRACK-NEW'},404);
+    await post(refreshPath,shipment,409);
+    const {testCarrier}=await import('./tracking-fixture.js');
+    await testCarrier(pool,()=>post(refreshPath,shipment),()=>post(refreshPath,shipment,502),
+      ()=>get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD'));
     assert.deepEqual(fulfillment.milestones.map((event:{kind:string})=>event.kind),['READY','SHIPPED','DELIVERED']);
     assert.deepEqual(fulfillment.observations.map((event:{state:string})=>event.state),['IN_TRANSIT','DELIVERED']);
     assert.doesNotMatch(JSON.stringify(fulfillment),/0900000000/);
     const anotherShop=await request('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=OTHER&order=ORDER-OLD');
     assert.equal(anotherShop.status,404);
-    await post('/pilots',{...exportInput,csv:report.replace('08:20:00','08:30:00')},409);
+    await post('/pilots',{...exportInput,csv:report.replaceAll('08:20:00','08:30:00')},409);
     await post('/pilots/preview',{...exportInput,csv:report.replace('04/10/2026 08:40','31/02/2026 08:40')},400);
     const snapshots=await pool.query('SELECT count(*)::int AS total FROM shop_pilot_snapshots');
     assert.equal(snapshots.rows[0].total,1);
