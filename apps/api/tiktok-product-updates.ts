@@ -156,17 +156,22 @@ export class TikTokProductUpdates {
     const review=missingContent&&(live.audit?.status==='AUDITING'||live.audit?.status==='PRE_APPROVED'||live.status==='PENDING')?
       await adapter.read(cipher,row.product,'review').catch(()=>undefined):undefined;
     const reviewFields=review?compareTikTok(review,expected):{};
-    if(row.result?.fields?.quantity==='MATCH') liveFields.quantity=true;
-    else if(liveFields.quantity===true) {
+    const quantityPreviouslyMatched=['MATCH','MATCH_EARLIER'].includes(row.result?.fields?.quantity??'');
+    if(liveFields.quantity===true&&!quantityPreviouslyMatched) {
       // Recheck that recent imports or allocations did not invalidate the approved stock cap during the send.
       try {await transaction(this.db,client=>this.assertStock(client,row));} catch {liveFields.quantity=false;}
     }
     const fields:NonNullable<NonNullable<ProductUpdate['result']>['fields']>={};
-    for(const field of Object.keys(liveFields) as UpdateField[])
-      fields[field]=liveFields[field]?'MATCH':field!=='quantity'&&reviewFields[field]?'IN_REVIEW':'DIFFERENT';
+    for(const field of Object.keys(liveFields) as UpdateField[]) {
+      if(liveFields[field]) fields[field]='MATCH';
+      else if(field==='quantity') fields[field]=quantityPreviouslyMatched?'MATCH_EARLIER':'DIFFERENT';
+      else fields[field]=reviewFields[field]?'IN_REVIEW':'DIFFERENT';
+    }
     const values=Object.values(fields);
     const state=values.includes('DIFFERENT')?'NEEDS_RECONCILIATION':values.includes('IN_REVIEW')?'PENDING_REVIEW':'VERIFIED';
-    const summary=state==='VERIFIED'?'Đọc lại từ TikTok Shop và khớp tất cả mục đã xác nhận.':state==='PENDING_REVIEW'?
+    const summary=state==='VERIFIED'?(fields.quantity==='MATCH_EARLIER'?
+      'Nội dung cập nhật đã khớp. Số lượng khớp ở lượt đọc trước và hiện đã thay đổi.':
+      'Đọc lại từ TikTok Shop và khớp tất cả mục đã xác nhận.'):state==='PENDING_REVIEW'?
       'Đã đọc lại bản đang duyệt trên TikTok Shop. Kiểm tra lại sau khi TikTok duyệt.' :
       'Một hoặc nhiều mục chưa khớp dữ liệu trên TikTok Shop. Kiểm tra lại trước khi gửi yêu cầu mới.';
     await this.finish(row,state,{message:note&&state==='NEEDS_RECONCILIATION'?note+' '+summary:summary,

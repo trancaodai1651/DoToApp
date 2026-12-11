@@ -123,20 +123,23 @@ test('TikTok chỉ gửi sau xác nhận và đọc lại ảnh, nội dung đan
     const approved=review as typeof live;
     Object.assign(live,{title:approved.title,description:approved.description,main_images:approved.main_images,audit:{status:'APPROVED'}});
     live.skus[0]!.sales_attributes=approved.skus[0]!.sales_attributes;
+    live.skus[0]!.inventory[0]!.quantity=5;
     await updates.recheck(actor,view.id);
     await updates.work();
-    assert.equal((await updates.state(actor,draftId)).update?.state,'VERIFIED');
+    const checked=(await updates.state(actor,draftId)).update;
+    assert.equal(checked?.state,'VERIFIED');
+    assert.equal(checked?.result?.fields?.quantity,'MATCH_EARLIER');
     assert.deepEqual([writes,uploads,stockWrites],[1,2,1]);
 
-    const quantities=[{...variants[0],quantity:5},variants[1]];
-    await db.query(`UPDATE marketplace_product_drafts SET details=$2,quantity=8,version=3 WHERE id=$1`,[draftId,{variants:quantities}]);
+    const quantities=[{...variants[0],quantity:4},variants[1]];
+    await db.query(`UPDATE marketplace_product_drafts SET details=$2,quantity=7,version=3 WHERE id=$1`,[draftId,{variants:quantities}]);
     const stock=await updates.preview(actor,{draftId,version:3,fields:['quantity']});
     await updates.confirm(actor,stock.id);
     simulateLostResponse=true;
     await updates.work();
     assert.equal((await updates.state(actor,draftId)).update?.state,'VERIFIED');
     assert.equal(stockWrites,2);
-    assert.equal(live.skus[0]!.inventory[0]!.quantity,5);
+    assert.equal(live.skus[0]!.inventory[0]!.quantity,4);
     const allocations=await db.query(`SELECT free FROM allocations WHERE shop=$1 ORDER BY sku`,[shop]);
     assert.deepEqual(allocations.rows.map(row=>row.free),[8,8]);
 

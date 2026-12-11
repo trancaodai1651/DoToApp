@@ -29,7 +29,7 @@ export async function assertNoTikTokInventoryWrite(client:PoolClient,sku:string,
   if(platform!=='TIKTOK_SHOP') return;
   const result=await client.query(`SELECT 1 FROM tiktok_product_updates u WHERE u.shop=$1
     AND u.state IN ('READY','SUBMITTING','VERIFY_READY','VERIFYING','NEEDS_RECONCILIATION')
-    AND COALESCE(u.result->'fields'->>'quantity','')<>'MATCH'
+    AND COALESCE(u.result->'fields'->>'quantity','') NOT IN ('MATCH','MATCH_EARLIER')
     AND EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(u.plan->'quantity','[]'::jsonb)) q WHERE q->>'sku'=$2) LIMIT 1`,[shop,sku]);
   if(result.rowCount) throw new RuleError('SKU đang có yêu cầu cập nhật số lượng TikTok Shop cần hoàn tất hoặc đối soát.');
 }

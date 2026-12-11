@@ -19,6 +19,6 @@ export type UpdatePlan={
   quantity?:StockChange[];stockEvidence?:string;
 };
 export type ProductUpdate={id:string;draftVersion:number;shop:string;product:string;state:UpdateState;plan:UpdatePlan;
-  result?:{message:string;checkedAt?:string;fields?:Partial<Record<UpdateField,'MATCH'|'IN_REVIEW'|'DIFFERENT'>>;requestIds?:string[]};
+  result?:{message:string;checkedAt?:string;fields?:Partial<Record<UpdateField,'MATCH'|'MATCH_EARLIER'|'IN_REVIEW'|'DIFFERENT'>>;requestIds?:string[]};
   createdAt:string;updatedAt:string;
 };

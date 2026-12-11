@@ -7,7 +7,7 @@ const labels:Record<UpdateField,string>={title:'Tiêu đề',description:'Mô t�
 const states:Record<UpdateState,string>={PREVIEW:'Đã tạo bản xem trước',READY:'Chờ gửi',SUBMITTING:'Đang gửi',VERIFY_READY:'Chờ đọc lại',
   VERIFYING:'Đang đọc lại',PENDING_REVIEW:'TikTok đang duyệt nội dung',VERIFIED:'Đã kiểm tra khớp trên TikTok Shop',
   NEEDS_RECONCILIATION:'Cần đối chiếu',REJECTED:'Yêu cầu dừng',EXPIRED:'Hết hạn',CLOSED:'Đã ghi nhận đối soát'};
-const fieldStates={MATCH:'Khớp trên sàn',IN_REVIEW:'Khớp trong bản đang duyệt',DIFFERENT:'Chưa khớp'};
+const fieldStates={MATCH:'Khớp trên sàn',MATCH_EARLIER:'Đã khớp, số lượng hiện đã đổi',IN_REVIEW:'Khớp trong bản đang duyệt',DIFFERENT:'Chưa khớp'};
 const inProgress=['READY','SUBMITTING','VERIFY_READY','VERIFYING'];
 
 function Images({values}:{values:string[]}) {

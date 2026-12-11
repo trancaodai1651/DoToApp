@@ -8,4 +8,6 @@ Các nghiệp vụ thay đổi kho dùng advisory lock transaction chung trong g
 
 Đăng nhập dùng scrypt, phiên ngẫu nhiên lưu hash, cookie HttpOnly yêu cầu origin hợp lệ đối với ghi. Desktop đóng gói UI, dùng credential store của OS và một IPC giới hạn đường dẫn API trên đúng origin HTTPS. Phản hồi API dùng private/no-store.
 
-Hiện chưa có worker gửi hành động ra sàn hoặc social. Chiến dịch duyệt bàn giao có giữ hàng và lưu bằng chứng, vòng đời bán thực tế của sàn còn cần pilot. Đánh giá quảng cáo dùng dữ liệu đã nhập, kết quả yêu cầu xem xét. Hồ sơ AI khai báo năng lực/quota và chưa gọi nhà cung cấp.
+Worker cập nhật TikTok Shop qua ứng dụng Partner Center do chủ shop cấp quyền. PostgreSQL giữ bản xem trước, mốc xác nhận, bản dự kiến và kết quả đọc lại. Worker lấy yêu cầu đã xác nhận bằng khóa hàng, gửi ngoài transaction và cập nhật kết quả cùng audit trong transaction. Yêu cầu có kết quả chưa rõ đi qua đọc lại hoặc đối soát. [Runbook cập nhật TikTok Shop](runbooks/tiktok-product-update.md)
+
+Chiến dịch duyệt bàn giao có giữ hàng và lưu bằng chứng, vòng đời bán thực tế của sàn còn cần pilot. Đánh giá quảng cáo dùng dữ liệu đã nhập, kết quả yêu cầu xem xét. Hồ sơ AI khai báo năng lực/quota và chưa gọi nhà cung cấp.
