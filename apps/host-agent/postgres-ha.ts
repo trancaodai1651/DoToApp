@@ -4,7 +4,7 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
-import { clusterNode,clusterStatus,switchProgress,type ClusterOverview,type ClusterStatus,type SwitchProgress } from '../../packages/contracts/infrastructure.js';
+import { clusterNode,clusterStatus,switchProgress,reconcileRejoin,rejoinLimitMs,standbyRejoined,type ClusterOverview,type ClusterStatus,type SwitchProgress } from '../../packages/contracts/infrastructure.js';
 import { HostOps } from '../api/host-ops.js';
 import { HostFault } from './storage.js';
 
@@ -46,14 +46,13 @@ function status(ops:HostOps,id:Node):Promise<ClusterStatus> {
     .catch(()=>({role:'unknown'} satisfies ClusterStatus));
 }
 
-function roles(a:ClusterStatus,b:ClusterStatus) {
-  return !!a.cluster&&a.cluster===b.cluster&&a.role==='primary'&&b.role==='standby'&&b.promotionReady===true&&!!a.streaming&&!!b.streaming;
-}
+const roles=standbyRejoined;
 
 export async function clusterOverview():Promise<ClusterOverview> {
   const ops=new HostOps(config);
-  const [master,backup,job]=await Promise.all([status(ops,'master'),status(ops,'backup'),currentJob()]);
-  const busy=job&&job.phase!=='complete'&&job.phase!=='failed';
+  const [master,backup,saved]=await Promise.all([status(ops,'master'),status(ops,'backup'),currentJob()]);
+  const job=reconcileRejoin(saved,{master,backup},Date.now());
+  const busy=running||(job&&job.phase!=='complete'&&job.phase!=='failed');
   return {nodes:{master,backup},job,canSwitch:!busy&&(roles(master,backup)||roles(backup,master))};
 }
 
@@ -65,13 +64,14 @@ function lsn(value:string) {
 let running=false;
 export async function startPgSwitch(target:Node) {
   if (running) throw new HostFault('Đang chuyển quyền ghi.',409);
+  const state=await clusterOverview();
+  if (running) throw new HostFault('Đang chuyển quyền ghi.',409);
+  const from=nodes.find(node=>node!==target)!;
+  if (!state.canSwitch||!roles(state.nodes[from],state.nodes[target])) {
+    throw new HostFault('Cần máy ghi và standby cùng cụm, đang sao chép WAL. Kiểm tra tiến trình trước khi thử lại.',409);
+  }
   running=true;
   try {
-    const state=await clusterOverview();
-    const from=nodes.find(node=>node!==target)!;
-    if (!state.canSwitch||!roles(state.nodes[from],state.nodes[target])) {
-      throw new HostFault('Cần máy ghi và standby cùng cụm, đang sao chép WAL. Kiểm tra tiến trình trước khi thử lại.',409);
-    }
     await mkdir(folder,{recursive:true,mode:0o700});
     const job:SwitchProgress={from,target,phase:'verifying',at:new Date().toISOString(),message:'Đang xác minh hai máy.'};
     await save(job);
@@ -91,9 +91,11 @@ async function perform(job:SwitchProgress) {
   const ops=new HostOps(config);
   const call=(node:Node,operation:Operation)=>ops.json(node,'/pg/operation',{operation},{timeout:operation==='rejoin'?224_000:40_000});
   const fingerprint=(node:Node)=>call(node,'fingerprint').then(value=>fingerprintSchema.parse(value).sha256);
-  const mark=(phase:SwitchProgress['phase'],message:string,sha256?:string)=>save({
-    ...job,phase,message,at:new Date().toISOString(),...(sha256?{fingerprint:sha256}:{}),
-  });
+  const mark=async (phase:SwitchProgress['phase'],message:string,sha256?:string)=>{
+    const value={...job,phase,message,at:new Date().toISOString(),...(sha256?{fingerprint:sha256}:{})};
+    await save(value);
+    return value;
+  };
   let mayHavePaused=false;
   let fenceAttempted=false;
   let stage:SwitchProgress['phase']='verifying';
@@ -134,10 +136,19 @@ async function perform(job:SwitchProgress) {
         await fingerprint(target)!==hash) throw new Error();
     await call(target,'resume');
     stage='rejoining';
-    await mark(stage,'Đang dựng lại máy cũ từ máy ghi mới.',hash);
-    const rejoined=clusterStatus.parse(await call(from,'rejoin'));
-    if (!roles(await status(ops,target),rejoined)) throw new Error();
-    await mark('complete','Máy đích đang ghi, máy cũ đã sao chép WAL.',hash);
+    const rejoining=await mark(stage,'Máy mới đang ghi. Đang dựng lại standby và chờ WAL.',hash);
+    // Loss of the HTTP reply does not terminate the socket-activated systemd operation.
+    const task=call(from,'rejoin').catch(()=>undefined);
+    const deadline=Date.parse(rejoining.at)+rejoinLimitMs;
+    do {
+      await Promise.race([task.then(()=>pause(400)),pause(2000)]);
+      const [writer,standby]=await Promise.all([status(ops,target),status(ops,from)]);
+      const state=reconcileRejoin(rejoining,{[target]:writer,[from]:standby} as ClusterOverview['nodes'],Date.now());
+      if (state?.phase==='complete'||state?.phase==='failed') { await save(state); return; }
+      await pause(1000);
+    } while (Date.now()<deadline);
+    // If a node is unreachable, keep the durable state open for the next status read.
+    return;
   } catch {
     let restored=false;
     if (mayHavePaused&&!fenceAttempted&&roles(await status(ops,from),await status(ops,target))) {

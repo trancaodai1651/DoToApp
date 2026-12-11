@@ -22,7 +22,7 @@ import { browserAction,shopPlatform } from '../../packages/contracts/shop-browse
 import * as ops from '../../packages/contracts/host-ops.js';
 import { clientDisplayRequest,screenRender,screenSettings,screenTrial,screenUpload } from '../../packages/contracts/usb-screen.js';
 import { wirelessAction,wirelessNode } from '../../packages/contracts/wireless.js';
-import { switchWriter } from '../../packages/contracts/infrastructure.js';
+import { clusterNode,integrationAction,integrationName,switchWriter,type ClusterOverview } from '../../packages/contracts/infrastructure.js';
 import { postgresBackup } from './backup-monitor.js';
 import { mediaAction,mediaLink } from '../../packages/contracts/media-player.js';
 import { audit,type Database } from './db.js';
@@ -528,6 +528,30 @@ export class Api {
   async postgresTopology(@Req() req:Request) {
     await this.actor(req,admin);
     return this.hostOps.json('master','/pg/cluster');
+  }
+
+  @Get('infrastructure/integrations')
+  async integrations(@Req() req:Request) {
+    await this.actor(req,admin);
+    const nodes=clusterNode.options;
+    return Promise.all(nodes.map(async node=>({node,services:await Promise.all(integrationName.options.map(async name=>{
+      try {return await this.hostOps.json(node,'/integration?name='+name,undefined,{timeout:3500});}
+      catch {return {name,state:'unavailable',ready:false};}
+    }))})));
+  }
+
+  @Post('infrastructure/integrations/:node/:name')
+  async updateIntegration(@Req() req:Request,@Param('node') node:string,@Param('name') name:string,@Body() body:unknown) {
+    const actor=await this.actor(req,admin);
+    const id=clusterNode.parse(node), app=integrationName.parse(name), value=integrationAction.parse(body);
+    if (value.action==='start') {
+      const cluster=await this.hostOps.json('master','/pg/cluster') as ClusterOverview;
+      if (cluster.nodes[id].role!=='primary'||(cluster.job&&!['complete','failed'].includes(cluster.job.phase))) {
+        throw new RuleError('Chờ chuyển quyền ghi hoàn tất rồi khởi động trên máy ghi.',409);
+      }
+    }
+    await audit(this.pool,actor.login,'HOST_INTEGRATION_ACTION',id,{app,action:value.action});
+    return this.hostOps.json(id,'/integration?name='+app,value,{timeout:9000});
   }
 
   @Get('infrastructure/postgres-backup')

@@ -19,6 +19,28 @@ export const switchProgress=z.object({
 });
 export type SwitchProgress=z.infer<typeof switchProgress>;
 export type ClusterOverview={nodes:Record<'master'|'backup',ClusterStatus>;job:SwitchProgress|null;canSwitch:boolean};
+
+export const rejoinLimitMs=300_000;
+export const rejoinFailureMessage='Máy mới đã mở ghi. Máy cũ cần kiểm tra trước khi đưa lại vào cụm.';
+
+export function standbyRejoined(writer:ClusterStatus,standby:ClusterStatus) {
+  return Boolean(writer.cluster&&writer.cluster===standby.cluster&&writer.role==='primary'&&
+    standby.role==='standby'&&standby.promotionReady&&writer.streaming&&standby.streaming);
+}
+
+export function reconcileRejoin(job:SwitchProgress|null,nodes:ClusterOverview['nodes'],now:number):SwitchProgress|null {
+  if (!job||(job.phase!=='rejoining'&&(job.phase!=='failed'||job.message!==rejoinFailureMessage))) return job;
+  const writer=nodes[job.target],standby=nodes[job.from];
+  if (standbyRejoined(writer,standby)) return {...job,phase:'complete',message:'Máy đích đang ghi, máy cũ đã sao chép WAL.'};
+  if (job.phase==='failed'||now-Date.parse(job.at)<rejoinLimitMs) return job;
+  if (writer.role!=='unknown'&&standby.role!=='unknown') return {...job,phase:'failed',message:rejoinFailureMessage};
+  return {...job,message:'Đang chờ xác minh kết nối với hai máy.'};
+}
+
+export const integrationName=z.enum(['n8n','openclaw']);
+export const integrationAction=z.object({action:z.enum(['start','stop'])}).strict();
+export type IntegrationName=z.infer<typeof integrationName>;
+export type IntegrationStatus={name:IntegrationName;state:'running'|'starting'|'stopping'|'stopped'|'failed'|'unavailable';ready:boolean};
 export type HardwareSnapshot={
   at:string; disks:{device:string;model:string;size:number;transport:string;temperature?:number;wear?:number;
     mediaErrors?:number;hours?:number;health:'passed'|'failed'|'unavailable'}[];

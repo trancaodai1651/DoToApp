@@ -6,7 +6,7 @@ import { igam3Hosts,type Igam3Id } from '../contracts/igam3-hosts.js';
 const bytes=new Intl.NumberFormat('vi-VN',{maximumFractionDigits:1});
 const roleLabels={primary:'Máy ghi',standby:'Dự phòng',stopped:'Đã khóa máy ghi',unknown:'Chưa xác minh'};
 const steps:Record<SwitchProgress['phase'],string>={verifying:'Xác minh',draining:'Tạm dừng ghi',matching:'Đối soát WAL',
-  fencing:'Khóa máy cũ',promoting:'Chuyển quyền ghi',rejoining:'Dựng lại standby',complete:'Hoàn tất',failed:'Cần kiểm tra'};
+  fencing:'Khóa máy cũ',promoting:'Chuyển quyền ghi',rejoining:'Đang xử lý · Đồng bộ standby',complete:'Hoàn tất',failed:'Chuyển đổi thất bại'};
 
 export function DatabaseTopology() {
   const path='/infrastructure/postgres';
@@ -46,7 +46,7 @@ export function DatabaseTopology() {
     <header className="studio-header"><div><h2>Chuyển quyền ghi PostgreSQL</h2>
       <p>Chuyển có kế hoạch khi cả hai máy đang sao chép WAL.</p></div></header>
     {requestError&&<p className="error" role="alert">{requestError}</p>}
-    {readError&&<p className="error" role="status">{busy?'Đang chờ kết nối lại sau khi tạm dừng ghi…':readError}</p>}
+    {readError&&<p className={busy?undefined:'error'} role="status">{busy?'Đang chờ kết nối để cập nhật tiến độ…':readError}</p>}
     <div className="hardware-grid">
       {igam3Hosts.map(({id,label,hostname})=>{
         const name=label+' · '+hostname;
@@ -62,7 +62,7 @@ export function DatabaseTopology() {
         </section>;
       })}
     </div>
-    {data?.job&&<div className="studio-toolbar" role="status">
+    {data?.job&&<div className={data.job.phase==='failed'?'studio-toolbar error':'studio-toolbar'} role="status">
       <span><strong>{steps[data.job.phase]}</strong> · {data.job.message}</span>
       {data.job.fingerprint&&<small title={data.job.fingerprint}>Đối soát SHA-256 {data.job.fingerprint.slice(0,12)}</small>}
     </div>}

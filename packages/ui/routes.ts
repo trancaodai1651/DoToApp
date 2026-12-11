@@ -1,7 +1,7 @@
 export const screenPaths = {
   'Tổng quan':'/tong-quan', 'Sản phẩm':'/san-pham', 'Kho & Đơn':'/kho-don', 'Chiến dịch':'/chien-dich',
   'Lợi nhuận':'/loi-nhuan', 'Quảng cáo':'/quang-cao', 'SEO':'/seo', 'Nội dung':'/noi-dung',
-  'Tác vụ':'/tac-vu', 'Tài khoản':'/tai-khoan', 'Hạ tầng':'/ha-tang', 'Tệp':'/tep',
+  'Tác vụ':'/tac-vu', 'Tài khoản':'/tai-khoan', 'Hạ tầng':'/ha-tang', 'Tự động hóa':'/tu-dong-hoa', 'Tệp':'/tep',
   'Màn hình USB':'/man-hinh-usb', 'Kết nối không dây':'/ket-noi-khong-day', 'Phát nhạc':'/phat-nhac',
 } as const;
 

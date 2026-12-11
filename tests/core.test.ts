@@ -15,6 +15,22 @@ import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
 import { observationOrderState } from '../packages/adapters/tiktok-observations.js';
 import { draftPath,isPagePath,listingPath,orderPage,orderPath,productPage } from '../packages/ui/routes.js';
+import { reconcileRejoin,rejoinFailureMessage,rejoinLimitMs,type ClusterOverview,type SwitchProgress } from '../packages/contracts/infrastructure.js';
+
+test('Chuyển PostgreSQL theo trạng thái standby thực tế sau khi mất phản hồi',()=>{
+  const job:SwitchProgress={target:'backup',from:'master',phase:'rejoining',at:'2026-12-11T00:00:00.000Z',message:'Đang đồng bộ'};
+  const at=Date.parse(job.at);
+  const nodes:ClusterOverview['nodes']={backup:{role:'primary',cluster:'123456',streaming:true},
+    master:{role:'standby',cluster:'123456',streaming:false,promotionReady:true}};
+  assert.equal(reconcileRejoin(job,nodes,at+240_000)?.phase,'rejoining');
+  assert.equal(reconcileRejoin(job,{...nodes,master:{role:'unknown'}},at+rejoinLimitMs)?.phase,'rejoining');
+  assert.equal(reconcileRejoin(job,nodes,at+rejoinLimitMs)?.phase,'failed');
+  nodes.master.streaming=true;
+  assert.equal(reconcileRejoin(job,nodes,at+rejoinLimitMs+1000)?.phase,'complete');
+  assert.equal(reconcileRejoin({...job,phase:'failed',message:rejoinFailureMessage},nodes,at)?.phase,'complete');
+  assert.equal(reconcileRejoin({...job,phase:'failed',message:'Lỗi trước khi chuyển'},nodes,at)?.phase,'failed');
+  assert.ok(isPagePath('/tu-dong-hoa'));
+});
 
 test('URL sản phẩm có thể mở trực tiếp và không bắt nhầm tuyến API hoặc tài nguyên',()=>{
   const draft=randomUUID();
@@ -202,6 +218,8 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     assert.equal((await request('/shop-browser',undefined,{cookie:readonly})).status,403);
     assert.equal((await request('/shop-browser',{platform:'SHOPEE'},{origin:'https://different.invalid'})).status,403);
     assert.deepEqual(await get('/shop-browser'),{available:false,sessions:[]});
+    assert.equal((await request('/infrastructure/integrations',undefined,{cookie:readonly})).status,403);
+    assert.equal((await request('/infrastructure/integrations/backup/n8n',{action:'start'},{cookie:readonly})).status,403);
     const workerA=new BrowserHosts('alpha'),workerB=new BrowserHosts('beta');
     const firstApi=new ShopBrowser(pool,workerA),secondApi=new ShopBrowser(pool,workerB);
     const shopSession=await firstApi.create('operator','SHOPEE');

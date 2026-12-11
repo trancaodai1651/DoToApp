@@ -22,7 +22,8 @@ import { backupManifest,mirrorReceipts } from './backup-monitor.js';
 import { mediaState,updateMedia } from './media-player.js';
 import { mediaAction } from '../../packages/contracts/media-player.js';
 import { clusterOverview,localPgOperation,pgOperation,startPgSwitch } from './postgres-ha.js';
-import { switchWriter } from '../../packages/contracts/infrastructure.js';
+import { integrationAction,integrationName,switchWriter } from '../../packages/contracts/infrastructure.js';
+import { changeIntegration,integrationStatus } from './integrations.js';
 
 const wirelessActor=z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -124,6 +125,9 @@ const server=createServer({
       case 'GET /media/frame': return json(res,200,await mediaState(true));
       case 'POST /media': return json(res,200,await updateMedia(mediaAction.parse(await requestBody(req,2048))));
       case 'GET /hardware': return json(res,200,await hardware());
+      case 'GET /integration': return json(res,200,await integrationStatus(integrationName.parse(query.name)));
+      case 'POST /integration': return json(res,202,await changeIntegration(integrationName.parse(query.name),
+        integrationAction.parse(await requestBody(req,1024)).action));
       case 'GET /pg/status': return json(res,200,await localPgOperation('status'));
       case 'POST /pg/operation': {
         const value=z.object({operation:pgOperation}).strict().parse(await requestBody(req,1024));
