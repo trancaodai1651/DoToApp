@@ -63,6 +63,9 @@ http://:8430 {
 	}
 }
 # One hop per node, so each TLS connection to Tailscale Serve carries that node's name.
+# A Caddy in a Docker bridge container cannot reach Serve on its own host: there the local hops
+# use the bridge proxy from infra/ingress/install-automation-bridge.sh instead
+# (reverse_proxy GATEWAY:18502 for n8n and GATEWAY:18512 for OpenClaw).
 http://127.0.0.1:18401 {
 	bind 127.0.0.1
 	reverse_proxy https://{$DOTOAPP_LOCAL_TS}:8443 {
