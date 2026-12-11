@@ -17,6 +17,13 @@ export function saveExportedItems(client:PoolClient,platform:string,shop:string,
     WHERE marketplace_order_items.observed_at<=excluded.observed_at`,[platform,shop,JSON.stringify(items),observedAt]);
 }
 
+export function saveOrderSummaries(client:PoolClient,platform:string,shop:string,summaries:ReturnType<typeof readPilot>['summaries'],observedAt:Date|string) {
+  return client.query(`INSERT INTO marketplace_order_context(platform,shop,order_id,summary,observed_at)
+    SELECT $1,$2,item->>'order',item->'summary',$4 FROM jsonb_array_elements($3::jsonb) item ORDER BY item->>'order'
+    ON CONFLICT(platform,shop,order_id) DO UPDATE SET summary=excluded.summary,observed_at=excluded.observed_at
+    WHERE marketplace_order_context.observed_at<=excluded.observed_at`,[platform,shop,JSON.stringify(summaries),observedAt]);
+}
+
 export class Pilots {
   constructor(private readonly pool:Database) {}
 
@@ -60,6 +67,7 @@ export class Pilots {
           if(result.rowCount!==data.fulfillment.length) throw new RuleError('Giờ đặt trong tệp khác giờ đã lưu. Hãy đối soát mã đơn và múi giờ trước khi lưu.',409);
         }
         await saveExportedItems(client,data.platform,data.shop,data.items,row.observed_at);
+        if(data.summaries.length) await saveOrderSummaries(client,data.platform,data.shop,data.summaries,row.observed_at);
         await audit(client,actor,'SHOP_PILOT_SAVED',row.id,{platform:data.platform,shop:data.shop,...data.totals});
         return {...row,duplicate:false};
       }

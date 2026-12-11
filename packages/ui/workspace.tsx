@@ -10,9 +10,10 @@ import { HostMedia } from './host-media.js';
 import { ShopPilot } from './pilots.js';
 import { ShopBrowser } from './shop-browser.js';
 import type { CatalogDraft,CatalogListing,DraftShop } from './catalog-editor.js';
-import { competitorPath,draftPath,listingPath,newProductPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
+import { competitorPath,draftPath,listingPath,newProductPath,orderPage,orderPath,normalizePagePath,productPage,productTabs,screenPaths,stockTabs,type ProductPage,type Screen } from './routes.js';
 import type { AfterSale } from '../contracts/commerce.js';
-import { isJtExpress,type CarrierTracking,type MarketplaceOrderKey,type OrderFulfillment,type OrderShipment } from '../contracts/marketplace-order.js';
+import { OrderNotes,OrderPackingList,OrderSummaryPanels,SellerOrderActions,sellerOrderLink } from './seller-order-tools.js';
+import { isJtExpress,type CarrierTracking,type MarketplaceOrderKey,type OrderFulfillment,type OrderPackage,type OrderShipment } from '../contracts/marketplace-order.js';
 import { evidenceField,localNow,mappingFields,platformField,productFields,proposalForms,providerFields,
   RecordForm,shopField,vietnamTime,type Field } from './forms.js';
 
@@ -23,6 +24,7 @@ const CatalogCompetitors=lazy(()=>import('./catalog-competitors.js').then(module
 const TikTokUpdate=lazy(()=>import('./tiktok-product-update.js').then(module=>({default:module.TikTokUpdate})));
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
+const detailClock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Ho_Chi_Minh'});
 const status:Record<string,string>={
   READY:'Chờ xử lý', RUNNING:'Đang xử lý', SUCCEEDED:'Hoàn tất', RETRYABLE:'Đợi thử lại',
   NEEDS_RECONCILIATION:'Cần đối soát', FAILED:'Đã dừng', OPEN:'Đang giữ hàng', SHIPPED:'Đã xuất',
@@ -158,8 +160,8 @@ const milestoneNames={PAID:'Đã thanh toán',READY:'Sẵn sàng giao cho đơn 
   DELIVERED:'Đã giao hàng',CANCELLED:'Đã hủy'} as const;
 const sellerOrders:Record<string,string>={TIKTOK_SHOP:'https://seller-vn.tiktok.com/order',SHOPEE:'https://banhang.shopee.vn/portal/sale/order'};
 
-function CarrierShipment({item,order,initial,refreshAvailable}:{item:OrderShipment;order:MarketplaceOrderKey;
-  initial?:CarrierTracking;refreshAvailable:boolean}) {
+function CarrierShipment({item,order,initial,refreshAvailable,packages}:{item:OrderShipment;order:MarketplaceOrderKey;
+  initial?:CarrierTracking;refreshAvailable:boolean;packages:OrderPackage[]}) {
   const [tracking,setTracking]=useState(initial),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const jt=isJtExpress(item.carrier);
   const carrierUrl='https://jtexpress.vn/vi/tracking?'+new URLSearchParams({billcode:item.trackingCode,type:'track'});
@@ -172,6 +174,7 @@ function CarrierShipment({item,order,initial,refreshAvailable}:{item:OrderShipme
   }
   return <li>
     <div className="row-actions"><code>{item.trackingCode}</code>{item.carrier&&<span>{item.carrier}</span>}</div>
+    {packages.map(box=><small key={box.id}>Kiện {box.id} · {box.quantity} sản phẩm</small>)}
     {jt&&<div className="row-actions">
       <a className="button-link" href={carrierUrl} target="_blank" rel="noreferrer">Tra cứu trên J&amp;T Express</a>
       {refreshAvailable&&<button disabled={busy} onClick={()=>void refresh()}>{busy?'Đang lấy hành trình…':'Cập nhật từ J&T Express'}</button>}
@@ -180,7 +183,7 @@ function CarrierShipment({item,order,initial,refreshAvailable}:{item:OrderShipme
     {tracking&&<>
       <p>J&amp;T Express · Kiểm tra lúc {value(tracking.checkedAt)}</p>
       <ol className="order-timeline" aria-label={'Hành trình '+item.trackingCode}>{tracking.events.map((event,index)=><li key={index}>
-        <strong>{event.title}</strong><time dateTime={event.at}>{value(event.at)}</time>{event.location&&<small>{event.location}</small>}
+        <strong>{event.title}</strong><time dateTime={event.at}>{detailClock.format(new Date(event.at))}</time>{event.location&&<small>{event.location}</small>}
       </li>)}</ol>
     </>}
   </li>;
@@ -197,12 +200,25 @@ function OrderTimeline({row,write}:{row:Row;write:boolean}) {
     ...data.milestones.map(event=>({at:event.at,title:milestoneNames[event.kind],source:'Thời gian trong bản xuất',tracking:event.trackingCode})),
     ...data.observations.map(event=>({at:event.seen_at,title:event.status||observedStates[event.state]||'Đã ghi nhận trên sàn',source:'DotoApp đọc trạng thái'})),
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-  return <>
-    <dl className="details"><div><dt>Mã đơn</dt><dd>{data.order_id}</dd></div><div><dt>Cửa hàng</dt><dd>{marketPlatform[data.platform]} · {data.shop}</dd></div>
-      <div><dt>Thời gian đặt hàng</dt><dd>{data.placed_at?value(data.placed_at):'Chưa có trong bản xuất'}</dd></div>
-      <div><dt>Trạng thái ghi nhận</dt><dd>{data.status||observedStates[data.state]||observedStates.UNKNOWN}</dd></div></dl>
-    <section>
-      <h3>Sản phẩm trong đơn</h3>
+  const seller=sellerOrderLink(order),summary=data.summary;
+  const orderFields=[['Kho hàng',summary.warehouse],['Cách giao hàng',summary.delivery],['Phương thức vận chuyển',summary.fulfillment],
+    ['Kênh đặt hàng',summary.channel],['Hạn gửi hàng',summary.shipBy],['Ngày tự động hủy',summary.autoCancelAt]] as const;
+  return <article className="seller-order-page">
+    <header className="panel inset seller-order-header">
+      <div><h2>Chi tiết đơn hàng</h2><code>{data.order_id}</code></div>
+      <SellerOrderActions order={order} data={data} write={write}/>
+    </header>
+    <div className="seller-order-grid">
+    <div className="seller-order-column">
+    <section className="panel inset">
+      <h3>{data.status||observedStates[data.state]||status[data.state]||observedStates.UNKNOWN}</h3>
+      <dl className="details"><div><dt>Cửa hàng</dt><dd>{marketPlatform[data.platform]} · {data.shop}</dd></div>
+        <div><dt>Thời gian đặt hàng</dt><dd>{data.placed_at?detailClock.format(new Date(data.placed_at)):'Chưa có trong bản xuất'}</dd></div>
+        {orderFields.map(([label,field])=>field&&<div key={label}><dt>{label}</dt><dd>{value(field)}</dd></div>)}
+      </dl>
+    </section>
+    <section className="panel inset">
+      <h3>Sản phẩm trong đơn {data.items.length>0&&<small>· {data.items.reduce((total,item)=>total+item.quantity,0)} sản phẩm</small>}</h3>
       {data.items.length>0?<GridTable rows={data.items} columns={[
         ['name','Sản phẩm',item=><>{item.name?value(item.name):'Chưa có tên'}{item.product&&<small className="order-product-code">{value(item.product)}</small>}</>],
         ['variation','Phân loại'],['sku','SKU',item=><><code>{value(item.sellerSku??item.sku)}</code>
@@ -211,18 +227,27 @@ function OrderTimeline({row,write}:{row:Row;write:boolean}) {
         ...(data.items.some(item=>item.unitPrice!==undefined)?[['unitPrice','Đơn giá gốc (₫)',(item:Row)=>item.unitPrice===undefined?'—':number.format(Number(item.unitPrice))] as Column]:[]),
       ]}/>:<p>Chưa có dòng sản phẩm. Nhập bản xuất đơn hàng từ sàn để bổ sung.</p>}
     </section>
-    <section><h3>Kiện hàng</h3>
+    <section className="panel inset"><h3>Kiện hàng và thông tin kho vận</h3>
       {data.shipments.length>0?<ul className="order-packages">{data.shipments.map(item=><CarrierShipment key={item.trackingCode}
-        item={item} order={order} initial={Object.hasOwn(data.tracking,item.trackingCode)?data.tracking[item.trackingCode]:undefined}
+        item={item} order={order} packages={(summary.packages??[]).filter(box=>box.trackingCode===item.trackingCode)}
+        initial={Object.hasOwn(data.tracking,item.trackingCode)?data.tracking[item.trackingCode]:undefined}
         refreshAvailable={write&&data.carrierRefreshAvailable}/>)}</ul>:<p>Chưa có mã vận đơn.</p>}
+      {summary.packages?.filter(box=>!box.trackingCode||!data.shipments.some(item=>item.trackingCode===box.trackingCode)).map(box=>
+        <p key={box.id+String(box.trackingCode)}>Kiện {box.id} · {box.quantity} sản phẩm</p>)}
       {!data.carrierRefreshAvailable&&data.shipments.some(item=>isJtExpress(item.carrier))&&
         <p>Shop chưa kết nối quyền tra cứu J&amp;T Express. Mở trang của hãng để xác thực và lấy hành trình mới nhất.</p>}
+      {seller&&data.shipments.length>0&&<a href={seller} target="_blank" rel="noreferrer">
+        {data.state==='DELIVERED'?'Xem bằng chứng giao hàng và thông tin kho vận trên TikTok':'Xem thông tin kho vận trên TikTok'}</a>}
     </section>
-    <section><h3>Các mốc đã ghi nhận từ sàn</h3>{stages.length>0?<ol className="order-timeline">{stages.map((step,index)=><li key={index}>
-      <strong>{step.title}</strong><time dateTime={step.at}>{value(step.at)}</time><small>{step.source}{'tracking' in step&&step.tracking?' · '+step.tracking:''}</small>
+    <section className="panel inset"><h3>Lịch sử đơn hàng</h3>{stages.length>0?<ol className="order-timeline">{stages.map((step,index)=><li key={index}>
+      <strong>{step.title}</strong><time dateTime={step.at}>{detailClock.format(new Date(step.at))}</time><small>{step.source}{'tracking' in step&&step.tracking?' · '+step.tracking:''}</small>
     </li>)}</ol>:<p>Chưa có mốc vận chuyển. Có thể bổ sung bằng bản xuất từ sàn.</p>}</section>
-    {sellerOrders[data.platform]&&<a className="button-link" href={sellerOrders[data.platform]} target="_blank" rel="noreferrer">Mở danh sách đơn trên {marketPlatform[data.platform]}</a>}
-  </>;
+    {!seller&&sellerOrders[data.platform]&&<a className="button-link" href={sellerOrders[data.platform]} target="_blank" rel="noreferrer">Mở danh sách đơn trên {marketPlatform[data.platform]}</a>}
+    </div>
+    <aside className="seller-order-column"><OrderSummaryPanels order={order} data={data}/><OrderNotes order={order} initial={data.notes} write={write}/></aside>
+    </div>
+    <OrderPackingList data={data}/>
+  </article>;
 }
 
 function MarketOrders({revision,openOrder,write,onImported}:{revision:number;openOrder:(row:Row)=>void;write:boolean;onImported:()=>void}) {
@@ -491,7 +516,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const admin=member.role==='ADMIN',write=member.role!=='VIEWER';
   const screen=(Object.keys(screenPaths) as Screen[]).find(name=>route===screenPaths[name]||route.startsWith(screenPaths[name]+'/'))??'Tổng quan';
   const productView=(Object.keys(productTabs) as (keyof typeof productTabs)[]).find(tab=>productTabs[tab]===route)??'Sản phẩm từ shop';
-  const stockView=(Object.keys(stockTabs) as (keyof typeof stockTabs)[]).find(tab=>stockTabs[tab]===route)??'Tồn kho';
+  const selectedOrder=orderPage(route);
+  const stockView=selectedOrder?'Đơn từ sàn':(Object.keys(stockTabs) as (keyof typeof stockTabs)[]).find(tab=>stockTabs[tab]===route)??'Tồn kho';
   const catalog=productPage(route);
   const deviceSharing=useDeviceSharing(admin);
   const backup=usePostgresBackup(admin,revision);
@@ -508,7 +534,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const setScreen=(name:Screen)=>go(screenPaths[name]);
   const saved=(message='Đã lưu dữ liệu.')=>{close();setNotice(message);refresh();};
   const open=(title:string,content:ReactNode)=>setDrawer({title,content});
-  const openOrder=(row:Row)=>open('Chi tiết đơn hàng',<OrderTimeline key={JSON.stringify([row.platform,row.shop,row.order_id])} row={row} write={write}/>);
+  const openOrder=(row:Row)=>go(orderPath(row));
   const refreshInbox=()=>void api<OrderInbox>('/order-notices').then(setOrderInbox).catch(()=>undefined);
   useEffect(()=>{
     if(goPath()==='/') {
@@ -655,7 +681,8 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
           stockView==='Shop'?(admin?<ShopBrowser/>:<p className="error" role="alert">Trang Shop cần quyền quản trị.</p>):stockView==='Đơn từ sàn'?
-          <MarketOrders revision={revision} openOrder={openOrder} write={write} onImported={refresh}/>:
+          selectedOrder?<OrderTimeline key={route} row={selectedOrder} write={write}/>:
+            <MarketOrders revision={revision} openOrder={openOrder} write={write} onImported={refresh}/>:
           stockView==='Pilot dữ liệu sàn'?(write?<ShopPilot/>:<p className="error" role="alert">Trang này cần quyền vận hành.</p>):
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:

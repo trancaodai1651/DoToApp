@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { parse } from 'csv-parse/sync';
 import type { OrderItem } from '../contracts/marketplace-order.js';
+import { exportOrderSummaries } from './order-summary-export.js';
 import { exportOrderFields } from './order-fulfillment-export.js';
 
 const sources = {
@@ -80,8 +81,9 @@ export function readPilot(platform:PilotPlatform,csv:string) {
   const fulfillment=exportOrderFields(header)(rows,records);
   const items=orderItems(header,rows,records);
   const richItems=items.some(order=>order.items.some(item=>Object.keys(item).length>2));
-  const hashData=[lineFingerprint,fulfillment,...(richItems?[items]:[])];
-  const fingerprint=fulfillment.length||richItems?createHash('sha256').update(JSON.stringify(hashData)).digest('hex'):lineFingerprint;
+  const summaries=exportOrderSummaries(header,rows,records);
+  const hashData=[lineFingerprint,fulfillment,...(richItems?[items]:[]),...(summaries.length?[{summaries}]:[])];
+  const fingerprint=fulfillment.length||richItems||summaries.length?createHash('sha256').update(JSON.stringify(hashData)).digest('hex'):lineFingerprint;
   const byState=new Map<string,Set<string>>();
   const orderStates=new Map<string,Set<string>>();
   for (const record of records) {
@@ -91,7 +93,7 @@ export function readPilot(platform:PilotPlatform,csv:string) {
     orderStates.get(record.order)!.add(record.state);
   }
   return {
-    records,fingerprint,lineFingerprint,fulfillment,items,totals:{
+    records,fingerprint,lineFingerprint,fulfillment,items,summaries,totals:{
       lines:records.length,orders:orderStates.size,units:records.reduce((sum,line)=>sum+line.units,0),
       skuCount:new Set(records.map(record=>record.sku)).size,
       mixedStates:[...orderStates.values()].filter(states=>states.size>1).length,

@@ -105,6 +105,7 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/marketplace/competitor"
             | "/marketplace/competitor/remove"
             | "/marketplace/order-fulfillment/refresh"
+            | "/marketplace/order-fulfillment/notes"
             | "/order-notices"
     ) {
         return true;

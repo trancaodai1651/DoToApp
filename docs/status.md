@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Trang chi tiết và thao tác đơn TikTok Shop ngày 11/12/2026
+
+- Trang đơn có URL riêng, giữ đơn hàng, thanh toán, kho, kiện, lịch sử và lưu ý nội bộ. Phiếu đóng gói DotoApp in từ danh sách sản phẩm. Menu mở đúng đơn Seller Center cho vận chuyển và in, hủy, giấy tờ, lưu ý TikTok và liên hệ khách. Shop chưa có quyền API cho các thao tác này. Quyền xem người nhận và bằng chứng giao do Seller Center kiểm soát. [Runbook đơn sàn](runbooks/order-fulfillment.md)
+- Hai máy đều có một API, một worker và readiness tốt. Mẫu CPU ngắn có 92–95% idle. Ổ hệ thống A dùng 10%, B dùng 92% và còn khoảng 18 GiB. B chạy thêm dịch vụ hỗ trợ. Lịch PITR ở A đang hoạt động, B đã nhận WAL mới trong vòng tám phút ở lần đo. Unit đồng bộ WAL cũ trên B ở trạng thái failed, tách biệt lịch PITR đang chạy.
+
 ## Sản phẩm trong đơn và tra cứu mã vận đơn ngày 11/12/2026
 
 - **Chi tiết đơn** hiển thị tên, phân loại, SKU, số lượng và đơn giá gốc theo dữ liệu sàn. Đơn kho có thể hiện tên và SKU theo ánh xạ đã có. Migration `025` chuyển dòng SKU và số lượng từ các bản nhập cũ sang chỉ mục theo mã đơn. Bản xuất mới chỉ lưu các cột sản phẩm cần đối soát.

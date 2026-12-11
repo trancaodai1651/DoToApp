@@ -13,13 +13,16 @@ import { makeApp } from '../apps/api/server.js';
 import { Jobs } from '../apps/api/jobs.js';
 import { ShopBrowser } from '../apps/api/shop-browser.js';
 import { HostOps } from '../apps/api/host-ops.js';
-import { draftPath,isPagePath,listingPath,productPage } from '../packages/ui/routes.js';
+import { draftPath,isPagePath,listingPath,orderPage,orderPath,productPage } from '../packages/ui/routes.js';
 
 test('URL sản phẩm có thể mở trực tiếp và không bắt nhầm tuyến API hoặc tài nguyên',()=>{
   const draft=randomUUID();
   const path=listingPath({platform:'TIKTOK_SHOP',shop:'Cửa hàng & A',product:'Mẫu/123'});
   assert.deepEqual(productPage(path+'/doi-thu'),{kind:'listing',listing:{platform:'TIKTOK_SHOP',shop:'Cửa hàng & A',product:'Mẫu/123'},compare:true});
   assert.deepEqual(productPage(draftPath(draft)),{kind:'draft',id:draft,compare:false});
+  const order={platform:'TIKTOK_SHOP',shop:'Shop A & B',order_id:'ORD/0001'};
+  assert.deepEqual(orderPage(orderPath(order)),order);
+  assert.ok(isPagePath(orderPath(order)));
   for(const page of ['/kho-don/tu-san/','/san-pham/sku',path,draftPath(draft)+'/doi-thu']) assert.ok(isPagePath(page));
   for(const page of ['/api/san-pham','/assets/san-pham.js','/san-pham/shop/SHOPEE/%99/1','/san-pham/khong-ton-tai']) assert.ok(!isPagePath(page));
 });
@@ -116,10 +119,10 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
-    const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU
-ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO
-ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH
-ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001,Ly gốm,Đỏ,LY-DO`;
+    const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU,Order Amount,Shipping Fee After Discount,SKU Subtotal After Discount,Payment Method,Warehouse Name
+ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO,220000,20000,50000,COD,Kho mẫu
+ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH,220000,20000,150000,COD,Kho mẫu
+ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001,Ly gốm,Đỏ,LY-DO,50000,0,50000,COD,Kho mẫu`;
     const exportInput={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',csv:report};
     assert.equal((await post('/pilots/preview',exportInput)).totals.withOrderTime,2);
     await post('/pilots',exportInput);
@@ -138,6 +141,15 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const fulfillment=await get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD');
     assert.deepEqual(fulfillment.shipments,[{trackingCode:'TEST-TRACK-OLD',carrier:'J&T Express'}]);
     assert.equal(fulfillment.itemSource,'EXPORT');
+    assert.deepEqual(fulfillment.summary,{total:'220000',shipping:'20000',itemsTotal:'200000',payment:'COD',warehouse:'Kho mẫu'});
+    const notePath='/marketplace/order-fulfillment/notes';
+    const note={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',order:'ORDER-OLD',noteId:randomUUID(),note:'Kiểm gói hàng'};
+    assert.equal((await request(notePath,note,{cookie:readonly})).status,403);
+    const savedNote=await post(notePath,note);
+    assert.deepEqual(await post(notePath,note),savedNote);
+    await post(notePath,{...note,note:'Nội dung khác'},409);
+    await post(notePath,{...note,shop:'OTHER'},404);
+    assert.deepEqual((await get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD')).notes.map((x:{note:string})=>x.note),[note.note]);
     assert.deepEqual(fulfillment.items,[
       {sku:'ITEM-2',name:'Ly gốm',variation:'Xanh',sellerSku:'LY-XANH',quantity:3},
       {sku:'ITEM',name:'Ly gốm',variation:'Đỏ',sellerSku:'LY-DO',quantity:1},

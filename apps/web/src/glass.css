@@ -206,6 +206,35 @@ form label {color:#dce8ff}
 .order-packages>li+li {border-top:1px solid var(--line)}
 .order-packages p {margin:0}
 .order-product-code {display:block;color:var(--muted);overflow-wrap:anywhere}
+.seller-order-page {display:grid;gap:16px;min-width:0}
+.seller-order-header {display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:16px}
+.seller-order-header h2 {margin:0 0 6px}
+.seller-order-grid {display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:16px;align-items:start}
+.seller-order-column {min-width:0;display:grid;gap:16px}
+.seller-order-column h3 {margin:0 0 12px}
+.order-amounts {display:grid;gap:10px}
+.order-amounts div {display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.order-amounts dd {margin:0;white-space:nowrap;font-weight:600}
+.order-seller-actions {position:relative}
+.order-seller-actions summary {cursor:pointer;padding:8px;white-space:nowrap}
+.order-seller-actions ul {position:absolute;z-index:3;top:100%;right:0;width:max-content;max-width:min(260px,80vw);margin:4px 0;padding:8px;list-style:none;background:#243252;border:1px solid var(--line);border-radius:10px}
+.order-seller-actions li a {display:block;padding:8px 10px}
+.order-seller-actions li a:hover {background:#ffffff16}
+.order-notes {list-style:none;padding:0}
+.order-notes li {border-top:1px solid var(--line);padding:10px 0}
+.order-notes li p {margin:0 0 5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.order-notes small {color:var(--muted)}
+.order-print {display:none}
+@media(max-width:850px) {.seller-order-grid {grid-template-columns:1fr}}
+@media print {
+  body:has(.order-print) {background:white;color:black}
+  body:has(.order-print) * {visibility:hidden}
+  body .order-print {display:block;position:absolute;inset:0 auto auto 0;width:100%;padding:12mm;background:white;color:black}
+  body .order-print,body .order-print * {visibility:visible;color:black}
+  .order-print table {width:100%;border-collapse:collapse}
+  .order-print th,.order-print td {padding:8px;border:1px solid #777;text-align:left}
+  .order-print tr {break-inside:avoid}
+}
 .order-timeline {border-left:2px solid var(--line);margin-left:5px}
 .order-timeline li {position:relative;display:grid;gap:4px;padding:0 0 16px 16px;overflow-wrap:anywhere}
 .order-timeline li::before {content:'';position:absolute;left:-6px;top:6px;border-radius:50%;width:10px;height:10px;background:var(--accent)}

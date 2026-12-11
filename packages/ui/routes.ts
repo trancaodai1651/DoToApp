@@ -15,6 +15,19 @@ export const stockTabs={
 } as const;
 
 export const draftPath=(id:unknown)=>'/san-pham/ban-nhap/'+encodeURIComponent(String(id));
+export const orderPath=(row:{platform?:unknown;shop?:unknown;order_id?:unknown})=>stockTabs['Đơn từ sàn']+'/'+
+  [row.platform,row.shop,row.order_id].map(value=>encodeURIComponent(String(value))).join('/');
+
+export function orderPage(path:string) {
+  const match=path.match(/^\/kho-don\/tu-san\/(TIKTOK_SHOP|SHOPEE)\/([^/]+)\/([^/]+)$/);
+  if(!match) return;
+  try {
+    const shop=decodeURIComponent(match[2]!),order_id=decodeURIComponent(match[3]!);
+    if(shop.length>80||order_id.length>80||!shop.trim()||!order_id.trim()) return;
+    return {platform:match[1]!,shop,order_id};
+  } catch {return undefined;}
+}
+
 export const newProductPath='/san-pham/them';
 export const competitorPath=(url:string)=>url+'/doi-thu';
 export const listingPath=(row:{platform?:unknown;shop?:unknown;product?:unknown})=>'/san-pham/shop/'+
@@ -41,5 +54,5 @@ export function normalizePagePath(path:string) { return path.replace(/\/+$/,'')|
 export function isPagePath(path:string) {
   const canonical=normalizePagePath(path);
   return canonical==='/'||[...Object.values(screenPaths),...Object.values(productTabs),...Object.values(stockTabs)]
-    .some(page=>page===canonical)||Boolean(productPage(canonical));
+    .some(page=>page===canonical)||Boolean(productPage(canonical)||orderPage(canonical));
 }

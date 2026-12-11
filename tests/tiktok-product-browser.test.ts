@@ -46,7 +46,8 @@ test('Playwright kiểm bảng xem trước, xác nhận và đọc lại trong 
 SHIP-OLDER,RED,Đã giao,2026-10-03 08:15,2026-10-03 10:20,2026-10-04 09:10,2,TEST-SHIP-OLDER,J&T Express,Ly gốm mẫu,Đỏ / 300 ml,LY-DO,48000
 SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,SPX,Ly gốm mẫu,Đỏ / 300 ml,LY-DO,48000`});
     await pool.query(`INSERT INTO shop_tiktok_observations (shop,module,remote_id,data,observed_at)
-      VALUES($1,'ORDERS','SHIP-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now())`,[source.shop]);
+      VALUES($1,'ORDERS','SHIP-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now()),
+        ($1,'ORDERS','SHIP-PENDING','{"status":"Chờ vận chuyển","orderState":"PENDING_SHIPMENT"}',now()-interval '1 second')`,[source.shop]);
     await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),logLevel:'error',
       build:{outDir:frontend,emptyOutDir:true}});
     app=await makeApp(pool,frontend);
@@ -116,15 +117,17 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     const grid=page.getByRole('table').filter({has:page.getByRole('columnheader',{name:'Thời gian đặt hàng'})});
     await grid.getByRole('cell',{name:'SHIP-NEWER',exact:true}).waitFor();
     const orderRows=grid.locator('tbody tr');
-    assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-NEWER','SHIP-OLDER','SHIP-UNKNOWN']);
+    assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-NEWER','SHIP-OLDER','SHIP-UNKNOWN','SHIP-PENDING']);
     assert.match(await orderRows.first().innerText(),/13:42/);
     await page.getByPlaceholder('Tìm theo mã đơn, mã vận đơn hoặc shop').fill('test-ship-older');
     await grid.getByRole('cell',{name:'SHIP-NEWER',exact:true}).waitFor({state:'hidden'});
     await grid.getByRole('cell',{name:'SHIP-OLDER',exact:true}).waitFor();
     assert.deepEqual(await orderRows.locator('td:first-child').allTextContents(),['SHIP-OLDER']);
     await orderRows.first().getByRole('button',{name:'Chi tiết đơn'}).click();
-    const timeline=page.getByRole('dialog',{name:'Chi tiết đơn hàng'});
-    await timeline.getByRole('heading',{name:'Sản phẩm trong đơn'}).waitFor();
+    await page.waitForURL('**/kho-don/tu-san/TIKTOK_SHOP/FIXTUREVN/SHIP-OLDER');
+    assert.equal((await page.reload())?.status(),200);
+    const timeline=page.locator('.seller-order-page');
+    await timeline.getByRole('heading',{name:/^Sản phẩm trong đơn/}).waitFor();
     const items=timeline.getByRole('table');
     for(const name of ['Ly gốm mẫu','Đỏ / 300 ml','LY-DO','2','48.000']) await items.getByText(name,{exact:true}).waitFor();
     const jt=timeline.getByRole('link',{name:'Tra cứu trên J&T Express'});
@@ -135,6 +138,23 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     await timeline.getByText('TEST-SHIP-OLDER',{exact:true}).waitFor();
     await timeline.getByText('Đã bàn giao cho đơn vị vận chuyển',{exact:true}).waitFor();
     await timeline.getByText('Đã giao hàng',{exact:true}).waitFor();
+    const seller=timeline.getByRole('link',{name:'Mở đơn trong Seller Center'});
+    assert.equal(new URL((await seller.getAttribute('href'))!).searchParams.get('id'),'SHIP-OLDER');
+    assert.equal(await timeline.getByRole('link',{name:'Sắp xếp vận chuyển trên TikTok'}).count(),0);
+    await timeline.getByLabel('Nội dung lưu ý').fill('Kiểm tra đóng gói');
+    await timeline.getByRole('button',{name:'Thêm lưu ý',exact:true}).click();
+    await timeline.getByText('Kiểm tra đóng gói',{exact:true}).waitFor();
+    await page.reload();
+    await timeline.getByText('Kiểm tra đóng gói',{exact:true}).waitFor();
+    await page.emulateMedia({media:'print'});
+    assert.equal(await page.getByRole('heading',{name:'Phiếu đóng gói DotoApp'}).isVisible(),true);
+    assert.equal(await timeline.getByRole('heading',{name:'Chi tiết đơn hàng'}).isVisible(),false);
+    await page.emulateMedia({media:'screen'});
+    await page.goto(base+'/kho-don/tu-san/TIKTOK_SHOP/FIXTUREVN/SHIP-PENDING');
+    await timeline.getByRole('link',{name:'Sắp xếp vận chuyển trên TikTok'}).waitFor();
+    await timeline.getByText('Thao tác tại Seller Center',{exact:true}).click();
+    for(const name of ['Sắp xếp vận chuyển và in','Hủy đơn','In giấy tờ của TikTok','Thêm lưu ý trên TikTok','Liên hệ khách hàng'])
+      assert.equal(new URL((await timeline.getByRole('link',{name,exact:true}).getAttribute('href'))!).searchParams.get('id'),'SHIP-PENDING');
     assert.deepEqual(blockedDestinations,[]);
   } finally {
     await browser?.close();

@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import type { archiveMarketplaceDraft,createMarketplaceDraft,createProductGroup,editMarketplaceDraft,marketplaceListing,saveCompetitor } from '../../packages/contracts/commerce.js';
 import { audit,transaction,type Database } from './db.js';
 import { RuleError } from './fault.js';
-import { isJtExpress,type CarrierEvent,type MarketplaceOrderKey,type OrderShipment,type ShipmentKey } from '../../packages/contracts/marketplace-order.js';
+import { isJtExpress,type CarrierEvent,type MarketplaceOrderKey,type MarketplaceOrderNote,type OrderShipment,type ShipmentKey } from '../../packages/contracts/marketplace-order.js';
 import { fetchJtTracking,jtTrackingEnabled } from '../../packages/adapters/jt-tracking.js';
 
 type Group=z.infer<typeof createProductGroup>;
@@ -228,13 +228,38 @@ export class Commerce {
         LEFT JOIN mappings m ON (m.platform,m.shop,m.product,m.variant)=($1,$2,line->>'product',line->>'variant')
         LEFT JOIN stock s ON s.sku=m.sku),'[]'::jsonb) AS items,
       CASE WHEN i.items IS NOT NULL THEN 'EXPORT' WHEN w.lines IS NOT NULL THEN 'WAREHOUSE' END AS "itemSource",
+      COALESCE(context.summary,'{}'::jsonb) AS summary,
+      COALESCE((SELECT jsonb_agg(to_jsonb(entry) ORDER BY entry."createdAt" DESC,entry.id)
+        FROM (SELECT id,note,actor,created_at AS "createdAt" FROM marketplace_order_notes WHERE
+          (platform,shop,order_id)=($1,$2,$3) ORDER BY created_at DESC,id LIMIT 50) entry),'[]'::jsonb) AS notes,
       COALESCE((SELECT jsonb_object_agg(tracking_code,jsonb_build_object('checkedAt',checked_at,'events',events))
         FROM marketplace_carrier_tracking WHERE (platform,shop,order_id)=($1,$2,$3)),'{}'::jsonb) AS tracking
     FROM details d FULL JOIN warehouse w USING(platform,shop,order_id)
       LEFT JOIN marketplace_order_items i USING(platform,shop,order_id)
+      LEFT JOIN marketplace_order_context context USING(platform,shop,order_id)
     WHERE (platform,shop,order_id)=($1,$2,$3)`,[platform,shop,order]);
     if(!result) throw new RuleError('Chưa có chi tiết cho đơn này.',404);
     return {...result,carrierRefreshAvailable:platform==='TIKTOK_SHOP'&&jtTrackingEnabled(shop)};
+  }
+
+  async addOrderNote(actor:string,{platform,shop,order,noteId,note}:MarketplaceOrderNote) {
+    return transaction(this.db,async client=>{
+      const key=[platform,shop,order,noteId];
+      const inserted=await client.query(`INSERT INTO marketplace_order_notes(platform,shop,order_id,id,actor,note)
+        SELECT $1,$2,$3,$4,$5,$6 WHERE EXISTS (SELECT 1 FROM marketplace_order_overview WHERE (platform,shop,order_id)=($1,$2,$3))
+          OR EXISTS (SELECT 1 FROM shop_orders WHERE (platform,shop,order_id)=($1,$2,$3))
+        ON CONFLICT DO NOTHING RETURNING id,note,actor,created_at AS "createdAt"`,[...key,actor,note]);
+      const saved=inserted.rows[0];
+      if(saved) {
+        await audit(client,actor,'MARKETPLACE_ORDER_NOTE_ADDED',noteId,{platform});
+        return saved;
+      }
+      const {rows:[existing]}=await client.query(`SELECT id,note,actor,created_at AS "createdAt" FROM marketplace_order_notes
+        WHERE (platform,shop,order_id,id)=($1,$2,$3,$4)`,key);
+      if(!existing) throw new RuleError('Chưa có chi tiết cho đơn này.',404);
+      if(existing.note!==note||existing.actor!==actor) throw new RuleError('Mã lưu ý đã được dùng.',409);
+      return existing;
+    });
   }
 
   async refreshCarrierTracking(actor:string,key:ShipmentKey) {
