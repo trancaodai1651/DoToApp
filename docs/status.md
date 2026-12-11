@@ -4,6 +4,8 @@
 
 - **Chi tiết đơn** hiển thị tên, phân loại, SKU, số lượng và đơn giá gốc theo dữ liệu sàn. Đơn kho có thể hiện tên và SKU theo ánh xạ đã có. Migration `025` chuyển dòng SKU và số lượng từ các bản nhập cũ sang chỉ mục theo mã đơn. Bản xuất mới chỉ lưu các cột sản phẩm cần đối soát.
 - Ô tìm kiếm nhận mã vận đơn. Từng kiện J&T có đường dẫn tra cứu điền sẵn mã. Migration `024` lưu lịch sử lần đọc thành công qua Logistics Trace. Shop chưa có quyền Logistics Trace, nên chỉ đường dẫn chính thức và mốc đã ghi nhận có thể sử dụng. Chủ shop yêu cầu tạm hoãn bổ sung giờ đặt cho 12 đơn. [Runbook đơn sàn](runbooks/order-fulfillment.md)
+- Release `1b6f468caff48b45b97d623d66fb792256c862a3` chạy trên A, B và domain. Đã đối chiếu checksum bản sao nền trước migration. Bổ sung 499 dòng nguồn cho 449/461 đơn TikTok sau khi khớp mã và bản xuất đã lưu. Kiểm tra trên production xác nhận tìm đúng mã vận đơn, hiện dòng sản phẩm và các mốc đã ghi nhận. Kiểm tra công khai xác nhận 28 đường dẫn và API đơn hàng, làm mới vận chuyển yêu cầu đăng nhập.
+- `pnpm check`, `pnpm build` và Cargo đạt. PostgreSQL kiểm thử và Edge đạt 27/34, với bảy bài dành cho Linux bỏ qua. Linux CI đạt 34/34. Kiểm thử Logistics Trace dùng phản hồi mẫu, gồm lỗi nhà vận chuyển và đọc lại mốc đã lưu. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48705262618)
 
 ## Giờ đặt hàng và vận chuyển đơn sàn ngày 11/12/2026
 
