@@ -4,6 +4,8 @@
 
 - Hai bảng đơn sắp theo giờ đặt mới nhất, với giờ Việt Nam và nhóm đơn chưa có giờ đặt ở cuối. Từng mã đơn mở các kiện, mã vận đơn, đơn vị vận chuyển và mốc thực tế trong bản xuất. Trạng thái DotoApp từng đọc được ghi riêng theo thời điểm quan sát.
 - Migration `023` thêm dữ liệu từ CSV và lưu lịch sử trạng thái mới nhận theo đơn và shop. Dữ liệu cũ khởi tạo từ trạng thái đã lưu. Luồng nhập giữ các mốc vận chuyển chuẩn hóa và loại thông tin người nhận. [Runbook đơn sàn](runbooks/order-fulfillment.md)
+- Release `16889bd1f02cfe2d40a3ddb5b24b667ee990fa64` chạy trên A, B và domain. Đã đối chiếu bản sao nền 02:30 trước migration. Bản xuất TikTok khớp ảnh chụp đã lưu và 449/449 mã đơn thuộc một mã cửa hàng. Đã bổ sung giờ đặt cho 449/461 đơn, 360 đơn có mã vận đơn và 1.508 mốc. Kiểm API trên production xác nhận thứ tự trang đầu và chi tiết vận chuyển. Bản tạm đã được dọn trên máy dev và máy nhận.
+- Edge và PostgreSQL kiểm thứ tự, phân trang, hiển thị giờ Việt Nam, mã vận đơn, các mốc và xử lý tệp có giờ đặt mâu thuẫn. `pnpm check`, `pnpm build` và Cargo đạt. `pnpm test` Windows đạt 32/39 với bảy bài dành cho Linux bỏ qua. Linux CI đạt 34/34. Domain phục vụ 28 đường dẫn và trả 401 cho API đơn hàng khi chưa đăng nhập. [Linux CI](https://github.com/trancaodai1651/DotoApp/actions/runs/48703177723)
 
 ## Playwright và Seller Center TikTok Shop ngày 11/12/2026
 
