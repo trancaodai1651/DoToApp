@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp,rm } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { chromium,type Browser } from 'playwright';
+import { build } from 'vite';
+import { Commerce } from '../apps/api/commerce.js';
+import { setAccount } from '../apps/api/identity.js';
+import { migrate } from '../apps/api/migrate.js';
+import { makeApp } from '../apps/api/server.js';
+import { createMarketplaceDraft } from '../packages/contracts/commerce.js';
+import type { ProductUpdate } from '../packages/contracts/tiktok-product-update.js';
+
+test('Playwright kiểm bảng xem trước, xác nhận và đọc lại trong DotoApp',{
+  skip:!process.env.TEST_DATABASE_URL||!process.env.TEST_BROWSER_CHANNEL,timeout:45_000,
+},async()=>{
+  const databaseUrl=new URL(process.env.TEST_DATABASE_URL!);
+  const management=new pg.Pool({connectionString:databaseUrl.href});
+  const dbName='doto_browser_'+randomUUID().replaceAll('-','');
+  const frontend=await mkdtemp(join(tmpdir(),'.doto-product-browser-'));
+  let pool:pg.Pool|undefined,app:Awaited<ReturnType<typeof makeApp>>|undefined,browser:Browser|undefined;
+  let created=false;
+  try {
+    await management.query('CREATE DATABASE '+dbName);
+    created=true;
+    databaseUrl.pathname='/'+dbName;
+    pool=new pg.Pool({connectionString:databaseUrl.href});
+    await migrate(pool);
+    const actor='seller-browser-fixture',password='playwright test account only';
+    await setAccount(pool,actor,password,'ADMIN');
+    const source={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',product:'9990001'};
+    await pool.query(`INSERT INTO shop_tiktok_observations VALUES($1,'PRODUCTS',$2,$3,now())`,
+      [source.shop,source.product,{name:'Tên sản phẩm đang bán'}]);
+    const draftId=randomUUID();
+    const picture='data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vuUAAA=';
+    const draft=createMarketplaceDraft.parse({id:draftId,title:'Tên mới của sản phẩm kiểm thử',description:'Mô tả mới',priceVnd:40000,
+      quantity:12,images:[picture],details:{variants:[{id:randomUUID(),name:'Đỏ',sku:'RED',quantity:12,image:picture}]},source,targets:[]});
+    await new Commerce(pool).draft(actor,draft);
+    await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),logLevel:'error',
+      build:{outDir:frontend,emptyOutDir:true}});
+    app=await makeApp(pool,frontend);
+    await app.listen(0,'127.0.0.1');
+    const base='http://127.0.0.1:'+(app.getHttpServer().address() as AddressInfo).port;
+    const api=base+'/api/marketplace/tiktok-product-update';
+    const path=base+'/san-pham/ban-nhap/'+draftId;
+    process.env.PUBLIC_ORIGIN=base;
+    delete process.env.TIKTOK_PRODUCT_WRITE_MODE;
+    browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
+    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    page.setDefaultTimeout(8000);
+    const blockedDestinations:string[]=[];
+    await page.route('**/*',async route=>{
+      if(new URL(route.request().url()).origin===base) await route.continue();
+      else {blockedDestinations.push(route.request().url());await route.abort();}
+    });
+    const login=await page.request.post(base+'/api/auth/login',{headers:{origin:base},data:{login:actor,password}});
+    assert.equal(login.status(),200);
+    assert.equal((await page.goto(path))?.status(),200);
+    await page.getByText('Chưa cấp quyền ghi cho DotoApp',{exact:false}).waitFor();
+    assert.equal(await page.getByRole('button',{name:'Xác nhận gửi lên TikTok Shop'}).count(),0);
+
+    const actions:string[]=[];
+    let current:ProductUpdate|null=null;
+    await page.route(url=>url.href.startsWith(api),async route=>{
+      const action=new URL(route.request().url()).pathname.split('/').at(-1);
+      if(action==='preview') {
+        actions.push(action);
+        assert.deepEqual(route.request().postDataJSON(),{draftId,version:1,fields:['title','description','images','variantImages','quantity']});
+        current={id:randomUUID(),draftVersion:1,shop:source.shop,product:source.product,state:'PREVIEW',
+          plan:{title:{before:'Tên sản phẩm đang bán',after:draft.title},description:{before:'Mô tả cũ',after:draft.description},
+            images:{before:[],after:[picture]},variantImages:[{name:'Đỏ',attributeId:'1',valueId:'11',before:'',after:picture}],
+            quantity:[{id:'10001',sellerSku:'RED',warehouse:'300',before:20,after:12,sku:'RED',version:1}]},
+          createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+      } else if(action==='confirm'||action==='recheck') {
+        actions.push(action);
+        assert.ok(current);
+        assert.deepEqual(route.request().postDataJSON(),{id:current.id});
+        current={...current,state:action==='confirm'?'PENDING_REVIEW':'VERIFIED',result:{message:'Kết quả tổng hợp',
+          fields:{title:action==='confirm'?'IN_REVIEW':'MATCH',quantity:action==='confirm'?'MATCH':'MATCH_EARLIER'}}};
+      } else {
+        await route.fulfill({json:{available:true,update:current}});
+        return;
+      }
+      await route.fulfill({json:current});
+    });
+    await page.reload();
+    const section=page.getByRole('region',{name:'Cập nhật TikTok Shop'});
+    for(const label of ['Tiêu đề','Mô tả','Ảnh sản phẩm','Ảnh phân loại','Số lượng từng phân loại'])
+      await section.getByRole('checkbox',{name:label,exact:true}).check();
+    await section.getByRole('button',{name:'Xem trước thay đổi'}).click();
+    await section.getByRole('cell',{name:'Tên sản phẩm đang bán'}).waitFor();
+    const quantity=section.getByRole('row').filter({hasText:'RED · 10001 · Kho 300'});
+    assert.deepEqual(await quantity.getByRole('cell').allTextContents(),['20','12']);
+    assert.equal(await section.getByRole('img',{name:'Ảnh 1',exact:true}).count(),2);
+    const confirm=section.getByRole('button',{name:'Xác nhận gửi lên TikTok Shop'});
+    assert.equal(await confirm.isDisabled(),true);
+    assert.deepEqual(actions,['preview']);
+    await section.getByRole('checkbox',{name:'Tôi đã kiểm tra đúng sản phẩm và các thay đổi trong bảng'}).check();
+    await confirm.click();
+    await section.getByText('Khớp trong bản đang duyệt',{exact:false}).waitFor();
+    await section.getByRole('button',{name:'Đọc lại từ TikTok Shop'}).click();
+    await section.getByText('Đã khớp, số lượng hiện đã đổi',{exact:false}).waitFor();
+    assert.deepEqual(actions,['preview','confirm','recheck']);
+    assert.deepEqual(blockedDestinations,[]);
+  } finally {
+    await browser?.close();
+    await app?.close();
+    await pool?.end();
+    if(created) await management.query('DROP DATABASE '+dbName);
+    await management.end();
+    await rm(frontend,{recursive:true,force:true});
+  }
+});

@@ -15,3 +15,7 @@ Trên A/B, lưu bản cấp quyền đã xác minh vào tệp JSON của tài kh
 5. Khi hiện **TikTok đang duyệt nội dung**, chọn **Đọc lại từ TikTok Shop** sau khi sàn xử lý. Nếu kết quả lệch hoặc kết nối gián đoạn, mở Seller Center để đối chiếu từng mục và ghi bằng chứng trước khi đóng. Hệ thống giữ nguyên yêu cầu mất phản hồi cho bước đọc lại và đối chiếu.
 
 Khi bật lần đầu, kiểm bằng shop phát triển hoặc sản phẩm thử được chủ shop chỉ định. Xác nhận được trường thay đổi và các trường giá, mã SKU và tồn của phân loại khác trên sàn, rồi ghi bằng chứng tổng hợp trong `docs/status.md`.
+
+## Kiểm thử bằng Playwright
+
+`pnpm test` chạy bài kiểm thử trình duyệt khi có `TEST_DATABASE_URL` của PostgreSQL riêng và `TEST_BROWSER_CHANNEL=chromium` hoặc `msedge`. Bài kiểm mở DotoApp cục bộ, dùng dữ liệu tổng hợp và phản hồi mô phỏng để kiểm ảnh, nội dung, bảng số lượng, xác nhận và đọc lại. Điều 14 của điều khoản TikTok Shop Việt Nam yêu cầu TikTok chấp thuận bằng văn bản để truy cập nền tảng bằng phương tiện tự động. [Điều khoản nhà bán hàng TikTok Shop Việt Nam](https://seller-vn.tiktok.com/university/essay?knowledge_id=2581017870255874)

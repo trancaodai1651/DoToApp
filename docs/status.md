@@ -1,5 +1,10 @@
 # Trạng thái DotoApp
 
+## Playwright và Seller Center TikTok Shop ngày 11/12/2026
+
+- Điều 14 của điều khoản nhà bán hàng TikTok Shop Việt Nam yêu cầu TikTok chấp thuận rõ ràng bằng văn bản khi dùng phương tiện tự động để truy cập nền tảng. Chủ shop xác nhận chưa có chấp thuận. Chưa thực hiện thao tác Playwright trên Seller Center thật. [Điều khoản nhà bán hàng TikTok Shop Việt Nam](https://seller-vn.tiktok.com/university/essay?knowledge_id=2581017870255874)
+- Thêm kiểm thử Playwright trên web DotoApp cục bộ. Edge xác nhận trạng thái chưa cấp quyền, bảng xem trước ảnh, tiêu đề, mô tả và số lượng SKU, bước xác nhận, kết quả đang duyệt và đọc lại. Bài kiểm chỉ kết nối ứng dụng cục bộ và dùng PostgreSQL riêng.
+
 ## Cập nhật sản phẩm TikTok Shop ngày 11/12/2026
 
 - Bản nháp liên kết sản phẩm TikTok Shop có mục **Cập nhật TikTok Shop**. Luồng chọn trường → xem bảng trước và sau → xác nhận → gửi một lần → đọc lại kiểm từng trường. Nội dung khớp trong bản đang duyệt được báo riêng. Nếu phản hồi gửi bị gián đoạn, DotoApp đọc đối chiếu và chỉ cho kiểm lại bằng yêu cầu đọc.
