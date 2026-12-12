@@ -334,6 +334,7 @@ fn parse_gpu(line: &str) -> Option<Gpu> {
 }
 
 // Only fixed install locations, never a lookup through PATH.
+#[cfg(any(windows, target_os = "linux"))]
 fn nvidia_tool() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(windows)]
@@ -348,6 +349,11 @@ fn nvidia_tool() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     candidates.push(PathBuf::from("/usr/bin/nvidia-smi"));
     candidates.into_iter().find(|path| path.is_file())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn nvidia_tool() -> Option<PathBuf> {
+    None
 }
 
 fn read_gpu(tool: &PathBuf) -> Option<Gpu> {
