@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp,rm } from 'node:fs/promises';
+import { mkdtemp,readdir,rm } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -68,6 +68,7 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
   const management=new pg.Pool({connectionString:dbUrl.href});
   const name='doto_frame_'+randomUUID().replaceAll('-','');
   const frontend=await mkdtemp(join(tmpdir(),'.doto-frame-browser-'));
+  const desktopFrontend=await mkdtemp(join(tmpdir(),'.doto-frame-desktop-'));
   let pool:pg.Pool|undefined,app:Awaited<ReturnType<typeof makeApp>>|undefined,browser:Browser|undefined;
   let created=false;
   try {
@@ -79,6 +80,8 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
     await setAccount(pool,actor,password,'OPERATOR');
     await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),logLevel:'error',
       build:{outDir:frontend,emptyOutDir:true}});
+    const assets=await readdir(join(frontend,'assets'));
+    assert.ok(!assets.some(file=>/\.onnx$|^ort[.-]|^background-removal-/.test(file)));
     app=await makeApp(pool,frontend);
     await app.listen(0,'127.0.0.1');
     const base='http://127.0.0.1:'+(app.getHttpServer().address() as AddressInfo).port;
@@ -94,8 +97,6 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
     const page=await context.newPage();
     page.setDefaultTimeout(12_000);
     const imageUploads:string[]=[];
-    let modelFetches=0;
-    let failOnce=true;
     await context.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url());
       if (url.origin!==base) {
@@ -104,10 +105,6 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
         return;
       }
       if(req.resourceType()!=='document'&&req.method()==='POST'&&url.pathname!=='/api/auth/login') imageUploads.push(req.url());
-      if(url.pathname.endsWith('/u2netp.onnx')) {
-        modelFetches++;
-        if(failOnce) {failOnce=false;await route.abort();return;}
-      }
       await route.continue();
     });
     const login=await context.request.post(base+'/api/auth/login',{headers:{origin:base},data:{login:actor,password}});
@@ -116,12 +113,14 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
     await page.getByRole('link',{name:'Ghép khung sản phẩm'}).click();
     assert.equal(new URL(page.url()).pathname,studioPath);
     await page.getByRole('heading',{name:'Thả ảnh sản phẩm vào đây'}).waitFor();
-    assert.equal(await page.getByLabel('Tách nền tự động').isChecked(),false);
+    assert.equal(await page.getByLabel('Tách nền tự động').count(),0);
+    assert.equal((await context.request.get(base+'/frame-studio/models/u2netp.onnx')).status(),404);
     await importPhotos(page,'sample',10);
     await countQueue(page,10);
     await importPhotos(page,'bulk',95);
     await countQueue(page,105);
-    assert.equal(modelFetches,0);
+    assert.equal(await page.getByRole('button',{name:'Tách nền ảnh này',exact:true}).count(),0);
+    assert.equal(await page.getByText('Sửa mặt nạ',{exact:true}).count(),0);
 
     await t.test('loads separate frame settings and preserves the original logo during edit and export',async()=>{
       await page.getByRole('button',{name:'Viền tiêu chuẩn',exact:true}).click();
@@ -203,24 +202,64 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
       assert.equal(await page.locator('.frame-studio-preview-bar small').textContent(),'Bục kem');
     });
 
-    await t.test('processes ten real AI masks on WASM after recovering from a failed model fetch',async()=>{
-      await page.getByRole('button',{name:'Tách nền ảnh này',exact:true}).click();
-      await status(page).getByText(/1 ảnh cần thử lại/).waitFor();
-      assert.equal(await queue(page).first().getByText('Cần thử lại').count(),1);
-      await page.getByRole('button',{name:'Thử tách nền lại',exact:true}).click();
-      await status(page).getByText('Đã tách nền 1/1 ảnh.').waitFor({timeout:65_000});
-      assert.equal(await queue(page).first().getByText('Đã tách nền').count(),1);
-      await page.getByLabel('Tách nền tự động').check();
-      await importPhotos(page,'ai',9);
-      await countQueue(page,114);
-      await status(page).getByText(/Đã tách nền 9\/9 ảnh/).waitFor({timeout:90_000});
-      assert.equal(await page.locator('.frame-studio-queue-list small').getByText('Đã tách nền',{exact:true}).count(),10);
-      assert.equal(modelFetches,2);
-      assert.deepEqual(imageUploads,[]);
+    await t.test('packs AI only for Desktop and processes ten local masks after retry',async()=>{
       await page.getByRole('link',{name:'Tổng quan',exact:true}).click();
       await page.waitForFunction(()=>Reflect.get(window,'__dotoObjectUrls').size===0);
-      await page.getByRole('link',{name:'Ghép khung sản phẩm'}).click();
-      await countQueue(page,114);
+      await context.close();
+      await app?.close();
+      assert.ok(pool&&browser);
+      await build({configFile:fileURLToPath(new URL('../apps/web/vite.config.ts',import.meta.url)),
+        mode:'desktop',logLevel:'error',build:{outDir:desktopFrontend,emptyOutDir:true}});
+      app=await makeApp(pool,desktopFrontend);
+      await app.listen(0,'127.0.0.1');
+      const desktopBase='http://127.0.0.1:'+(app.getHttpServer().address() as AddressInfo).port;
+      process.env.PUBLIC_ORIGIN=desktopBase;
+      const desktopContext=await browser.newContext();
+      await desktopContext.addInitScript(`Reflect.set(window, '__TAURI_INTERNALS__', {
+        async invoke(command, args) {
+          if (command !== 'api_request') return null;
+          const payload = args.payload;
+          const response = await fetch('/api' + args.path, payload == null ? undefined : {
+            method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
+          });
+          return {status:response.status, body:await response.json()};
+        },
+      });`);
+      let modelFetches=0;
+      await desktopContext.route('**/*',async route=>{
+        const request=route.request(), url=new URL(request.url());
+        if (url.origin!==desktopBase) {
+          if (url.protocol==='blob:') await route.continue();
+          else { imageUploads.push(url.href);await route.abort(); }
+          return;
+        }
+        if (request.method()==='POST') imageUploads.push(url.href);
+        if (/\/u2netp-[^/]+\.onnx$/.test(url.pathname)&&++modelFetches===1) {await route.abort();return;}
+        await route.continue();
+      });
+      assert.equal((await desktopContext.request.post(desktopBase+'/api/auth/login',{
+        headers:{origin:desktopBase},data:{login:actor,password},
+      })).status(),200);
+      const desktopPage=await desktopContext.newPage();
+      desktopPage.setDefaultTimeout(12_000);
+      await desktopPage.goto(desktopBase+'/#'+studioPath);
+      await desktopPage.getByRole('heading',{name:'Thả ảnh sản phẩm vào đây'}).waitFor();
+      assert.equal(await desktopPage.getByLabel('Tách nền tự động').isChecked(),false);
+      await importPhotos(desktopPage,'first',1);
+      await countQueue(desktopPage,1);
+      await desktopPage.getByRole('button',{name:'Tách nền ảnh này',exact:true}).click();
+      await status(desktopPage).getByText(/1 ảnh cần thử lại/).waitFor();
+      assert.equal(await queue(desktopPage).first().getByText('Cần thử lại').count(),1);
+      await desktopPage.getByRole('button',{name:'Thử tách nền lại',exact:true}).click();
+      await status(desktopPage).getByText('Đã tách nền 1/1 ảnh.').waitFor({timeout:65_000});
+      assert.equal(await queue(desktopPage).first().getByText('Đã tách nền').count(),1);
+      await desktopPage.getByLabel('Tách nền tự động').check();
+      await importPhotos(desktopPage,'ai',9);
+      await countQueue(desktopPage,10);
+      await status(desktopPage).getByText(/Đã tách nền 9\/9 ảnh/).waitFor({timeout:90_000});
+      assert.equal(await desktopPage.locator('.frame-studio-queue-list small').getByText('Đã tách nền',{exact:true}).count(),10);
+      assert.equal(modelFetches,2);
+      assert.deepEqual(imageUploads,[]);
     });
   } finally {
     await browser?.close();
@@ -229,5 +268,6 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
     if (created) await management.query('DROP DATABASE '+name+' WITH (FORCE)');
     await management.end();
     await rm(frontend,{recursive:true,force:true,maxRetries:3});
+    await rm(desktopFrontend,{recursive:true,force:true,maxRetries:3});
   }
 });

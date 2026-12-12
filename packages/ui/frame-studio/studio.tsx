@@ -16,6 +16,7 @@ const emptyHistory:History={undo:[],redo:[]};
 const message=(error:unknown)=>error instanceof Error?error.message:String(error);
 
 export default function ProductFrameStudio({account,desktop}:{account:string;desktop:boolean}) {
+  const canRemoveBackground=__DOTO_DESKTOP_BUILD__&&desktop;
   const {storage,data,ready,status,failed,update}=useStudioProject(account);
   const [tool,setTool]=useState<Tool>('Khung');
   const [preferred,setPreferred]=useState(bundledFrames[0]!.id);
@@ -59,7 +60,8 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
     }).finally(()=>{operation.current=null;setJob('');});
   }
   async function matting(entries:Artwork[],signal:AbortSignal,progress:(text:string)=>void) {
-    const {removeBackground}=await import('./background-removal.js');
+    const removeBackground=__DOTO_DESKTOP_BUILD__?(await import('./background-removal.js')).removeBackground:undefined;
+    if (!removeBackground) return 'Tính năng tách nền có trong DotoApp Desktop.';
     let success=0,errors=0;
     await runBatch(entries,1,signal,async(entry,index)=>{
       const prefix=(index+1)+'/'+entries.length+' · ';
@@ -80,7 +82,7 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
     return (signal.aborted?'Đã dừng. ':'')+'Đã tách nền '+success+'/'+entries.length+' ảnh'+(errors?', '+errors+' ảnh cần thử lại.':'.');
   }
   function applyMatting(entries:Artwork[]) {
-    if (!entries.length) return;
+    if (!canRemoveBackground||!entries.length) return;
     setHistory(emptyHistory);
     start('Đang chuẩn bị tách nền', (signal,progress)=>matting(entries,signal,progress));
   }
@@ -118,7 +120,7 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
       const failure=result.find(row=>row?.status==='rejected');
       const info=(signal.aborted?'Đã dừng. ':'')+'Đã nhập '+accepted.length+'/'+files.length+' tệp'+
         (rejected.length?'. '+rejected.length+' tệp lỗi. '+(failure?.status==='rejected'?message(failure.reason):''):'.');
-      return !asFrame&&auto&&imported.length&&!signal.aborted?info+' '+await matting(imported,signal,progress):info;
+      return canRemoveBackground&&!asFrame&&auto&&imported.length&&!signal.aborted?info+' '+await matting(imported,signal,progress):info;
     });
   }
   function editItems(transform:(items:Artwork[])=>Artwork[]) {
@@ -199,8 +201,10 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
         }}/>
         <button type="button" disabled={busy||!history.undo.length} onClick={()=>step('undo')}>Hoàn tác</button>
         <button type="button" disabled={busy||!history.redo.length} onClick={()=>step('redo')}>Làm lại</button>
+        {canRemoveBackground&&<>
         <label className="frame-studio-check"><input type="checkbox" checked={auto} disabled={busy} onChange={e=>setAuto(e.target.checked)}/> Tách nền tự động</label>
         <button type="button" disabled={!item||busy||item.matte} onClick={()=>item&&applyMatting([item])}>{item?.error?'Thử tách nền lại':'Tách nền ảnh này'}</button>
+        </>}
         <button type="button" disabled={!item||busy} aria-expanded={exporting} onClick={()=>showExport(!exporting)}>Xuất ảnh</button>
       </div>
       <div className="frame-studio-row">
@@ -223,10 +227,12 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
         {tool==='Sản phẩm'&&<div className="frame-studio-field">
           {item&&<><strong>{item.name}</strong><small>{item.width} × {item.height} px</small></>}
           <button type="button" disabled={busy} onClick={()=>upload.current?.click()}>Thêm ảnh sản phẩm</button>
+          {canRemoveBackground&&<>
           <button type="button" disabled={busy||!data.items.some(entry=>!entry.matte)}
             onClick={()=>applyMatting(data.items.filter(entry=>!entry.matte))}>Tách nền tất cả</button>
           <button type="button" disabled={busy||!data.items.some(entry=>selected.has(entry.id)&&!entry.matte)}
             onClick={()=>applyMatting(data.items.filter(entry=>selected.has(entry.id)&&!entry.matte))}>Tách nền ảnh đã chọn</button>
+          </>}
         </div>}
         {tool==='Nền'&&item&&<div className="frame-studio-field">
           <label>Màu nền<input type="color" disabled={busy} value={item.settings.background||'#ffffff'}
@@ -261,7 +267,7 @@ export default function ProductFrameStudio({account,desktop}:{account:string;des
       </div>
       {right&&<aside className="frame-studio-inspector" aria-label="Chỉnh bố cục">
         {item&&<Inspector item={item} disabled={busy} change={revise} copy={()=>editItems(items=>items.map(entry=>({...entry,settings:{...item.settings}})))}
-          brush={brush} chooseBrush={value=>{setBefore(false);setBrush(value);}} brushSize={brushSize} resizeBrush={setBrushSize}/>}
+          canRemoveBackground={canRemoveBackground} brush={brush} chooseBrush={value=>{setBefore(false);setBrush(value);}} brushSize={brushSize} resizeBrush={setBrushSize}/>}
       </aside>}
     </div>}
     {data.items.length>0&&<div className="frame-studio-queue">

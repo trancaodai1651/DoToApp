@@ -1,5 +1,9 @@
 # Nhật ký phát hành
 
+## 0.3.1 · 12/12/2026
+
+- Tách nền AI và cọ mặt nạ chỉ có trên Desktop. Bản Web giữ ghép khung và xuất ảnh, đồng thời bỏ mô hình và ONNX Runtime khỏi tài nguyên triển khai.
+
 ## 0.3.0 · 12/12/2026
 
 - Thêm **Ghép khung sản phẩm** trên Web và Desktop, gồm thư viện 10 khung doto.store, khung tùy chỉnh và hàng đợi ảnh cục bộ.

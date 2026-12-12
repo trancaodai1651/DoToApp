@@ -2,7 +2,7 @@ import type { InferenceSession } from 'onnxruntime-web';
 import wasmBinary from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.wasm?url';
 import wasmModule from 'onnxruntime-web/ort-wasm-simd-threaded.jsep.mjs?url';
 
-const modelURL='/frame-studio/models/u2netp.onnx';
+import modelURL from '../../../apps/desktop/assets/matting/u2netp.onnx?url';
 const modelHash='sha256-MJyEaSWN2nQnk9zg6+qObdOTF0+Jk0cz7MixTHb03dg=';
 const resolution=320;
 const pixels=resolution*resolution;

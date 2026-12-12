@@ -1,9 +1,9 @@
 import { clamp,defaults,type Artwork,type Settings } from './studio-model.js';
 
-type Props={item:Artwork;disabled:boolean;change:(next:Artwork)=>void;copy:()=>void;
+type Props={item:Artwork;disabled:boolean;change:(next:Artwork)=>void;copy:()=>void;canRemoveBackground:boolean;
   brush:'restore'|'erase'|'';chooseBrush:(brush:'restore'|'erase'|'')=>void;brushSize:number;resizeBrush:(size:number)=>void};
 
-export function Inspector({item,disabled,change,copy,brush,chooseBrush,brushSize,resizeBrush}:Props) {
+export function Inspector({item,disabled,change,copy,canRemoveBackground,brush,chooseBrush,brushSize,resizeBrush}:Props) {
   const s=item.settings;
   const update=(part:Partial<Settings>)=>change({...item,settings:{...s,...part}});
   function scale(axis:'scaleX'|'scaleY',percent:number) {
@@ -35,7 +35,7 @@ export function Inspector({item,disabled,change,copy,brush,chooseBrush,brushSize
     <label>Độ đậm {Math.round(s.opacity*100)}%<input type="range" min={0} max={100} value={Math.round(s.opacity*100)}
       onChange={e=>update({opacity:e.target.valueAsNumber/100})}/></label>
     <label>Đổ bóng {s.shadow} px<input type="range" min={0} max={100} value={s.shadow} onChange={e=>update({shadow:e.target.valueAsNumber})}/></label>
-    <details><summary>Sửa mặt nạ</summary>
+    {canRemoveBackground&&<details><summary>Sửa mặt nạ</summary>
       <div className="frame-studio-fields">
         <button type="button" aria-pressed={brush==='erase'} onClick={()=>chooseBrush(brush==='erase'?'':'erase')}>Cọ xóa</button>
         <button type="button" aria-pressed={brush==='restore'} onClick={()=>chooseBrush(brush==='restore'?'':'restore')}>Cọ phục hồi</button>
@@ -43,7 +43,7 @@ export function Inspector({item,disabled,change,copy,brush,chooseBrush,brushSize
       <label>Cỡ cọ {Math.round(brushSize*100)}%<input type="range" min={1} max={30} value={Math.round(brushSize*100)}
         onChange={e=>resizeBrush(e.target.valueAsNumber/100)}/></label>
       <button type="button" disabled={!item.matte&&!item.brushes.length} onClick={()=>{chooseBrush('');change({...item,matte:false,brushes:[]});}}>Dùng ảnh gốc</button>
-    </details>
+    </details>}
     <button type="button" onClick={()=>change({...item,settings:{...defaults}})}>Đặt lại bố cục</button>
     <button type="button" onClick={copy}>Sao chép tùy chỉnh cho tất cả</button>
   </fieldset>;
