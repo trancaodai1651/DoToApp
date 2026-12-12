@@ -334,6 +334,7 @@ fn parse_gpu(line: &str) -> Option<Gpu> {
 }
 
 // Only fixed install locations, never a lookup through PATH.
+#[cfg(any(windows, target_os = "linux"))]
 fn nvidia_tool() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     #[cfg(windows)]
@@ -348,6 +349,11 @@ fn nvidia_tool() -> Option<PathBuf> {
     #[cfg(target_os = "linux")]
     candidates.push(PathBuf::from("/usr/bin/nvidia-smi"));
     candidates.into_iter().find(|path| path.is_file())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn nvidia_tool() -> Option<PathBuf> {
+    None
 }
 
 fn read_gpu(tool: &PathBuf) -> Option<Gpu> {
@@ -469,8 +475,11 @@ fn device_reading(
     })
 }
 
+mod frame_studio;
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let client = Client::builder()
                 .https_only(true)
@@ -481,7 +490,10 @@ fn main() {
             Ok(())
         })
         .manage(Mutex::<Option<Probe>>::new(None))
-        .invoke_handler(tauri::generate_handler![api_request, device_reading])
+        .invoke_handler(tauri::generate_handler![
+            api_request, device_reading, frame_studio::studio_choose_directory,
+            frame_studio::studio_directory, frame_studio::studio_open_directory, frame_studio::studio_write_image
+        ])
         .run(tauri::generate_context!())
         .expect("start DotoApp");
 }

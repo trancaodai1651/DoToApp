@@ -12,6 +12,9 @@ jobs:
           - os: windows-2025
             bundles: nsis
             target: x86_64-pc-windows-msvc
+          - os: windows-2025
+            bundles: msi
+            target: x86_64-pc-windows-msvc
           - os: macos-15
             bundles: dmg
             target: universal-apple-darwin
@@ -60,6 +63,6 @@ jobs:
       - run: node scripts/installer-manifest.mjs ${{ matrix.target }} ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v7
         with:
-          name: unsigned-${{ matrix.target }}-${{ github.sha }}
+          name: unsigned-${{ matrix.target }}-${{ matrix.bundles }}-${{ github.sha }}
           path: artifacts/desktop-${{ matrix.target }}/
           if-no-files-found: error

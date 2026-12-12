@@ -12,8 +12,9 @@ pnpm build
 mkdir -p artifacts
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
-git archive "$sha" | tar -x -C "$stage"
-cp -R dist "$stage/dist"
+git archive "$sha" -- . ":(exclude)apps/desktop/assets/matting" | tar -x -C "$stage"
+mkdir "$stage/dist"
+cp -R dist/apps dist/packages dist/web "$stage/dist/"
 printf '%s\n' "$sha" > "$stage/RELEASE_SHA"
 node --version | tr -d '\r' > "$stage/NODE_VERSION"
 out="dotoapp-$sha.tgz"

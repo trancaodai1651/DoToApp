@@ -1,5 +1,23 @@
 # Trạng thái DotoApp
 
+## Tách nền chỉ trên Desktop ngày 12/12/2026
+
+- 0.3.1 tạo bản dựng Web/Desktop riêng. Web giữ ghép khung và xuất ảnh. Desktop đóng gói U²-Net-P/ONNX Runtime và cọ mặt nạ. Kho gói Web không chứa mô hình hoặc ONNX Runtime.
+- `pnpm check`, Web build và Desktop build đạt. Test Windows với PostgreSQL riêng đạt 43/50, bảy bài dành cho Linux được bỏ qua. Chromium kiểm tra chế độ Web thiếu mô hình và thao tác ghép/xuất, chế độ Desktop xử lý 10 ảnh qua WASM và thử lại sau lỗi tải. [CI Linux](https://github.com/trancaodai1651/DotoApp/actions/runs/48933713642)
+- Hai máy chạy Web `eebe70c5d8f7721892971f629516a48085f0c1b0`. Gói SHA-256 `a8bdd29738c6e92d4ab085f842e59b6427c32b7ca177df9763a30898d2cb66f6`. Cloudflare trả 200 cho Studio và khung mẫu, 404 cho URL mô hình cũ. Bản 0.3.0 còn trên cả hai máy để rollback.
+- Đã cài và mở bộ cài Windows 0.3.0, sau đó build và cài Windows x64 NSIS 0.3.1 vào thư mục chương trình của người dùng. SHA-256 bộ cài 0.3.1 là `29afab64d487f8d7a57f0320532741917b730c55f35a696ad37ec6fa160441cf`. Ứng dụng mở tới màn hình đăng nhập. Kiểm nhập ảnh, AI và xuất bằng hộp thoại trên cửa sổ đã cài còn chờ phiên đăng nhập của chủ tài khoản.
+
+## Ghép khung sản phẩm ngày 12/12/2026
+
+- Thêm route `/ghep-khung-san-pham` dùng chung Web/Desktop và 10 mẫu doto.store được giữ nguyên byte. Ảnh sản phẩm và mặt nạ lưu cục bộ theo tài khoản.
+- Thêm luồng nhập lô, chỉnh bố cục theo lớp, AI chạy trên WebGPU hoặc WASM, xuất từ tệp gốc và ghi trực tiếp vào thư mục trên Desktop. [Hướng dẫn](runbooks/frame-studio.md)
+- Phiên bản 0.3.0. [Nhật ký phát hành](../CHANGELOG.md)
+
+- `pnpm check` và `pnpm build` đạt. CI Linux với PostgreSQL riêng đạt 50/50 bài và 17 bài mô phỏng lease. Windows đạt 43/50 bài ứng dụng, 7 bài chuyên Linux bỏ qua, và 4/4 bài Rust. [CI Web/API](https://github.com/trancaodai1651/DotoApp/actions/runs/48931715762)
+- Chromium thử nhập lô 105 ảnh, chỉnh và lưu lại bố cục, tải PNG 4096 × 4096, WebP lossless và ZIP. So pixel vùng logo trên ảnh xuất nguyên khổ. Tách nền 10 ảnh bằng WASM có mô phỏng lỗi tải và thử lại. Một ảnh mẫu có lỗ rỗng xử lý qua WebGPU trên máy phát triển.
+- Cả hai IGAM3 M1 và đường public đã xác minh bản `6f9c0f1ef9f251156e34d698fa19caaf10bb3657`, SHA-256 gói `e3fe4bc34a7b1b97fe7d7db6211aacbdecd59df3975a1724a183595a3cc96304`. Route Studio, shell, 10 PNG khung và mô hình đều kiểm công khai. Giữ hai release trước trên từng máy để rollback.
+- Tag `v0.3.0` trỏ vào commit đã triển khai. NSIS/MSI Windows x64 và DMG macOS Universal đều qua CI. Đã đối chiếu SHA-256 cả ba bộ cài theo manifest. Bộ cài thử nghiệm chưa ký được lưu tại GitHub Actions. [Release](https://github.com/trancaodai1651/DotoApp/releases/tag/v0.3.0) · [CI Desktop](https://github.com/trancaodai1651/DotoApp/actions/runs/48931715417)
+
 ## n8n và OpenClaw trên tên miền riêng ngày 11/12/2026
 
 - n8n chuyển sang `https://n8n.cloud09.id.vn/`, OpenClaw sang `https://openclaw.cloud09.id.vn/`, cả hai ở gốc tên miền và dùng chung tunnel `c888c515…` với DoToApp. Connector của tunnel chạy trên cả A và B. `/n8n` và `/OpenClaw` trên doto.cloud09.id.vn chuyển 308 sang tên miền mới. Cổng cookie theo đường đã được gỡ. Hai dịch vụ giữ đăng nhập riêng, nên bật Cloudflare Access cho hai hostname. [Runbook tích hợp](runbooks/automation-integrations.md)

@@ -1,6 +1,6 @@
 # DotoApp
 
-Ứng dụng tiếng Việt quản lý SKU, tồn kho và đơn TikTok Shop, Shopee qua tệp đã chuẩn hóa. Giao diện web và desktop dùng cùng API và PostgreSQL.
+Ứng dụng tiếng Việt quản lý SKU, tồn kho và đơn TikTok Shop, Shopee qua tệp đã chuẩn hóa. Giao diện web và desktop dùng cùng API và PostgreSQL. Trang **Ghép khung sản phẩm** cho phép chỉnh, tách nền và xuất ảnh theo lô trên thiết bị.
 
 ## Chạy tại máy phát triển
 
@@ -21,4 +21,6 @@ Quy trình dữ liệu thử gồm tạo SKU, ánh xạ biến thể, ghi nhận
 - [Trạng thái triển khai](docs/status.md)
 - [Kiến trúc](docs/architecture.md)
 - [Vận hành hai Ubuntu](docs/runbooks/deploy.md)
+- [Ghép khung sản phẩm](docs/runbooks/frame-studio.md)
+- [Nhật ký phát hành](CHANGELOG.md)
 - [Bộ cài và phát hành](docs/runbooks/desktop.md)
