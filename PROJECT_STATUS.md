@@ -8,3 +8,7 @@
 
 - Web production đã mở tại [Ghép khung sản phẩm](https://doto.cloud09.id.vn/ghep-khung-san-pham) trên cả A và B, commit `6f9c0f1ef9f251156e34d698fa19caaf10bb3657`. Hai bản đã chạy trước đó được giữ để rollback.
 - Đã phát hành [v0.3.0](https://github.com/trancaodai1651/DotoApp/releases/tag/v0.3.0). Các bộ cài thử nghiệm NSIS/MSI/DMG đã build và đối chiếu checksum. Chữ ký nhà phát hành và thử cài trên thiết bị thật vẫn là điều kiện phát hành bộ cài chính thức.
+
+## Bản 0.3.1
+
+Web trên A/B giữ ghép khung và xuất ảnh. AI và cọ mặt nạ được đóng gói riêng trong Desktop. Đã build và cài bộ cài Windows x64 NSIS 0.3.1 trên máy phát triển. Kiểm thử qua cửa sổ đã cài đang chờ đăng nhập. Chi tiết tại [trạng thái DotoApp](docs/status.md).

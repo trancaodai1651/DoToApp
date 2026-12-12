@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## Tách nền chỉ trên Desktop ngày 12/12/2026
+
+- 0.3.1 tạo bản dựng Web/Desktop riêng. Web giữ ghép khung và xuất ảnh. Desktop đóng gói U²-Net-P/ONNX Runtime và cọ mặt nạ. Kho gói Web không chứa mô hình hoặc ONNX Runtime.
+- `pnpm check`, Web build và Desktop build đạt. Test Windows với PostgreSQL riêng đạt 43/50, bảy bài dành cho Linux được bỏ qua. Chromium kiểm tra chế độ Web thiếu mô hình và thao tác ghép/xuất, chế độ Desktop xử lý 10 ảnh qua WASM và thử lại sau lỗi tải. [CI Linux](https://github.com/trancaodai1651/DotoApp/actions/runs/48933713642)
+- Hai máy chạy Web `eebe70c5d8f7721892971f629516a48085f0c1b0`. Gói SHA-256 `a8bdd29738c6e92d4ab085f842e59b6427c32b7ca177df9763a30898d2cb66f6`. Cloudflare trả 200 cho Studio và khung mẫu, 404 cho URL mô hình cũ. Bản 0.3.0 còn trên cả hai máy để rollback.
+- Đã cài và mở bộ cài Windows 0.3.0, sau đó build và cài Windows x64 NSIS 0.3.1 vào thư mục chương trình của người dùng. SHA-256 bộ cài 0.3.1 là `29afab64d487f8d7a57f0320532741917b730c55f35a696ad37ec6fa160441cf`. Ứng dụng mở tới màn hình đăng nhập. Kiểm nhập ảnh, AI và xuất bằng hộp thoại trên cửa sổ đã cài còn chờ phiên đăng nhập của chủ tài khoản.
+
 ## Ghép khung sản phẩm ngày 12/12/2026
 
 - Thêm route `/ghep-khung-san-pham` dùng chung Web/Desktop và 10 mẫu doto.store được giữ nguyên byte. Ảnh sản phẩm và mặt nạ lưu cục bộ theo tài khoản.
