@@ -5,10 +5,10 @@
 - Desktop 0.3.2 dùng phiên Desktop lưu trong kho khóa hệ điều hành. Web xem các dữ liệu Shop đã có. API khóa mở và điều khiển phiên sàn, nhập và chạy lại tác vụ nhập đơn, đồng bộ vận chuyển, gửi cập nhật TikTok và nhập báo cáo sàn đối với phiên Web.
 - Thêm báo cáo Flash Sale và quảng cáo theo sàn, shop, khoảng ngày. Desktop đối chiếu cột, xem trước và xác nhận. Các cột thống kê đã chọn được lưu cùng nhật ký trong một transaction. Cùng kỳ và cùng dữ liệu được nhận diện khi nhập lại, kể cả thứ tự dòng đổi.
 - Playwright kiểm Web không có nút ghi, Desktop xem trước và nhập CSV mẫu nhiều tiêu đề có dấu chấm phẩy trong giá trị, Web đọc lại kết quả. Kiểm PostgreSQL riêng cho hai loại báo cáo, nhập đồng thời, phiên Web không thể dùng làm phiên Desktop, và chức năng ghi chú nội bộ trên Web.
-- Đơn hàng và sản phẩm dùng luồng Shop đã có. Kiểm chứng phiên và báo cáo thật cần dữ liệu từ tài khoản người bán. [Hướng dẫn](runbooks/desktop-shop-sync.md)- `pnpm check`, `pnpm build`, 50/50 kiểm thử trên CI Linux, 17 kiểm thử lease và 4/4 kiểm thử Rust đạt. Trên Windows, 43 bài đạt và 7 bài dành riêng cho Linux bỏ qua. [CI Linux](https://github.com/trancaodai1651/DotoApp/actions/runs/48944912584)
+- Đơn hàng và sản phẩm dùng luồng Shop đã có. Kiểm chứng phiên và báo cáo thật cần dữ liệu từ tài khoản người bán. [Hướng dẫn](runbooks/desktop-shop-sync.md)
+- `pnpm check`, `pnpm build`, 50/50 kiểm thử trên CI Linux, 17 kiểm thử lease và 4/4 kiểm thử Rust đạt. Trên Windows, 43 bài đạt và 7 bài dành riêng cho Linux bỏ qua. [CI Linux](https://github.com/trancaodai1651/DotoApp/actions/runs/48944912584)
 - Web và API trên cả hai máy và domain chạy `4944e6e2d983d4adea1e552fc80c9b5ff18a9974`, gói SHA-256 `f5ff68cc848b3a91d8fd7e115a9305ec439375c73ddc1bf573af0e91905f04f5`. PostgreSQL đã có migration `028` và `029` ở writer và standby. Đã xác minh bản sao lưu logic riêng trước migration bằng `pg_restore` đọc toàn bộ archive và kiểm checksum.
 - Domain trả 200 cho hai trang báo cáo, 401 nếu đọc API báo cáo thiếu phiên, 400 cho dữ liệu đăng nhập Desktop không hợp lệ qua HTTP trực tiếp, 403 nếu gọi endpoint Desktop từ Web. Bộ cài Windows x64 NSIS 0.3.2 chưa ký có SHA-256 `bf666e0198410c41507a82806302507e816958f518851e3c26e4ff4e96fe2c7a`. Chưa kiểm với dữ liệu thật từ sàn.
-
 
 ## Tách nền chỉ trên Desktop ngày 12/12/2026
 
