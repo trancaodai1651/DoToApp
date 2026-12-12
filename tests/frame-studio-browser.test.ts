@@ -180,7 +180,7 @@ test('Frame Studio browser checks storage, editing, 4096 PNG, ZIP, and real loca
           const ctx=canvas.getContext('2d')!;ctx.drawImage(bitmap,0,0);bitmap.close();
           return [...ctx.getImageData(330,40,550,105).data];
         }));
-        return before.every((byte,i)=>byte===after[i]);
+        return before?.every((byte,i)=>byte===after?.[i])??false;
       },native.data.toString('base64'));
       assert.equal(matches,true);
       await status(page).getByText('Đã xuất 1 ảnh.').waitFor();
