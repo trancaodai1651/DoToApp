@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import pg from 'pg';
+import { request as apiRequest } from 'playwright';
 import { database } from '../apps/api/db.js';
 import { setAccount } from '../apps/api/identity.js';
 import { migrate } from '../apps/api/migrate.js';
@@ -128,8 +129,9 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     assert.equal((await fetch(origin+'/api/khong-co-tuyen')).status,404);
     assert.equal((await fetch(origin+'/assets/khong-co.js')).status,404);
     let session='';
-    const request=(path:string,body?:unknown,config:{origin?:string;cookie?:string}={})=>fetch(base+path,{
-      method:body===undefined?'GET':'POST',headers:{cookie:config.cookie??session,
+    const request=(path:string,body?:unknown,config:{origin?:string;cookie?:string;bearer?:string}={})=>fetch(base+path,{
+      method:body===undefined?'GET':'POST',headers:{
+        ...(config.bearer?{authorization:'Bearer '+config.bearer}:{cookie:config.cookie??session}),
         ...(body===undefined?{}:{origin:config.origin??process.env.PUBLIC_ORIGIN!,'content-type':'application/json'})},
       body:body===undefined?undefined:JSON.stringify(body),
     });
@@ -145,8 +147,8 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
       assert.equal(response.headers.get('cache-control'),'private, no-store');
       return response.json();
     };
-    const post=async(path:string,body:unknown,expected=201)=>{
-      const response=await request(path,body);
+    const post=async(path:string,body:unknown,expected=201,bearer?:string)=>{
+      const response=await request(path,body,{bearer});
       const data=await response.json();
       assert.equal(response.status,expected,JSON.stringify(data));
       return data;
@@ -156,14 +158,43 @@ test('HTTP, PostgreSQL và hai worker giữ nhất quán tồn combo, trạng th
     await get('/health/ready');
     session=await login('operator');
     const readonly=await login('reader');
+    const native=await apiRequest.newContext();
+    const desktopLogin=await native.post(base+'/auth/desktop/login',{data:{login:'operator',password}});
+    const desktopCookie=desktopLogin.headers()['set-cookie'];
+    const desktopStatus=desktopLogin.status();
+    await native.dispose();
+    assert.equal(desktopStatus,200);
+    assert.match(desktopCookie!,/^dotoapp_desktop_session=.*HttpOnly/);
+    const desktop=desktopCookie!.split(';')[0]!.split('=')[1]!;
+    const desktopPost=(path:string,body:unknown,expected?:number)=>post(path,body,expected,desktop);
+    assert.equal((await request('/auth/me',undefined,{bearer:desktop})).status,200);
+    assert.equal((await request('/auth/desktop/login',{login:'operator',password})).status,403);
+    assert.equal((await request('/orders/preview',{})).status,403);
+    assert.equal((await request('/orders/preview',{},{bearer:session.split('=')[1]})).status,401);
+    assert.equal((await request('/orders/preview',{},{cookie:'dotoapp_session='+desktop})).status,401);
+    const ads={kind:'ADS',platform:'TIKTOK_SHOP',shop:'DEMO',from:'2026-12-01',to:'2026-12-05',
+      rows:[{campaignId:'1000',campaign:'Mẫu',spend:'1.000',roas:'0'},{campaignId:'1001',spend:'0'}]};
+    assert.equal((await request('/marketplace/reports',ads)).status,403);
+    const uploads=await Promise.all([desktopPost('/marketplace/reports',ads),
+      desktopPost('/marketplace/reports',{...ads,rows:[ads.rows[1],{roas:'0',spend:'1.000',campaign:'Mẫu',campaignId:'1000'}]})]);
+    assert.equal(uploads[0].id,uploads[1].id);
+    assert.equal(uploads.filter(value=>value.duplicate).length,1);
+    assert.equal((await get('/marketplace/reports?kind=ADS')).length,1);
+    assert.equal((await get('/marketplace/reports?kind=ADS&id='+uploads[0].id)).count,2);
+    const flash={...ads,kind:'FLASH_SALE',platform:'SHOPEE',rows:[{productId:'123',promotionPrice:'24.000',sold:'0'}]};
+    const savedFlash=await desktopPost('/marketplace/reports',flash);
+    const reportDetails=await get('/marketplace/reports?kind=FLASH_SALE&id='+savedFlash.id);
+    assert.deepEqual(reportDetails.rows,flash.rows);
+    await desktopPost('/marketplace/reports',{...ads,kind:'FLASH_SALE'},400);
+    await desktopPost('/marketplace/reports',{...ads,rows:[{campaignId:'1000',phone:'0900000000'}]},400);
     const report=`Order ID,SKU ID,Order Status,Created Time,RTS Time,Shipped Time,Delivered Time,Quantity,Tracking ID,Shipping Provider Name,Buyer Phone,Product Name,Variation,Seller SKU,Order Amount,Shipping Fee After Discount,SKU Subtotal After Discount,Payment Method,Warehouse Name
 ORDER-OLD,ITEM,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,1,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Đỏ,LY-DO,220000,20000,50000,COD,Kho mẫu
 ORDER-OLD,ITEM-2,Đã giao,2026-10-03 08:20:00,2026-10-03 09:20:00,2026-10-03 10:10:00,2026-10-04 15:30:00,3,TEST-TRACK-OLD,J&T Express,0900000000,Ly gốm,Xanh,LY-XANH,220000,20000,150000,COD,Kho mẫu
 ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NEW,SPX,0900000001,Ly gốm,Đỏ,LY-DO,50000,0,50000,COD,Kho mẫu`;
     const exportInput={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',csv:report};
-    assert.equal((await post('/pilots/preview',exportInput)).totals.withOrderTime,2);
-    await post('/pilots',exportInput);
-    assert.equal((await post('/pilots',exportInput)).duplicate,true);
+    assert.equal((await desktopPost('/pilots/preview',exportInput)).totals.withOrderTime,2);
+    await desktopPost('/pilots',exportInput);
+    assert.equal((await desktopPost('/pilots',exportInput)).duplicate,true);
     await pool.query(`INSERT INTO shop_tiktok_observations(shop,module,remote_id,data,observed_at) VALUES
       ('FIXTUREVN','ORDERS','ORDER-OLD','{"status":"Đang vận chuyển","orderState":"IN_TRANSIT"}',now()-interval '2 hours'),
       ('FIXTUREVN','ORDERS','ORDER-UNKNOWN','{"status":"Đã giao","orderState":"DELIVERED"}',now())`);
@@ -195,18 +226,18 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const refreshPath='/marketplace/order-fulfillment/refresh';
     const shipment={platform:'TIKTOK_SHOP',shop:'FIXTUREVN',order:'ORDER-OLD',trackingCode:'TEST-TRACK-OLD'};
     assert.equal((await request(refreshPath,shipment,{cookie:readonly})).status,403);
-    await post(refreshPath,{...shipment,trackingCode:'TEST-TRACK-NEW'},404);
-    await post(refreshPath,shipment,409);
+    await desktopPost(refreshPath,{...shipment,trackingCode:'TEST-TRACK-NEW'},404);
+    await desktopPost(refreshPath,shipment,409);
     const {testCarrier}=await import('./tracking-fixture.js');
-    await testCarrier(pool,()=>post(refreshPath,shipment),()=>post(refreshPath,shipment,502),
+    await testCarrier(pool,()=>desktopPost(refreshPath,shipment),()=>desktopPost(refreshPath,shipment,502),
       ()=>get('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=FIXTUREVN&order=ORDER-OLD'));
     assert.deepEqual(fulfillment.milestones.map((event:{kind:string})=>event.kind),['READY','SHIPPED','DELIVERED']);
     assert.deepEqual(fulfillment.observations.map((event:{state:string})=>event.state),['IN_TRANSIT','DELIVERED']);
     assert.doesNotMatch(JSON.stringify(fulfillment),/0900000000/);
     const anotherShop=await request('/marketplace/order-fulfillment?platform=TIKTOK_SHOP&shop=OTHER&order=ORDER-OLD');
     assert.equal(anotherShop.status,404);
-    await post('/pilots',{...exportInput,csv:report.replaceAll('08:20:00','08:30:00')},409);
-    await post('/pilots/preview',{...exportInput,csv:report.replace('04/10/2026 08:40','31/02/2026 08:40')},400);
+    await desktopPost('/pilots',{...exportInput,csv:report.replaceAll('08:20:00','08:30:00')},409);
+    await desktopPost('/pilots/preview',{...exportInput,csv:report.replace('04/10/2026 08:40','31/02/2026 08:40')},400);
     const snapshots=await pool.query('SELECT count(*)::int AS total FROM shop_pilot_snapshots');
     assert.equal(snapshots.rows[0].total,1);
     const draftId=randomUUID(),variantId=randomUUID(),competitorId=randomUUID();
@@ -263,9 +294,9 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const event=(id:string,state:string,time:string,quantity=3,variant='V')=>[id,state,time,'P',variant,quantity].join(',')+'\n';
     const input=(data:string)=>({platform:'SHOPEE',shop:'SHOP',observedAt,csv:header+data});
     const initial=input(event('D1','OPEN',times[0]!));
-    assert.equal((await post('/orders/preview',initial)).total,1);
-    const first=await post('/orders/import',initial);
-    const duplicate=await post('/orders/import',initial);
+    assert.equal((await desktopPost('/orders/preview',initial)).total,1);
+    const first=await desktopPost('/orders/import',initial);
+    const duplicate=await desktopPost('/orders/import',initial);
     assert.equal(first.id,duplicate.id);
     const jobs=new Jobs(pool);
     await jobs.markOrderWorkerAlive('worker-A');
@@ -274,7 +305,7 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     assert.equal(worked.filter(Boolean).length,1);
     assert.equal((await get('/stock?q=AO'))[0].held_orders,6);
     const losing=input(event('D2','OPEN',times[1]!,1)+event('D3','OPEN',times[1]!,1,'missing'));
-    const problem=await post('/orders/import',losing);
+    const problem=await desktopPost('/orders/import',losing);
     await pool.query(`UPDATE jobs SET state='RUNNING',owner='worker-A:1',lease_until=now()-interval '1 second'
       WHERE id=$1`,[first.id]);
     assert.equal(await jobs.work('worker-B:1','worker-A'),false);
@@ -287,7 +318,7 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     const snapshot=(await get('/stock?q=AO'))[0];
     await post('/stock/allocate',{sku:'AO',platform:'SHOPEE',shop:'SHOP',quantity:13,version:snapshot.version,
       observedAt,evidence:'Đã kiểm lại tồn trên sàn'},409);
-    const interrupted=await post('/orders/import',input(event('D1','SHIPPED',times[2]!)));
+    const interrupted=await desktopPost('/orders/import',input(event('D1','SHIPPED',times[2]!)));
     const abandonedToken=randomUUID();
     await pool.query(`UPDATE jobs SET state='RUNNING',owner='worker-A:1',lease_token=$2,
       lease_until=now()+interval '60 seconds',attempts=1 WHERE id=$1`,[interrupted.id,abandonedToken]);
@@ -299,7 +330,7 @@ ORDER-NEW,ITEM,Đã gửi,04/10/2026 08:40,,2026-10-04 10:00:00,,1,TEST-TRACK-NE
     assert.equal(takeovers.filter(Boolean).length,1);
     assert.equal((await pool.query(`SELECT count(*)::int AS count FROM audit
       WHERE action='IMPORT_SUCCEEDED' AND subject=$1`,[interrupted.id])).rows[0].count,1);
-    await post('/orders/import',input(event('D1','OPEN',times[1]!)));
+    await desktopPost('/orders/import',input(event('D1','OPEN',times[1]!)));
     await jobs.markOrderWorkerAlive('worker-A');
     assert.equal(await jobs.work('worker-B:1','worker-A'),false);
     assert.equal(await jobs.work('worker-A:1'),true);

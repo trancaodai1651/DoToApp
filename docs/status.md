@@ -1,5 +1,12 @@
 # Trạng thái DotoApp
 
+## Đồng bộ Shop từ Desktop ngày 12/12/2026
+
+- Desktop 0.3.2 dùng phiên Desktop lưu trong kho khóa hệ điều hành. Web xem các dữ liệu Shop đã có. API khóa mở và điều khiển phiên sàn, nhập và chạy lại tác vụ nhập đơn, đồng bộ vận chuyển, gửi cập nhật TikTok và nhập báo cáo sàn đối với phiên Web.
+- Thêm báo cáo Flash Sale và quảng cáo theo sàn, shop, khoảng ngày. Desktop đối chiếu cột, xem trước và xác nhận. Các cột thống kê đã chọn được lưu cùng nhật ký trong một transaction. Cùng kỳ và cùng dữ liệu được nhận diện khi nhập lại, kể cả thứ tự dòng đổi.
+- Playwright kiểm Web không có nút ghi, Desktop xem trước và nhập CSV mẫu nhiều tiêu đề có dấu chấm phẩy trong giá trị, Web đọc lại kết quả. Kiểm PostgreSQL riêng cho hai loại báo cáo, nhập đồng thời, phiên Web không thể dùng làm phiên Desktop, và chức năng ghi chú nội bộ trên Web.
+- Đơn hàng và sản phẩm dùng luồng Shop đã có. Kiểm chứng phiên và báo cáo thật cần dữ liệu từ tài khoản người bán. [Hướng dẫn](runbooks/desktop-shop-sync.md)
+
 ## Tách nền chỉ trên Desktop ngày 12/12/2026
 
 - 0.3.1 tạo bản dựng Web/Desktop riêng. Web giữ ghép khung và xuất ảnh. Desktop đóng gói U²-Net-P/ONNX Runtime và cọ mặt nạ. Kho gói Web không chứa mô hình hoặc ONNX Runtime.

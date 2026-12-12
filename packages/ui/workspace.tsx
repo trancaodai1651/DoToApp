@@ -24,6 +24,7 @@ const CatalogEditor=lazy(()=>import('./catalog-editor.js').then(module=>({defaul
 const CatalogCompetitors=lazy(()=>import('./catalog-competitors.js').then(module=>({default:module.CatalogCompetitors})));
 const TikTokUpdate=lazy(()=>import('./tiktok-product-update.js').then(module=>({default:module.TikTokUpdate})));
 const ProductFrameStudio=lazy(()=>import('./frame-studio/studio.js'));
+const ShopReportPanel=lazy(()=>import('./shop-reports.js').then(module=>({default:module.ShopReportPanel})));
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const detailClock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Ho_Chi_Minh'});
@@ -192,7 +193,7 @@ function CarrierShipment({item,order,initial,refreshAvailable,packages}:{item:Or
   </li>;
 }
 
-function OrderTimeline({row,write}:{row:Row;write:boolean}) {
+function OrderTimeline({row,write,canSync}:{row:Row;write:boolean;canSync:boolean}) {
   const order={platform:row.platform,shop:String(row.shop),order:String(row.order_id)} as MarketplaceOrderKey;
   const params=new URLSearchParams(order);
   const {data,error,pending}=useData<OrderFulfillment>('/marketplace/order-fulfillment?'+params);
@@ -209,7 +210,7 @@ function OrderTimeline({row,write}:{row:Row;write:boolean}) {
   return <article className="seller-order-page">
     <header className="panel inset seller-order-header">
       <div><h2>Chi tiết đơn hàng</h2><code>{data.order_id}</code></div>
-      <SellerOrderActions order={order} data={data} write={write}/>
+      <SellerOrderActions order={order} data={data} write={canSync}/>
     </header>
     <div className="seller-order-grid">
     <div className="seller-order-column">
@@ -234,7 +235,7 @@ function OrderTimeline({row,write}:{row:Row;write:boolean}) {
       {data.shipments.length>0?<ul className="order-packages">{data.shipments.map(item=><CarrierShipment key={item.trackingCode}
         item={item} order={order} packages={(summary.packages??[]).filter(box=>box.trackingCode===item.trackingCode)}
         initial={Object.hasOwn(data.tracking,item.trackingCode)?data.tracking[item.trackingCode]:undefined}
-        refreshAvailable={write&&data.carrierRefreshAvailable}/>)}</ul>:<p>Chưa có mã vận đơn.</p>}
+        refreshAvailable={canSync&&data.carrierRefreshAvailable}/>)}</ul>:<p>Chưa có mã vận đơn.</p>}
       {summary.packages?.filter(box=>!box.trackingCode||!data.shipments.some(item=>item.trackingCode===box.trackingCode)).map(box=>
         <p key={box.id+String(box.trackingCode)}>Kiện {box.id} · {box.quantity} sản phẩm</p>)}
       {!data.carrierRefreshAvailable&&data.shipments.some(item=>isJtExpress(item.carrier))&&
@@ -296,7 +297,7 @@ function PageLink({to,go,children,className,current}:{to:string;go:Navigate;chil
   return <a href={pageHref(to)} className={className} aria-current={current?'page':undefined} onClick={click}>{children}</a>;
 }
 
-type CatalogPageProps={go:Navigate;revision:number;admin:boolean;
+type CatalogPageProps={go:Navigate;revision:number;admin:boolean;canSync:boolean;
   link:(rows:Row[])=>void;archive:(draft:CatalogDraft,version:number)=>void};
 
 function CreateCatalogProduct({source,title,description,compareLink,saved}:{source?:CatalogListing;title?:string;description?:string;
@@ -307,8 +308,8 @@ function CreateCatalogProduct({source,title,description,compareLink,saved}:{sour
     <CatalogEditor shops={shops.data??[]} source={source} title={title} description={description} compareLink={compareLink} onSaved={saved}/></>;
 }
 
-function CatalogDraftPage({id,compare,base,sourcePage,go,revision,archive}:{id:string;compare:boolean;base:string;sourcePage?:ReactNode}&
-  Pick<CatalogPageProps,'go'|'revision'|'archive'>) {
+function CatalogDraftPage({id,compare,base,sourcePage,go,revision,archive,canSync}:{id:string;compare:boolean;base:string;sourcePage?:ReactNode}&
+  Pick<CatalogPageProps,'go'|'revision'|'archive'|'canSync'>) {
   const draft=useData<CatalogDraft>('/marketplace/product-draft?'+new URLSearchParams({id}),revision);
   const [saved,setSaved]=useState<{title:string;version:number}>();
   if(draft.pending) return <p>Đang tải bản nháp sản phẩm…</p>;
@@ -324,13 +325,13 @@ function CatalogDraftPage({id,compare,base,sourcePage,go,revision,archive}:{id:s
     <CatalogEditor draft={data} shops={[]} onSaved={(_id,title,version)=>setSaved({title,version})}
       onArchive={version=>archive(saved?{...data,title:saved.title}:data,version)}
       compareLink={<PageLink className="button-link" to={competitorPath(base)} go={go}>So sánh đối thủ</PageLink>}
-      publishLink={data.source?.platform==='TIKTOK_SHOP'&&<button type="button" onClick={()=>document.getElementById('tiktok-publish')?.scrollIntoView({behavior:'smooth'})}>
+      publishLink={canSync&&data.source?.platform==='TIKTOK_SHOP'&&<button type="button" onClick={()=>document.getElementById('tiktok-publish')?.scrollIntoView({behavior:'smooth'})}>
         Cập nhật TikTok Shop</button>}/>
-    {data.source?.platform==='TIKTOK_SHOP'&&<TikTokUpdate draftId={data.id} version={Math.max(saved?.version??0,data.version)}/>}
+    {data.source?.platform==='TIKTOK_SHOP'&&<TikTokUpdate draftId={data.id} version={Math.max(saved?.version??0,data.version)} interactive={canSync}/>}
   </>;
 }
 
-function CatalogListingPage({listing,compare,go,revision,admin,link,archive}:{listing:CatalogListing;compare:boolean}&CatalogPageProps) {
+function CatalogListingPage({listing,compare,go,revision,admin,link,archive,canSync}:{listing:CatalogListing;compare:boolean}&CatalogPageProps) {
   const detail=useData<Row>('/marketplace/product-detail?'+new URLSearchParams(listing),revision);
   if(detail.pending) return <p>Đang tải chi tiết sản phẩm…</p>;
   if(detail.error||!detail.data) return <p className="error" role="alert">{detail.error??'Không có chi tiết sản phẩm.'}</p>;
@@ -346,7 +347,7 @@ function CatalogListingPage({listing,compare,go,revision,admin,link,archive}:{li
         <button onClick={()=>link([row,candidate])}>Đối chiếu và liên kết</button>:undefined}/></>}
   </details>;
   if(row.draft_id&&admin) return <CatalogDraftPage id={String(row.draft_id)} compare={compare} base={base} sourcePage={observations}
-    go={go} revision={revision} archive={archive}/>;
+    go={go} revision={revision} archive={archive} canSync={canSync}/>;
   if(compare) return <CatalogCompetitors title={name||listing.product} back={<PageLink to={base} go={go}>Chi tiết sản phẩm</PageLink>}
     saveLink={admin&&<PageLink to={base} go={go}>Mở trình chỉnh sửa</PageLink>}/>;
   return <>
@@ -363,7 +364,7 @@ function CatalogPage({page,...props}:{page:ProductPage}&CatalogPageProps) {
   if(page.kind==='listing') return <CatalogListingPage {...props} listing={page.listing} compare={page.compare}/>;
   if(!props.admin) return <p className="error" role="alert">Bản nháp sản phẩm cần quyền quản trị.</p>;
   if(page.kind==='draft') return <CatalogDraftPage id={page.id} compare={page.compare} base={draftPath(page.id)}
-    go={props.go} revision={props.revision} archive={props.archive}/>;
+    go={props.go} revision={props.revision} archive={props.archive} canSync={props.canSync}/>;
   return <>
     <div className="catalog-breadcrumb"><PageLink to={productTabs['Bản nháp nhiều sàn']} go={props.go}>Bản nháp nhiều sàn</PageLink></div>
     <div className="page-title"><div><h1>Thêm sản phẩm nhiều sàn</h1><p>Bản nháp DotoApp</p></div></div>
@@ -520,6 +521,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
   const screen=(Object.keys(screenPaths) as Screen[]).find(name=>route===screenPaths[name]||route.startsWith(screenPaths[name]+'/'))??'Tổng quan';
   const consoleName=screen==='n8n'?'n8n':screen==='OpenClaw'?'openclaw':undefined;
   const desktop='__TAURI_INTERNALS__' in window;
+  const canSync=desktop&&write;
   useEffect(()=>{
     // The ingress serves the full n8n and OpenClaw interfaces under these paths.
     if(consoleName&&admin&&!desktop) window.location.assign(automationEntry(screen));
@@ -663,13 +665,13 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           {admin&&<PageLink className="button-link primary" to={newProductPath} go={go}>+ Thêm sản phẩm nhiều sàn</PageLink>}
           <button onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>
         </div>}
-        {write&&screen==='Kho & Đơn'&&<button className="primary" onClick={importer}>Nhập đơn CSV</button>}
+        {canSync&&screen==='Kho & Đơn'&&<button className="primary" onClick={importer}>Nhập đơn CSV</button>}
         {write&&setup&&<button className="primary" onClick={()=>form('Tạo '+screen.toLowerCase(),setup.endpoint,setup.fields)}>+ Tạo bản ghi</button>}
       </header>}
       {notice&&<p className="notice" role="status">{notice}</p>}
-      {screen==='Tổng quan'&&<Overview revision={revision} go={setScreen} write={write} open={importer}/>}
+      {screen==='Tổng quan'&&<Overview revision={revision} go={setScreen} write={canSync} open={importer}/>}
       {catalog&&<Suspense fallback={<p>Đang mở trang sản phẩm…</p>}><CatalogPage key={route} page={catalog} go={go} revision={revision}
-        admin={admin} link={createGroup} archive={archiveDraft}/></Suspense>}
+        admin={admin} canSync={canSync} link={createGroup} archive={archiveDraft}/></Suspense>}
       {screen==='Sản phẩm'&&!catalog&&<>
         <nav className="tabs" aria-label="Trang sản phẩm">{Object.entries(productTabs).filter(([tab])=>admin||tab!=='Bản nháp nhiều sàn').map(([tab,to])=>
           <PageLink className={'button-link '+(productView===tab?'active':'')} key={tab} to={to} go={go} current={productView===tab}>{tab}</PageLink>)}</nav>
@@ -695,10 +697,10 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
           <PageLink className={'button-link '+(stockView===tab?'active':'')} key={tab} to={to} go={go} current={stockView===tab}>{tab}</PageLink>)}</nav>
         {stockView==='Tồn kho'?<List key="stock" endpoint="/stock" title="Sổ tồn" columns={stockColumns} revision={revision} search
           filters={[[ 'DEFICIT','Thiếu hàng' ]]} actions={write?inventoryActions:undefined}/>:
-          stockView==='Shop'?(admin?<ShopBrowser/>:<p className="error" role="alert">Trang Shop cần quyền quản trị.</p>):stockView==='Đơn từ sàn'?
-          selectedOrder?<OrderTimeline key={route} row={selectedOrder} write={write}/>:
-            <MarketOrders revision={revision} openOrder={openOrder} write={write} onImported={refresh}/>:
-          stockView==='Pilot dữ liệu sàn'?(write?<ShopPilot/>:<p className="error" role="alert">Trang này cần quyền vận hành.</p>):
+          stockView==='Shop'?(admin?<ShopBrowser interactive={desktop}/>:<p className="error" role="alert">Trang Shop cần quyền quản trị.</p>):stockView==='Đơn từ sàn'?
+          selectedOrder?<OrderTimeline key={route} row={selectedOrder} write={write} canSync={canSync}/>:
+            <MarketOrders revision={revision} openOrder={openOrder} write={canSync} onImported={refresh}/>:
+          stockView==='Pilot dữ liệu sàn'?(write?<ShopPilot interactive={canSync}/>:<p className="error" role="alert">Trang này cần quyền vận hành.</p>):
           stockView==='Chuyển phân bổ'?<List key="transfer" endpoint="/stock/transfers" title="Phiếu chuyển phân bổ" revision={revision}
             columns={transferColumns} extras={admin&&<button onClick={transfer}>+ Tạo phiếu</button>} actions={admin?transferActions:undefined}/>:
           <><List key="orders" endpoint="/orders" title="Đơn đã nhập" columns={orderColumns} revision={revision} search
@@ -710,11 +712,14 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       </>}
       {setup&&<List key={screen} endpoint={'/proposals?kind='+kind[screen]} title={'Hồ sơ '+screen.toLowerCase()} columns={proposalColumns} revision={revision}
         actions={row=><button onClick={()=>reviewProposal(row)}>Chi tiết</button>}/>}
+      {(screen==='Chiến dịch'||screen==='Quảng cáo')&&<Suspense fallback={<p role="status">Đang tải báo cáo sàn…</p>}>
+        <ShopReportPanel key={screen} kind={screen==='Chiến dịch'?'FLASH_SALE':'ADS'} interactive={canSync} revision={revision}/>
+      </Suspense>}
       {screen==='Chiến dịch'&&<List endpoint="/marketplace/vouchers" title="Voucher đã đọc từ Shopee" revision={revision}
         columns={[[ 'name','Tên voucher' ],['voucher','Mã trên sàn'],['shop','Shop'],['status','Trạng thái'],['observed_at','Đọc lúc']]}/>}
       {screen==='Tác vụ'&&<List endpoint="/jobs" title="Hàng đợi nhập dữ liệu" columns={jobColumns} revision={revision}
         filters={['READY','RUNNING','SUCCEEDED','NEEDS_RECONCILIATION','FAILED'].map(state=>[state,status[state]!])}
-        actions={admin?r=>r.state==='NEEDS_RECONCILIATION'?<button onClick={()=>form('Ghi nhận đối soát','/jobs/'+r.id+'/resolve',[
+        actions={admin&&canSync?r=>r.state==='NEEDS_RECONCILIATION'?<button onClick={()=>form('Ghi nhận đối soát','/jobs/'+r.id+'/resolve',[
           {key:'resolution',label:'Xử lý',options:[['RETRY','Đã xử lý nguyên nhân, thử lại'],['DISCARD','Loại tệp sau khi đối soát']]},evidenceField,
         ])}>Đối soát</button>:null:undefined}/>}
       {screen==='Tài khoản'&&<section className="panel inset"><h2>Phiên hiện tại</h2>

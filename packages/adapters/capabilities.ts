@@ -3,8 +3,8 @@ const commerceRead = {
   identity: 'not-implemented',
   products: 'not-implemented',
   orders: 'manual-export',
-  campaigns: 'not-implemented',
-  advertising: 'not-implemented',
+  campaigns: 'manual-export',
+  advertising: 'manual-export',
   financeAndOperations: 'not-implemented',
 } as const;
 

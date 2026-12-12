@@ -28,7 +28,7 @@ function Preview({plan}:{plan:UpdatePlan}) {
       <td className="preserve-lines">{row.after}</td></tr>)}</tbody></table></div>;
 }
 
-export function TikTokUpdate({draftId,version}:{draftId:string;version:number}) {
+export function TikTokUpdate({draftId,version,interactive}:{draftId:string;version:number;interactive:boolean}) {
   const [state,setState]=useState<{available:boolean;update:ProductUpdate|null}>(),[selected,select]=useState<UpdateField[]>([]);
   const [evidence,setEvidence]=useState(''),[closeEvidence,setCloseEvidence]=useState('');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[approved,approve]=useState(false);
@@ -53,12 +53,13 @@ export function TikTokUpdate({draftId,version}:{draftId:string;version:number}) 
     } catch(reason) {setError((reason as Error).message);}
     finally {setBusy(false);}
   }
-  const canPreview=state?.available&&(!update||(!processing&&!['PENDING_REVIEW','NEEDS_RECONCILIATION'].includes(update.state)));
+  const canPreview=interactive&&state?.available&&(!update||(!processing&&!['PENDING_REVIEW','NEEDS_RECONCILIATION'].includes(update.state)));
   const canConfirm=update?.state==='PREVIEW'&&update.draftVersion===version&&approved&&state?.available;
   const stale=processing&&update&&Date.now()-Date.parse(update.updatedAt)>5*60_000;
 
   return <section className="panel catalog-panel" id="tiktok-publish" aria-labelledby="tiktok-publish-title">
     <h2 id="tiktok-publish-title">Cập nhật TikTok Shop</h2>
+    {!interactive&&<p>Dùng DoToApp Desktop để xem trước thay đổi mới, gửi và đọc lại kết quả trên TikTok Shop.</p>}
     {!state&&!error&&<p role="status">Đang kiểm tra quyền của shop…</p>}
     {state&&!state.available&&<p className="notice">Chưa cấp quyền ghi cho DotoApp trong TikTok Shop Partner Center. <a target="_blank" rel="noreferrer"
       href="https://partner.tiktokshop.com/">Mở Partner Center</a></p>}
@@ -79,17 +80,17 @@ export function TikTokUpdate({draftId,version}:{draftId:string;version:number}) 
         <Preview plan={update.plan}/>
         <p>Bản xem trước có hiệu lực 10 phút. TikTok có thể duyệt nội dung sau khi nhận.</p>
         {update.draftVersion!==version&&<p className="error">Bản nháp đã thay đổi. Tạo bản xem trước mới.</p>}
-        <label className="catalog-check"><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>
+        {interactive&&<><label className="catalog-check"><input type="checkbox" checked={approved} onChange={e=>approve(e.target.checked)}/>
           Tôi đã kiểm tra đúng sản phẩm và các thay đổi trong bảng</label>
-        <button type="button" className="primary" disabled={busy||!canConfirm} onClick={()=>void send('confirm',{id:update.id})}>Xác nhận gửi lên TikTok Shop</button>
+        <button type="button" className="primary" disabled={busy||!canConfirm} onClick={()=>void send('confirm',{id:update.id})}>Xác nhận gửi lên TikTok Shop</button></>}
       </>}
       {update.result&&<><p>{update.result.message}</p>{update.result.fields&&<ul>{Object.entries(update.result.fields).map(([field,value])=>
         <li key={field}>{labels[field as UpdateField]} · {fieldStates[value]}</li>)}</ul>}
         {update.result.checkedAt&&<small>Kiểm tra lúc {new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'})
           .format(new Date(update.result.checkedAt))}</small>}</>}
-      {(['PENDING_REVIEW','NEEDS_RECONCILIATION'].includes(update.state)||stale)&&state?.available&&<div className="row-actions">
+      {interactive&&(['PENDING_REVIEW','NEEDS_RECONCILIATION'].includes(update.state)||stale)&&state?.available&&<div className="row-actions">
         <button type="button" disabled={busy} onClick={()=>void send('recheck',{id:update.id})}>Đọc lại từ TikTok Shop</button></div>}
-      {update.state==='NEEDS_RECONCILIATION'&&<details><summary>Đóng sau khi đối chiếu trên Seller Center</summary>
+      {interactive&&update.state==='NEEDS_RECONCILIATION'&&<details><summary>Đóng sau khi đối chiếu trên Seller Center</summary>
         <label>Bằng chứng đối chiếu<textarea value={closeEvidence} maxLength={500} rows={2} onChange={e=>setCloseEvidence(e.target.value)}/></label>
         <button type="button" disabled={busy||closeEvidence.trim().length<5} onClick={()=>void send('close',{id:update.id,evidence:closeEvidence})}>Ghi nhận đối soát</button>
       </details>}

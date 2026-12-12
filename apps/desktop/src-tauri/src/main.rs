@@ -10,7 +10,7 @@ use sysinfo::{Components, Disks, Networks, System};
 use tauri::Manager;
 
 const ORIGIN: &str = "https://doto.cloud09.id.vn";
-const COOKIE: &str = "dotoapp_session";
+const DESKTOP_COOKIE: &str = "dotoapp_desktop_session";
 const MAX_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Serialize)]
@@ -64,6 +64,7 @@ fn allowed(path: &str, write: bool) -> bool {
                 | "/marketplace/product-detail"
                 | "/marketplace/draft-shops"
                 | "/marketplace/vouchers"
+                | "/marketplace/reports"
                 | "/marketplace/product-drafts"
                 | "/marketplace/product-draft"
                 | "/marketplace/tiktok-product-update"
@@ -95,6 +96,7 @@ fn allowed(path: &str, write: bool) -> bool {
             | "/pilots/preview"
             | "/shop-browser"
             | "/shop-browser/action"
+            | "/marketplace/reports"
             | "/marketplace/product-groups"
             | "/marketplace/product-drafts"
             | "/marketplace/product-drafts/edit"
@@ -182,7 +184,9 @@ async fn api_request(
 
     let store = keyring::Entry::new("vn.id.cloud09.dotoapp", "session")
         .map_err(|_| "Không mở được kho mật khẩu của hệ điều hành.".to_string())?;
+    let login = relative == "/auth/login";
     let mut request = match payload {
+        Some(body) if login => client.post(format!("{ORIGIN}/api/auth/desktop/login")).json(&body),
         Some(body) => {
             let request = client
                 .post(url.clone())
@@ -198,15 +202,9 @@ async fn api_request(
         }
         None => client.get(url.clone()),
     };
-    if relative != "/auth/login" {
+    if !login {
         match store.get_password() {
-            Ok(token) if valid_token(&token) => {
-                request = if matches!(relative, "/usb-screens/master/device" | "/usb-screens/backup/device") {
-                    request.bearer_auth(token)
-                } else {
-                    request.header(header::COOKIE, format!("{COOKIE}={token}"))
-                }
-            }
+            Ok(token) if valid_token(&token) => request = request.bearer_auth(token),
             Ok(_) | Err(keyring::Error::NoEntry) => {}
             Err(_) => return Err("Không đọc được phiên trong kho mật khẩu.".into()),
         }
@@ -217,8 +215,8 @@ async fn api_request(
         .await
         .map_err(|_| "Không kết nối được DotoApp.".to_string())?;
     let status = response.status();
-    if relative == "/auth/login" && status.is_success() {
-        let prefix = format!("{COOKIE}=");
+    if login && status.is_success() {
+        let prefix = format!("{DESKTOP_COOKIE}=");
         let token = response
             .headers()
             .get_all(header::SET_COOKIE)

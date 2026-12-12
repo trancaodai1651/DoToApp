@@ -58,7 +58,7 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     process.env.PUBLIC_ORIGIN=base;
     delete process.env.TIKTOK_PRODUCT_WRITE_MODE;
     browser=await chromium.launch({channel:process.env.TEST_BROWSER_CHANNEL});
-    const page=await browser.newPage({viewport:{width:1280,height:900}});
+    let page=await browser.newPage({viewport:{width:1280,height:900}});
     page.setDefaultTimeout(8000);
     const blockedDestinations:string[]=[];
     await page.route('**/*',async route=>{
@@ -70,6 +70,29 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     assert.equal((await page.goto(path))?.status(),200);
     await page.getByText('Chưa cấp quyền ghi cho DotoApp',{exact:false}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Xác nhận gửi lên TikTok Shop'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Xem trước thay đổi'}).count(),0);
+    const web=page;
+    page=await browser.newPage({viewport:{width:1280,height:900}});
+    const desktopLogin=await page.request.post(base+'/api/auth/desktop/login',{data:{login:actor,password}});
+    assert.equal(desktopLogin.status(),200);
+    const token=desktopLogin.headers()['set-cookie']!.split(';')[0]!.split('=')[1]!;
+    page.setDefaultTimeout(8000);
+    await page.route('**/*',async route=>{
+      if(new URL(route.request().url()).origin===base) await route.continue();
+      else {blockedDestinations.push(route.request().url());await route.abort();}
+    });
+    await page.addInitScript((bearer)=>{
+      Object.defineProperty(window,'__TAURI_INTERNALS__',{value:{
+        async invoke(command:string,args:{path:string;payload?:unknown}) {
+          if(command!=='api_request') throw new Error('Không hỗ trợ lệnh '+command);
+          const get=args.payload===null||args.payload===undefined;
+          const result=await fetch('/api'+args.path,{method:get?'GET':'POST',credentials:'omit',
+            headers:{authorization:'Bearer '+bearer,...(get?{}:{'content-type':'application/json'})},
+            body:get?undefined:JSON.stringify(args.payload)});
+          return {status:result.status,body:await result.json()};
+        },
+      }});
+    },token);
 
     const actions:string[]=[];
     let current:ProductUpdate|null=null;
@@ -95,7 +118,7 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
       }
       await route.fulfill({json:current});
     });
-    await page.reload();
+    await page.goto(base+'/#'+new URL(path).pathname);
     const section=page.getByRole('region',{name:'Cập nhật TikTok Shop'});
     for(const label of ['Tiêu đề','Mô tả','Ảnh sản phẩm','Ảnh phân loại','Số lượng từng phân loại'])
       await section.getByRole('checkbox',{name:label,exact:true}).check();
@@ -113,6 +136,8 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     await section.getByRole('button',{name:'Đọc lại từ TikTok Shop'}).click();
     await section.getByText('Đã khớp, số lượng hiện đã đổi',{exact:false}).waitFor();
     assert.deepEqual(actions,['preview','confirm','recheck']);
+    const desktop=page;
+    page=web;
     assert.equal((await page.goto(base+'/kho-don/tu-san'))?.status(),200);
     const grid=page.getByRole('table').filter({has:page.getByRole('columnheader',{name:'Thời gian đặt hàng'})});
     await grid.getByRole('cell',{name:'SHIP-NEWER',exact:true}).waitFor();
@@ -150,11 +175,31 @@ SHIP-NEWER,RED,Đã gửi,2026-10-04 13:42,2026-10-04 16:05,,1,TEST-SHIP-NEWER,S
     assert.equal(await page.getByRole('heading',{name:'Phiếu đóng gói DotoApp'}).isVisible(),true);
     assert.equal(await timeline.getByRole('heading',{name:'Chi tiết đơn hàng'}).isVisible(),false);
     await page.emulateMedia({media:'screen'});
-    await page.goto(base+'/kho-don/tu-san/TIKTOK_SHOP/FIXTUREVN/SHIP-PENDING');
-    await timeline.getByRole('link',{name:'Sắp xếp vận chuyển trên TikTok'}).waitFor();
-    await timeline.getByText('Thao tác tại Seller Center',{exact:true}).click();
+    await desktop.goto(base+'/#/kho-don/tu-san/TIKTOK_SHOP/FIXTUREVN/SHIP-PENDING');
+    const desktopTimeline=desktop.locator('.seller-order-page');
+    await desktopTimeline.getByRole('link',{name:'Sắp xếp vận chuyển trên TikTok'}).waitFor();
+    await desktopTimeline.getByText('Thao tác tại Seller Center',{exact:true}).click();
     for(const name of ['Sắp xếp vận chuyển và in','Hủy đơn','In giấy tờ của TikTok','Thêm lưu ý trên TikTok','Liên hệ khách hàng'])
-      assert.equal(new URL((await timeline.getByRole('link',{name,exact:true}).getAttribute('href'))!).searchParams.get('id'),'SHIP-PENDING');
+      assert.equal(new URL((await desktopTimeline.getByRole('link',{name,exact:true}).getAttribute('href'))!).searchParams.get('id'),'SHIP-PENDING');
+    await desktop.getByRole('link',{name:'Quảng cáo',exact:true}).click();
+    await desktop.getByText('Nhập báo cáo chính thức',{exact:true}).click();
+    await desktop.getByLabel('Mã shop',{exact:true}).fill('DEMO');
+    await desktop.getByLabel('Từ ngày',{exact:true}).fill('2026-12-01');
+    await desktop.getByLabel('Đến ngày',{exact:true}).fill('2026-12-05');
+    await desktop.getByLabel('Dòng tiêu đề',{exact:true}).fill('2');
+    await desktop.getByLabel('Tệp báo cáo',{exact:true}).setInputFiles({
+      name:'ads-demo.csv',mimeType:'text/csv',
+      buffer:Buffer.from('Shop DEMO\nCampaign ID;Campaign name;Cost;Clicks;Buyer phone\n01;"Mẫu; Quảng cáo";1.000;0;0900000000'),
+    });
+    await desktop.getByRole('button',{name:'Đọc tiêu đề'}).click();
+    await desktop.getByRole('button',{name:'Xem trước báo cáo'}).click();
+    await desktop.getByRole('cell',{name:'Mẫu; Quảng cáo'}).waitFor();
+    assert.equal(await desktop.getByRole('cell',{name:'0900000000'}).count(),0);
+    await desktop.getByRole('button',{name:'Xác nhận lưu báo cáo'}).click();
+    await desktop.getByText('Đã lưu báo cáo sàn.',{exact:true}).waitFor();
+    await page.getByRole('link',{name:'Quảng cáo',exact:true}).click();
+    await page.getByRole('cell',{name:'Mẫu; Quảng cáo'}).waitFor();
+    assert.equal(await page.getByText('Nhập báo cáo chính thức',{exact:true}).count(),0);
     assert.deepEqual(blockedDestinations,[]);
   } finally {
     await browser?.close();

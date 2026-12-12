@@ -13,7 +13,7 @@ const commerceLabels={
   financeAndOperations:'Tài chính, affiliate, chăm sóc khách hàng và logistics',
 } as const;
 
-export function ShopPilot({onSaved}:{onSaved?:()=>void}={}) {
+export function ShopPilot({onSaved,interactive=true}:{onSaved?:()=>void;interactive?:boolean}={}) {
   const [history,setHistory]=useState<Batch[]>([]),[payload,setPayload]=useState<Payload>(),[totals,setTotals]=useState<Totals>(),[busy,setBusy]=useState(false);
   const [error,setError]=useState(''),[notice,setNotice]=useState('');
   const [support,setSupport]=useState<typeof capabilities.commerceRead>();
@@ -65,11 +65,12 @@ export function ShopPilot({onSaved}:{onSaved?:()=>void}={}) {
         </tr>)}</tbody>
       </table></div>}
     </details>
-    <form onSubmit={preview}><fieldset disabled={busy} className="form-grid">
+    {!interactive&&<p>Dùng DoToApp Desktop để nhập và đối soát tệp mới.</p>}
+    {interactive&&<form onSubmit={preview}><fieldset disabled={busy} className="form-grid">
       <label>Nền tảng<select name="platform"><option value="TIKTOK_SHOP">TikTok Shop</option><option value="SHOPEE">Shopee</option></select></label>
       <label>Mã cửa hàng trên sàn<input name="shop" required maxLength={80}/></label>
       <label>Tệp CSV đã xuất<input name="file" type="file" accept=".csv,text/csv" required/></label>
-    </fieldset><button disabled={busy}>Xem trước</button></form>
+    </fieldset><button disabled={busy}>Xem trước</button></form>}
     {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="notice" role="status">{notice}</p>}
     {totals&&<div className="ops-pilot-summary">
       <p><strong>{totals.orders}</strong> đơn · {totals.lines} dòng · {totals.skuCount} SKU · {totals.units} sản phẩm</p>

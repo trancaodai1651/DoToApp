@@ -11,6 +11,8 @@ export const credentials = z.object({ login: loginName, password: z.string().min
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const lifetimeSeconds = 12 * 3600;
 
+export type SessionClient = 'web' | 'desktop';
+
 export type User = { login: string; role: Role };
 
 export const passwordChange=z.object({
@@ -36,7 +38,7 @@ export async function setAccount(pool: Database, login: unknown, password: unkno
 export class Identity {
   constructor(private readonly pool: Database) {}
 
-  async login(input: z.infer<typeof credentials>, source: string) {
+  async login(input: z.infer<typeof credentials>, source: string, channel: SessionClient = 'web') {
     await transaction(this.pool, async client => {
       // Fixed ordering prevents lock inversions across simultaneous login attempts.
       for (const [bucket, limit] of [['ip:' + digest(source), 80], ['login:' + digest(input.login), 12]] as const) {
@@ -60,9 +62,9 @@ export class Identity {
     await transaction(this.pool, async client => {
       const session = await client.query(`WITH account AS MATERIALIZED (
         SELECT login FROM accounts WHERE login=$2 AND active AND password_hash=$4 FOR SHARE
-      ) INSERT INTO sessions(token_hash,login,expires_at)
-        SELECT $1,login,now()+make_interval(secs=>$3) FROM account`,
-      [digest(token), account.login, lifetimeSeconds, account.password_hash]);
+      ) INSERT INTO sessions(token_hash,login,expires_at,client)
+        SELECT $1,login,now()+make_interval(secs=>$3),$5 FROM account`,
+      [digest(token), account.login, lifetimeSeconds, account.password_hash, channel]);
       if (!session.rowCount) throw new RuleError('Phiên không còn hợp lệ.', 401);
       await client.query('DELETE FROM login_limits WHERE bucket=$1', ['login:' + digest(input.login)]);
       await audit(client, account.login, 'LOGIN', account.login);
@@ -70,10 +72,10 @@ export class Identity {
     return { token, lifetimeSeconds, user: { login: account.login, role: account.role } };
   }
 
-  async user(token: string | undefined, allowed: Role[] = ['ADMIN','OPERATOR','VIEWER']): Promise<User> {
+  async user(token: string | undefined, allowed: Role[] = ['ADMIN','OPERATOR','VIEWER'], channel?: SessionClient): Promise<User> {
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new RuleError('Bạn cần đăng nhập.', 401);
     const { rows } = await this.pool.query<User>(`SELECT a.login,a.role FROM sessions s JOIN accounts a USING(login)
-      WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active`, [digest(token)]);
+      WHERE s.token_hash=$1 AND s.expires_at>now() AND a.active AND ($2::text IS NULL OR s.client=$2)`, [digest(token),channel??null]);
     const user = rows[0];
     if (!user) throw new RuleError('Phiên đã hết hạn.', 401);
     if (!allowed.includes(user.role)) throw new RuleError('Tài khoản thiếu quyền.', 403);

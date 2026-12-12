@@ -17,6 +17,8 @@ import { HostOps } from './host-ops.js';
 import { FileAccess,grantInput,keyInput,linkInput } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
 import { Pilots } from './pilots.js';
+import { ShopReports } from './shop-reports.js';
+import { reportKind } from '../../packages/contracts/shop-report.js';
 import { ShopBrowser } from './shop-browser.js';
 import { browserAction,shopPlatform } from '../../packages/contracts/shop-browser.js';
 import * as ops from '../../packages/contracts/host-ops.js';
@@ -55,6 +57,14 @@ function cookieValue(req:Request,name:string) {
   return match?.slice(name.length+1);
 }
 const token=(req:Request)=>cookieValue(req,cookie);
+const desktopCookie='dotoapp_desktop_session';
+const bearer=(req:Request)=>/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization??'')?.[1];
+function sessionToken(req:Request) {
+  const browserToken=token(req);
+  return browserToken ? {token:browserToken,channel:'web' as const} : {
+    token:bearer(req),channel:'desktop' as const,
+  };
+}
 const publicLinkCookie='doto_file_link';
 export function appOrigin() {
   return new URL(process.env.PUBLIC_ORIGIN ?? 'http://127.0.0.1:4300').origin;
@@ -79,15 +89,20 @@ export class Api {
     @Inject(Inventory) private readonly inventory: Inventory, @Inject(Orders) private readonly orders: Orders,
     @Inject(Jobs) private readonly jobs: Jobs, @Inject(Proposals) private readonly proposals: Proposals,
     @Inject(Transfers) private readonly transfers: Transfers, @Inject(HostOps) private readonly hostOps: HostOps,
-    @Inject(Pilots) private readonly pilots: Pilots,@Inject(FileAccess) private readonly fileAccess:FileAccess,
+    @Inject(Pilots) private readonly pilots: Pilots,@Inject(ShopReports) private readonly shopReports:ShopReports,
+    @Inject(FileAccess) private readonly fileAccess:FileAccess,
     @Inject(FolderSyncs) private readonly folderSyncs:FolderSyncs,
     @Inject(ShopBrowser) private readonly shopBrowser:ShopBrowser,
     @Inject(Commerce) private readonly commerce:Commerce,
     @Inject(TikTokProductUpdates) private readonly tiktokUpdates:TikTokProductUpdates) {}
 
-  private async actor(req: Request, roles: contracts.Role[] = [...guestRoles]) {
+  private async actor(req: Request, roles: contracts.Role[] = [...guestRoles], desktopOnly=false) {
     if (req.method!=='GET' && req.method!=='HEAD') writeOrigin(req);
-    return this.identity.user(token(req),roles);
+    const session=sessionToken(req);
+    const user=await this.identity.user(session.token,roles,session.channel);
+    if (desktopOnly&&session.channel!=='desktop')
+      throw new RuleError('Hãy dùng DotoApp Desktop để đăng nhập shop hoặc đồng bộ dữ liệu sàn.',403);
+    return user;
   }
 
   @Get('health/live')
@@ -108,13 +123,13 @@ export class Api {
 
   @Post('shop-browser')
   async createShopBrowser(@Req() req:Request,@Body() input:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     return this.shopBrowser.create(user.login,z.object({platform:shopPlatform}).strict().parse(input).platform);
   }
 
   @Post('shop-browser/action')
   async actOnShopBrowser(@Req() req:Request,@Body() input:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     return this.shopBrowser.action(user.login,browserAction.parse(input));
   }
 
@@ -170,25 +185,25 @@ export class Api {
 
   @Post('marketplace/tiktok-product-update/preview')
   async previewTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     return this.tiktokUpdates.preview(user.login,tiktokProductPreview.parse(body));
   }
 
   @Post('marketplace/tiktok-product-update/confirm')
   async confirmTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     return this.tiktokUpdates.confirm(user.login,tiktokProductAction.parse(body).id);
   }
 
   @Post('marketplace/tiktok-product-update/recheck')
   async recheckTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     return this.tiktokUpdates.recheck(user.login,tiktokProductAction.parse(body).id);
   }
 
   @Post('marketplace/tiktok-product-update/close')
   async closeTikTokProductUpdate(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     const {id,evidence}=tiktokProductClose.parse(body);
     return this.tiktokUpdates.close(user.login,id,evidence);
   }
@@ -251,7 +266,7 @@ export class Api {
 
   @Post('marketplace/order-fulfillment/refresh')
   async refreshMarketplaceCarrier(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,operators);
+    const user=await this.actor(req,operators,true);
     return this.commerce.refreshCarrierTracking(user.login,shipmentKey.parse(body));
   }
 
@@ -266,16 +281,30 @@ export class Api {
     return this.commerce.markRead(user.login,readOrderNotices.parse(body).ids);
   }
 
+  @Get('marketplace/reports')
+  async listShopReports(@Req() req:Request,@Query() query:unknown) {
+    await this.actor(req);
+    const {kind,id,offset}=z.object({kind:reportKind,id:z.uuid().optional(),
+      offset:z.coerce.number().int().min(0).max(5_000).default(0)}).strict().parse(query);
+    return id?this.shopReports.page(kind,id,offset):this.shopReports.list(kind);
+  }
+
+  @Post('marketplace/reports')
+  async saveShopReport(@Req() req:Request,@Body() body:unknown) {
+    const user=await this.actor(req,operators,true);
+    return this.shopReports.save(user.login,body);
+  }
+
   @Post('pilots/preview')
   async previewPilot(@Req() req:Request,@Body() body:unknown) {
-    await this.actor(req,operators);
+    await this.actor(req,operators,true);
     const {platform,shop,totals}=this.pilots.parse(body);
     return {platform,shop,totals};
   }
 
   @Post('pilots')
   async savePilot(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,operators);
+    const user=await this.actor(req,operators,true);
     return this.pilots.save(user.login,body);
   }
 
@@ -352,7 +381,7 @@ export class Api {
   async hostUpload(@Req() req:Request,@Param('node') node:string,@Query() query:unknown) {
     if (req.headers.origin!==appOrigin()||!req.is('application/octet-stream'))
       throw new RuleError('Nguồn tải lên không hợp lệ.',403);
-    const user=await this.identity.user(token(req));
+    const user=await this.identity.user(token(req),undefined,'web');
     const value=ops.location.parse(query);
     const id=ops.nodeKey.parse(node);
     this.fileAccess.require(user,await this.fileAccess.grants(user),{node:id,...value},true);
@@ -632,7 +661,7 @@ export class Api {
   @Post('usb-screens/:node/device')
   async shareDeviceDisplay(@Req() req:Request,@Param('node') node:string,@Body() body:unknown) {
     writeOrigin(req);
-    const desktopToken=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization??'')?.[1];
+    const desktopToken=bearer(req);
     if (!desktopToken||token(req)) throw new RuleError('Chỉ ứng dụng DotoApp desktop được chiếu thông số.',403);
     const user=await this.identity.user(desktopToken,admin);
     const id=wirelessNode.parse(node),value=clientDisplayRequest.parse(body);
@@ -705,6 +734,18 @@ export class Api {
     return session.user;
   }
 
+  @Post('auth/desktop/login')
+  @HttpCode(200)
+  async signInDesktop(@Req() req:Request,@Res({passthrough:true}) res:Response,@Body() body:unknown) {
+    // Browser JavaScript cannot omit fetch metadata on a JSON POST or read the native cookie.
+    if (!req.is('application/json')||req.headers.origin!==undefined||req.headers.cookie!==undefined||
+        req.headers.authorization!==undefined||Object.keys(req.headers).some(name=>name.startsWith('sec-fetch-')))
+      throw new RuleError('Đăng nhập Desktop cần kết nối ứng dụng.',403);
+    const session=await this.identity.login(credentials.parse(body),req.ip??'local','desktop');
+    res.cookie(desktopCookie,session.token,{...cookieOptions(),maxAge:session.lifetimeSeconds*1000});
+    return session.user;
+  }
+
   @Get('auth/me')
   me(@Req() req:Request) { return this.actor(req); }
 
@@ -721,7 +762,7 @@ export class Api {
   @HttpCode(200)
   async logout(@Req() req:Request,@Res({passthrough:true}) res:Response) {
     const user = await this.actor(req);
-    await this.identity.logout(token(req)!,user.login);
+    await this.identity.logout(sessionToken(req).token!,user.login);
     clearSessionCookies(res);
     return { ok:true };
   }
@@ -812,14 +853,14 @@ export class Api {
 
   @Post('orders/preview')
   async preview(@Req() req:Request,@Body() body:unknown) {
-    await this.actor(req,operators);
+    await this.actor(req,operators,true);
     const {events,...meta}=this.orders.preview(contracts.importInput.parse(body));
     return { ...meta,total:events.length,preview:events.slice(0,10) };
   }
 
   @Post('orders/import')
   async import(@Req() req:Request,@Body() body:unknown) {
-    const user=await this.actor(req,operators);
+    const user=await this.actor(req,operators,true);
     return this.orders.enqueue(user.login,contracts.importInput.parse(body));
   }
 
@@ -839,7 +880,7 @@ export class Api {
 
   @Post('jobs/:id/resolve')
   async resolveJob(@Req() req:Request,@Param('id') id:string,@Body() body:unknown) {
-    const user=await this.actor(req,admin);
+    const user=await this.actor(req,admin,true);
     const value=resolve.parse(body);
     return this.jobs.resolve(user.login,z.uuid().parse(id),value.resolution,value.evidence);
   }

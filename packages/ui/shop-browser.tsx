@@ -266,7 +266,7 @@ function SellerWindow({session,close,update}:{session:Session;close:()=>void;upd
   </section>;
 }
 
-export function ShopBrowser() {
+export function ShopBrowser({interactive}:{interactive:boolean}) {
   const [registry,setRegistry]=useState<BrowserRegistry>();
   const [platform,setPlatform]=useState<ShopPlatform>('TIKTOK_SHOP');
   const [session,setSession]=useState<Session>();
@@ -307,13 +307,14 @@ export function ShopBrowser() {
   }
 
   return <section className="panel inset">
-    <h2>Thêm shop</h2>
+    <h2>Phiên đăng nhập Shop</h2>
+    <p>{interactive?'Chọn sàn để đăng nhập và lưu phiên cho luồng đọc đã xác minh.':'Dùng DoToApp Desktop để mở, lưu hoặc hủy phiên đăng nhập Shop.'} Flash Sale và quảng cáo lấy từ báo cáo chính thức.</p>
     <div className="shop-browser-bar">
-      <label>Nền tảng<select value={platform} onChange={event=>setPlatform(event.target.value as ShopPlatform)}>
+      {interactive&&<><label>Nền tảng<select value={platform} onChange={event=>setPlatform(event.target.value as ShopPlatform)}>
         <option value="TIKTOK_SHOP">TikTok Shop</option><option value="SHOPEE">Shopee</option>
       </select></label>
       <button className="primary" disabled={busy||!!session||!registry?.available||registry.sessions.some(item=>item.platform===platform)}
-        onClick={()=>void add()}>Mở đăng nhập</button>
+        onClick={()=>void add()}>Mở đăng nhập</button></> }
       <button onClick={reload}>Làm mới</button>
     </div>
     {registry&&!registry.available&&<p role="status">Worker trình duyệt đang ngoại tuyến.</p>}
@@ -328,11 +329,11 @@ export function ShopBrowser() {
           item.pilot?pilotStatus[item.pilot.state]:item.state==='REVIEW'?'Chờ xác minh shop và quyền đọc':'Chờ đăng nhập'}
         {item.node?' · Máy '+(item.node==='master'?'A':item.node==='backup'?'B':item.node):''}
         {!item.online?' · Worker ngoại tuyến':''} · Hết hạn {time.format(new Date(item.expiresAt))}</span>
-      {item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
-      {reauthenticate&&
+      {interactive&&item.state==='LOGIN'&&<button disabled={!item.online||!!session||busy} onClick={()=>setSession(item)}>Tiếp tục đăng nhập</button>}
+      {interactive&&reauthenticate&&
         <button disabled={!item.online||!!session||busy} onClick={()=>void reauth(item)}>Đăng nhập lại Shopee</button>}
-      <button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>
+      {interactive&&<button disabled={busy} onClick={()=>void cancel(item.id)}>Hủy phiên</button>}
     </div>{item.pilot&&<ShopProgress pilot={item.pilot} platform={item.platform}/>}</div>})}
-    {session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
+    {interactive&&session&&<SellerWindow key={session.id} session={session} close={()=>setSession(undefined)} update={reload}/>}
   </section>;
 }

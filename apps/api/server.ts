@@ -17,6 +17,7 @@ import { Proposals } from './proposals.js';
 import { Transfers } from './transfers.js';
 import { HostOps } from './host-ops.js';
 import { Pilots } from './pilots.js';
+import { ShopReports } from './shop-reports.js';
 import { FileAccess } from './file-access.js';
 import { FolderSyncs } from './folder-syncs.js';
 import { ShopBrowser } from './shop-browser.js';
@@ -58,6 +59,7 @@ export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../
       {provide:FileAccess,useValue:new FileAccess(pool,hostOps)},
       {provide:FolderSyncs,useValue:new FolderSyncs(pool,hostOps)},
       {provide:Pilots,useValue:new Pilots(pool)},
+      {provide:ShopReports,useValue:new ShopReports(pool)},
       {provide:ShopBrowser,useValue:new ShopBrowser(pool,hostOps)},
       {provide:Commerce,useValue:new Commerce(pool)},
       {provide:TikTokProductUpdates,useValue:new TikTokProductUpdates(pool)},
