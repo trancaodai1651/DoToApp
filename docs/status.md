@@ -1,5 +1,11 @@
 # Trạng thái DotoApp
 
+## Ghép khung sản phẩm ngày 12/12/2026
+
+- Thêm route `/ghep-khung-san-pham` dùng chung Web/Desktop và 10 mẫu doto.store được giữ nguyên byte. Ảnh sản phẩm và mặt nạ lưu cục bộ theo tài khoản.
+- Thêm luồng nhập lô, chỉnh bố cục theo lớp, AI chạy trên WebGPU hoặc WASM, xuất từ tệp gốc và ghi trực tiếp vào thư mục trên Desktop. [Hướng dẫn](runbooks/frame-studio.md)
+- Phiên bản 0.3.0. [Nhật ký phát hành](../CHANGELOG.md)
+
 ## n8n và OpenClaw trên tên miền riêng ngày 11/12/2026
 
 - n8n chuyển sang `https://n8n.cloud09.id.vn/`, OpenClaw sang `https://openclaw.cloud09.id.vn/`, cả hai ở gốc tên miền và dùng chung tunnel `c888c515…` với DoToApp. Connector của tunnel chạy trên cả A và B. `/n8n` và `/OpenClaw` trên doto.cloud09.id.vn chuyển 308 sang tên miền mới. Cổng cookie theo đường đã được gỡ. Hai dịch vụ giữ đăng nhập riêng, nên bật Cloudflare Access cho hai hostname. [Runbook tích hợp](runbooks/automation-integrations.md)

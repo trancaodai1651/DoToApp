@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-studio-write-image"
+description = "Enables the studio_write_image command without any pre-configured scope."
+commands.allow = ["studio_write_image"]
+
+[[permission]]
+identifier = "deny-studio-write-image"
+description = "Denies the studio_write_image command without any pre-configured scope."
+commands.deny = ["studio_write_image"]

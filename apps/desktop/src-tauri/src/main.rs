@@ -469,8 +469,11 @@ fn device_reading(
     })
 }
 
+mod frame_studio;
+
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let client = Client::builder()
                 .https_only(true)
@@ -481,7 +484,10 @@ fn main() {
             Ok(())
         })
         .manage(Mutex::<Option<Probe>>::new(None))
-        .invoke_handler(tauri::generate_handler![api_request, device_reading])
+        .invoke_handler(tauri::generate_handler![
+            api_request, device_reading, frame_studio::studio_choose_directory,
+            frame_studio::studio_directory, frame_studio::studio_open_directory, frame_studio::studio_write_image
+        ])
         .run(tauri::generate_context!())
         .expect("start DotoApp");
 }

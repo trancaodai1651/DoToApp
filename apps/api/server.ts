@@ -75,11 +75,12 @@ export async function makeApp(pool: Database,frontend=fileURLToPath(new URL('../
       const allowed=frameSources.map(origin=>'"'+origin+'"').join(' ');
       res.set('Permissions-Policy','local-network=(self '+allowed+'), local-network-access=(self '+allowed+')');
     }
+    const scriptPolicy=isPagePath(req.path)?"script-src 'self' 'wasm-unsafe-eval'":"script-src 'self'";
     res.set({
       'Cache-Control':'private, no-store',
       'X-Content-Type-Options':'nosniff',
       'Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"+framePolicy,
+      'Content-Security-Policy':"default-src 'none'; "+scriptPolicy+"; style-src 'self'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"+framePolicy,
     });
     next();
   });

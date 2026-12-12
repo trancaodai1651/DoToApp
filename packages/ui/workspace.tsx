@@ -23,6 +23,7 @@ type Row=Record<string,unknown>;
 const CatalogEditor=lazy(()=>import('./catalog-editor.js').then(module=>({default:module.CatalogEditor})));
 const CatalogCompetitors=lazy(()=>import('./catalog-competitors.js').then(module=>({default:module.CatalogCompetitors})));
 const TikTokUpdate=lazy(()=>import('./tiktok-product-update.js').then(module=>({default:module.TikTokUpdate})));
+const ProductFrameStudio=lazy(()=>import('./frame-studio/studio.js'));
 const number=new Intl.NumberFormat('vi-VN');
 const clock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
 const detailClock=new Intl.DateTimeFormat('vi-VN',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Ho_Chi_Minh'});
@@ -35,12 +36,13 @@ const status:Record<string,string>={
 };
 const groups:{label:string;items:[Screen,string][]}[]=[
   {label:'KHÔNG GIAN LÀM VIỆC',items:[['Tổng quan','grid'],['Sản phẩm','box'],['Kho & Đơn','cart'],['Chiến dịch','tag'],
-    ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file']]},
+    ['Lợi nhuận','chart'],['Quảng cáo','target'],['SEO','search'],['Nội dung','file'],['Ghép khung sản phẩm','picture']]},
   {label:'VẬN HÀNH',items:[['Tệp','file'],['Tác vụ','tasks'],['Tài khoản','people'],['Hạ tầng','server'],['Tự động hóa','tasks'],['n8n','tasks'],['OpenClaw','server'],['Màn hình USB','server'],['Kết nối không dây','wireless'],['Phát nhạc','music']]},
 ];
 const path:Record<string,string>={
   grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   box:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10',
+  picture:'M3 4h18v16H3z M3 16l6-6 4 4 3-3 5 5 M16 8h1',
   cart:'M2 4h3l3 12h11l2-8H6 M10 20h.1 M18 20h.1',
   tag:'M3 12l9-9h8v8l-9 10z M16 7h.1',
   chart:'M3 3v18h18 M7 15l4-5 4 2 5-6',
@@ -656,7 +658,7 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
         <button aria-live="polite" onClick={()=>{setInboxOpen(true);refreshInbox();}}>
         Thông báo{orderInbox.unread?` (${orderInbox.unread})`:''}</button>
       <button onClick={refresh} aria-label="Tải lại dữ liệu">↻ &nbsp;Làm mới</button></div></header>
-      <div className={consoleName?'container automation-container':'container'}>{!catalog&&<header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
+      <div className={consoleName?'container automation-container':screen==='Ghép khung sản phẩm'?'container studio-container':'container'}>{!catalog&&<header className="page-title"><div><h1>{screen}</h1>{descriptions[screen]&&<p>{descriptions[screen]}</p>}</div>
         {write&&screen==='Sản phẩm'&&<div className="row-actions">
           {admin&&<PageLink className="button-link primary" to={newProductPath} go={go}>+ Thêm sản phẩm nhiều sàn</PageLink>}
           <button onClick={()=>form('Thêm sản phẩm','/stock',productFields)}>+ Thêm SKU</button>
@@ -723,6 +725,9 @@ function Desk({member,signOut}:{member:Member;signOut:()=>void}) {
       {screen==='Màn hình USB'&&admin&&<UsbScreens sharing={deviceSharing}/>}
       {screen==='Kết nối không dây'&&admin&&<Wireless/>}
       {screen==='Phát nhạc'&&admin&&<HostMedia/>}
+      {screen==='Ghép khung sản phẩm'&&<Suspense fallback={<p role="status">Đang mở bộ ghép khung…</p>}>
+        <ProductFrameStudio key={member.login} account={member.login} desktop={desktop}/>
+      </Suspense>}
       {screen==='Tự động hóa'&&(admin?<Integrations go={desktop?undefined:go}/>:<p role="alert">Trang này cần quyền quản trị.</p>)}
       {consoleName&&(admin&&!desktop?<p role="status">Đang mở giao diện đầy đủ… <a href={automationEntry(screen)}>Mở {screen}</a></p>:
         <p role="alert">Giao diện này dành cho quản trị trên DoToApp web.</p>)}

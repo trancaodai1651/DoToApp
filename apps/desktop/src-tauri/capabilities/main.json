@@ -4,5 +4,5 @@
   "description": "API nội bộ và số liệu thiết bị, giới hạn trong cửa sổ DotoApp.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-api-request", "allow-device-reading"]
+  "permissions": ["allow-api-request", "allow-device-reading", "allow-studio-choose-directory", "allow-studio-directory", "allow-studio-open-directory", "allow-studio-write-image"]
 }
