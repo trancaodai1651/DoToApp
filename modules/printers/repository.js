@@ -7,60 +7,60 @@ export class PrinterRepository {
   }
   async enrolled() {
     const r=await this.pool.query(
-      'SELECT id,name,model,group_name AS "group",camera_enabled AS camera FROM farm.printers WHERE dashboard_managed AND enabled')
+      'SELECT id,name,model,group_name AS "group",camera_enabled AS camera,lan_config_enc FROM farm.printers WHERE dashboard_managed AND enabled')
     return r.rows
   }
   async enroll(d,actor) {
     const r=await this.pool.query(
       `WITH added AS (
-        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled)
-        VALUES($1,$2,$3,$4,true,true,$5)
+        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled,lan_config_enc)
+        VALUES($1,$2,$3,$4,true,true,$5,NULL)
         ON CONFLICT(id) DO UPDATE
-          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled
+          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled,lan_config_enc=NULL
           WHERE farm.printers.dashboard_managed AND NOT farm.printers.enabled
-        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera,lan_config_enc
       ), logged AS (
         INSERT INTO farm.audit(actor,printer,action,result,source)
         SELECT $6,id,'ENROLL_PRINTER','OK','Dashboard' FROM added
       )
-      SELECT id,name,model,"group",camera FROM added`,
+      SELECT id,name,model,"group",camera,lan_config_enc FROM added`,
       [d.id,d.name,d.model,d.group,d.camera,actor])
     if(r.rowCount===1)return r.rows[0]
     const existing=await this.pool.query(
-      'SELECT id,name,model,group_name AS "group",camera_enabled AS camera FROM farm.printers WHERE id=$1 AND dashboard_managed AND enabled',
+      'SELECT id,name,model,group_name AS "group",camera_enabled AS camera,lan_config_enc FROM farm.printers WHERE id=$1 AND dashboard_managed AND enabled',
       [d.id])
     return existing.rows[0]
   }
   async create(d,actor) {
     const r=await this.pool.query(
       `WITH saved AS (
-        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled)
-        VALUES($1,$2,$3,$4,true,true,$5)
+        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled,lan_config_enc)
+        VALUES($1,$2,$3,$4,true,true,$5,$6)
         ON CONFLICT(id) DO UPDATE
-          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled
+          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled,lan_config_enc=EXCLUDED.lan_config_enc
           WHERE farm.printers.dashboard_managed AND NOT farm.printers.enabled
-        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera,lan_config_enc
       ), logged AS (
         INSERT INTO farm.audit(actor,printer,action,result,source)
-        SELECT $6,id,'CREATE_PRINTER','OK','Dashboard' FROM saved
+        SELECT $7,id,'CREATE_PRINTER','OK','Dashboard' FROM saved
       )
-      SELECT id,name,model,"group",camera FROM saved`,
-      [d.id,d.name,d.model,d.group,d.camera,actor])
+      SELECT id,name,model,"group",camera,lan_config_enc FROM saved`,
+      [d.id,d.name,d.model,d.group,d.camera,d.lan_config_enc||null,actor])
     return r.rows[0]
   }
   async update(d,actor) {
     const r=await this.pool.query(
       `WITH updated AS (
         UPDATE farm.printers
-        SET name=$2,group_name=$3,camera_enabled=$4
+        SET name=$2,group_name=$3,camera_enabled=$4,lan_config_enc=$5
         WHERE id=$1 AND dashboard_managed AND enabled
-        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera,lan_config_enc
       ), logged AS (
         INSERT INTO farm.audit(actor,printer,action,result,source)
-        SELECT $5,id,'UPDATE_PRINTER','OK','Dashboard' FROM updated
+        SELECT $6,id,'UPDATE_PRINTER','OK','Dashboard' FROM updated
       )
-      SELECT id,name,model,"group",camera FROM updated`,
-      [d.id,d.name,d.group,d.camera,actor])
+      SELECT id,name,model,"group",camera,lan_config_enc FROM updated`,
+      [d.id,d.name,d.group,d.camera,d.lan_config_enc??null,actor])
     return r.rows[0]
   }
   async remove(id,actor) {

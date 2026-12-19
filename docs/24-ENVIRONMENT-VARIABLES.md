@@ -10,11 +10,11 @@ Sao chép .env.example thành /etc/doto-farm/server01.env hoặc server02.env, q
 
 ## Thêm máy qua dashboard
 
-Super Admin có hai cách thêm máy từ nút **Thêm máy in** trên Dashboard (mọi trường bí mật LAN gồm `host`, `serial`, `code`, `ca`, `serverName` vẫn chỉ nằm trên Gateway 02 và bị Central từ chối):
+Super Admin có hai cách thêm máy từ nút **Thêm máy in** trên Dashboard:
 
-1. **Từ Gateway (duyệt máy đã chuẩn bị trước):** Sao lưu trước khi đổi cấu hình. Trên Gateway 02, thêm máy vào `devices` trong JSON riêng với `"enrollFromDashboard": true`, tạo lại container Edge rồi chọn máy trong tab **Từ Gateway** (có thể tùy chỉnh tên hiển thị, nhóm và cờ camera trước khi duyệt).
-2. **Đăng ký thủ công trên Dashboard:** Chọn tab **Đăng ký thủ công** để tạo metadata máy in (`name`, `id` tự sinh hoặc tùy nhập, `model`, `group`, `camera`) trực tiếp trong PostgreSQL. Dashboard hiển thị sẵn đoạn cấu hình JSON mẫu để sao chép sang `server02.json` trên Gateway 02 (bổ sung thông số LAN tại máy 02). Khi Gateway khởi động lại với cùng `id`, `model` và `"enrollFromDashboard": true`, máy tự động đồng bộ trạng thái.
-3. **Sửa và gỡ máy do Dashboard quản lý:** Super Admin có thể sửa tên, nhóm, bật/tắt camera hoặc gỡ máy khỏi Dashboard (xóa mềm `enabled = false`, giữ nguyên lịch sử sự kiện, đồng thời Edge tự ngắt kết nối máy đã gỡ ở chu kỳ đồng bộ tiếp theo). Máy khai báo tĩnh trong JSON gốc vẫn được bảo vệ không cho sửa/xóa từ Dashboard.
+1. **Thêm máy in (LAN) trực tiếp trên Dashboard (khuyến nghị):** Nhập tên, dòng máy (`Creator 5 Pro`, `Creator 5`, `A1`), nhóm, cờ camera cùng **Địa chỉ IP LAN nội bộ** (`192.168.x.x` / `10.x.x.x` / `172.16-31.x.x`), **Số Serial**, **Check Code / LAN Access Code** (và đường dẫn `/certs/...` hoặc chứng chỉ PEM CA với Bambu A1). Central mã hóa AES-256-GCM (khóa dẫn xuất HKDF từ khóa ghép nối 256-bit) lưu vào `farm.printers.lan_config_enc` (migration `004.sql`), không bao giờ trả ngược mã `code` ra trình duyệt hay ghi vào Git. Gateway `dotoaicloud02` tự đồng bộ qua cổng riêng Tailscale `:8771` (`POST /managed-printers`) mỗi 5 giây để kết nối trực tiếp máy in trong cùng lớp mạng LAN.
+2. **Từ Gateway (staged):** Nếu đã khai báo máy trong `server02.json` với `"enrollFromDashboard": true`, chọn tab **Từ Gateway (staged)** để duyệt.
+3. **Sửa và gỡ máy do Dashboard quản lý:** Super Admin có thể sửa tên, nhóm, camera, IP/Serial hoặc đổi mã kết nối (để trống ô mã sẽ giữ nguyên mã đã lưu), hoặc gỡ máy khỏi Dashboard (xóa mềm `enabled = false`, giữ nguyên lịch sử sự kiện, và `dotoaicloud02` tự ngắt kết nối máy đã gỡ sau tối đa 5 giây). Máy khai báo tĩnh trong JSON gốc vẫn được bảo vệ không cho sửa/xóa từ Dashboard.
 
 ## Đổi mật khẩu trên dashboard
 

@@ -1,5 +1,6 @@
 import {acceptFrame,currentFrame} from '../camera/frames.js'
-import {allowed,capabilities,enrollmentMetadata,fresh,hasLanSecretFields,printerMetadata,states,clean,number} from './model.js'
+import {decryptLanConfig,encryptLanConfig} from './crypto.js'
+import {allowed,capabilities,enrollmentMetadata,fresh,hasAnyLanInput,hasLanSecretFields,printerMetadata,states,clean,number,validateLanConfig} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
@@ -13,20 +14,33 @@ export function sanitize(p) {
 export class Farm {
   constructor(config,repo){
     this.repo=repo
-    this.devices=new Map(config.devices.map(d=>[d.id,d]))
+    this.cryptoKey=typeof config.key==='string'&&/^[a-f0-9]{64}$/.test(config.key)?config.key:null
+    this.devices=new Map(config.devices.map(d=>[d.id,{id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true&&d.model!=='A1'}]))
     this.samples=new Map()
     this.wanted=new Map()
     this.frames=new Map()
     this.enrolled=new Set()
+    this.lanConfigs=new Map()
+    this.lanBlobs=new Map()
     this.offered=new Map()
     this.inventoryUntil=0
   }
   async init(){
     await this.repo.register([...this.devices.values()])
-    for(const d of await this.repo.enrolled()){
-      if(this.devices.has(d.id))continue
-      this.devices.set(d.id,d)
-      this.enrolled.add(d.id)
+    for(const row of await this.repo.enrolled()){
+      if(this.devices.has(row.id))continue
+      const device={id:row.id,name:row.name,model:row.model,group:row.group||'',camera:row.camera===true&&row.model!=='A1'}
+      this.devices.set(device.id,device)
+      this.enrolled.add(device.id)
+      if(row.lan_config_enc&&this.cryptoKey){
+        try{
+          const decrypted=decryptLanConfig(this.cryptoKey,row.lan_config_enc)
+          if(decrypted){
+            this.lanConfigs.set(device.id,decrypted)
+            this.lanBlobs.set(device.id,row.lan_config_enc)
+          }
+        }catch{console.warn('Could not decrypt stored LAN config for printer',device.id)}
+      }
     }
     for(const id of this.devices.keys()){
       const [last]=await this.repo.latest(id)
@@ -43,6 +57,20 @@ export class Farm {
     this.offered=offered
     this.inventoryUntil=now+20000
     return {active:[...offered.values()].filter(d=>this.enrolled.has(d.id)&&this.devices.get(d.id).model===d.model).map(d=>d.id)}
+  }
+  managedConnectors() {
+    const devices=[]
+    for(const id of this.enrolled){
+      const d=this.devices.get(id)
+      const lan=this.lanConfigs.get(id)
+      if(!d||!lan)continue
+      devices.push({
+        id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true&&d.model!=='A1',
+        host:lan.host,serial:lan.serial,code:lan.code,
+        ...(lan.ca?{ca:lan.ca}:{}),...(lan.serverName?{serverName:lan.serverName}:{})
+      })
+    }
+    return {devices}
   }
   enrollmentOptions(now=Date.now()) {
     const gatewayReady=now<this.inventoryUntil
@@ -65,22 +93,29 @@ export class Farm {
     }
     const saved=await this.repo.enroll(candidate,actor)
     if(!saved)return false
-    this.devices.set(id,saved)
+    this.devices.set(id,{id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true&&saved.model!=='A1'})
     this.enrolled.add(id)
     return true
   }
   async create(input,actor) {
     const metadata=printerMetadata(input,{allowEmptyId:true})
+    const lan=validateLanConfig(input,metadata.model)
+    if(lan&&!this.cryptoKey)throw Error('CRYPTO_KEY_REQUIRED')
     if(this.devices.has(metadata.id))return {ok:false,error:'PRINTER_EXISTS'}
-    const saved=await this.repo.create(metadata,actor)
+    const lanBlob=lan?encryptLanConfig(this.cryptoKey,lan):null
+    const saved=await this.repo.create({...metadata,lan_config_enc:lanBlob},actor)
     if(!saved)return {ok:false,error:'PRINTER_EXISTS'}
-    this.devices.set(saved.id,saved)
-    this.enrolled.add(saved.id)
-    return {ok:true,printer:saved}
+    const device={id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true&&saved.model!=='A1'}
+    this.devices.set(device.id,device)
+    this.enrolled.add(device.id)
+    if(lan){
+      this.lanConfigs.set(device.id,lan)
+      this.lanBlobs.set(device.id,lanBlob)
+    }
+    return {ok:true,printer:{...device,hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null}}
   }
   async update(input,actor) {
     if(!input||typeof input!=='object')throw Error('Invalid printer metadata')
-    if(hasLanSecretFields(input))throw Error('LAN_SECRETS_FORBIDDEN')
     const id=typeof input.id==='string'?input.id.trim():''
     if(!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
     const existing=this.devices.get(id)
@@ -90,11 +125,33 @@ export class Farm {
     if(!name)throw Error('Invalid printer metadata')
     const group=clean(input.group).trim()
     const camera=input.camera===true&&existing.model!=='A1'
-    const updated=await this.repo.update({id,name,group,camera},actor)
+
+    let nextLan=this.lanConfigs.get(id)||null
+    let nextBlob=this.lanBlobs.get(id)||null
+    if(input.clearLanConfig===true){
+      nextLan=null
+      nextBlob=null
+    }else if(hasAnyLanInput(input)){
+      nextLan=validateLanConfig(input,existing.model,{existing:nextLan})
+      if(nextLan){
+        if(!this.cryptoKey)throw Error('CRYPTO_KEY_REQUIRED')
+        nextBlob=encryptLanConfig(this.cryptoKey,nextLan)
+      }
+    }
+
+    const updated=await this.repo.update({id,name,group,camera,lan_config_enc:nextBlob},actor)
     if(!updated)return {ok:false,error:'NOT_FOUND'}
-    this.devices.set(id,updated)
-    if(!updated.camera){this.wanted.delete(id);this.frames.delete(id)}
-    return {ok:true,printer:updated}
+    const device={id:updated.id,name:updated.name,model:updated.model,group:updated.group||'',camera:updated.camera===true&&updated.model!=='A1'}
+    this.devices.set(id,device)
+    if(nextLan){
+      this.lanConfigs.set(id,nextLan)
+      this.lanBlobs.set(id,nextBlob)
+    }else{
+      this.lanConfigs.delete(id)
+      this.lanBlobs.delete(id)
+    }
+    if(!device.camera){this.wanted.delete(id);this.frames.delete(id)}
+    return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null}}
   }
   async remove(id,actor) {
     if(typeof id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
@@ -104,6 +161,8 @@ export class Farm {
     if(!removed)return {ok:false,error:'NOT_FOUND'}
     this.devices.delete(id)
     this.enrolled.delete(id)
+    this.lanConfigs.delete(id)
+    this.lanBlobs.delete(id)
     this.samples.delete(id)
     this.wanted.delete(id)
     this.frames.delete(id)
@@ -111,11 +170,14 @@ export class Farm {
   }
   list(user,now=Date.now()){
     const rows=[]
+    const isSuper=user.role==='Super Admin'
     for(const d of this.devices.values()){
       if(!allowed(user,d,'read'))continue
       const p=this.samples.get(d.id)
+      const lan=isSuper?this.lanConfigs.get(d.id):null
       rows.push({...p?fresh(p,now):{state:'UNKNOWN',at:null},id:d.id,name:d.name,model:d.model,group:d.group||'',
         managed:this.enrolled.has(d.id),cameraEnabled:!!(d.camera&&d.model!=='A1'),
+        ...(isSuper?{hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null}:{}),
         camera:!!(d.camera&&d.model!=='A1'&&allowed(user,d,'camera')),capabilities:capabilities()})
     }
     return rows

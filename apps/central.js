@@ -33,6 +33,7 @@ const privateServer=createServer(safe(async(req,res)=>{
     return send(res,200,result)
   }
   if(req.url==='/printer-inventory')return send(res,200,farm.inventory(await body(req,131072)))
+  if(req.url==='/managed-printers')return send(res,200,farm.managedConnectors())
   const id=/^\/frame\/([a-z0-9_-]+)$/.exec(req.url)?.[1]
   if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{})
   send(res,404,{})
@@ -107,14 +108,18 @@ const app=createServer(safe(async(req,res)=>{
   if(path==='/api/printers'){
     if(get)return send(res,200,farm.list(user))
     if(user.role!=='Super Admin')return send(res,403,{})
-    const result=await farm.create(await body(req),user.name)
+    let result
+    try{result=await farm.create(await body(req,32768),user.name)}
+    catch(err){return send(res,400,{error:err.message==='INVALID_LAN_CONFIG'?'INVALID_LAN_CONFIG':'INVALID_INPUT'})}
     if(!result.ok)return send(res,409,{error:result.error})
     broadcast()
     return send(res,201,result)
   }
   if(!get&&path==='/api/printers/update'){
     if(user.role!=='Super Admin')return send(res,403,{})
-    const result=await farm.update(await body(req),user.name)
+    let result
+    try{result=await farm.update(await body(req,32768),user.name)}
+    catch(err){return send(res,400,{error:err.message==='INVALID_LAN_CONFIG'?'INVALID_LAN_CONFIG':'INVALID_INPUT'})}
     if(!result.ok)return send(res,result.error==='NOT_FOUND'?404:409,{error:result.error})
     broadcast()
     return send(res,200,result)

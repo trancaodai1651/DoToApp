@@ -1,5 +1,10 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kết nối LAN mã hóa cho Dashboard + Auto-update `main` (migration `004.sql`)
+
+- [CI 50536763489 trên main](https://github.com/trancaodai1651/DoToApp/actions/runs/50536763489) (`886b521df51b15e7a4945ada2aea72b59df6c6ac`) đạt 100% ở cả `verify` (Ubuntu Node 24, PostgreSQL 17 `TEST_DB`, migration `001..003`, 27/27 test, `tests/bootstrap.sh`, Compose, lab 2 máy, live Compose recovery stack) và `verify-windows-command-generation`.
+- Bổ sung mã hóa AES-256-GCM (`modules/printers/crypto.js`), migration `004.sql`, kiểm soát SSRF IP RFC1918, endpoint riêng `/managed-printers` và đồng bộ `apps/edge.js`: cục bộ trên Windows Node `v24.16.0` đạt cú pháp JS, 25/25 unit test (gồm vòng lặp mã hóa/giải mã, chống SSRF, ẩn `code` khỏi API trình duyệt, giữ nguyên `code` khi sửa IP/tên) và `tests/windows-commands.ps1`. 2 bài PostgreSQL chạy trên CI Ubuntu với `TEST_DB`.
+
 ## Nâng cấp UI/UX, quản lý máy in và đổi mật khẩu (nhánh `feat/printer-management-ui-password`)
 
 - Windows, Node `v24.16.0`: kiểm tra cú pháp toàn bộ tệp `.js` đạt 100%; `npm test` đạt **25/25** unit test (0 lỗi), 2 bài tích hợp PostgreSQL (`tests/database.test.js`, `tests/http.test.js`) tạm bỏ qua cục bộ do môi trường Windows hiện không chạy PostgreSQL/Docker daemon (cần chạy đầy đủ 27/27 trên GitHub Actions Ubuntu với `TEST_DB` PostgreSQL 17 chuyên dụng).

@@ -71,5 +71,6 @@ systemctl daemon-reload
 systemctl enable --now doto-auto-update.time
 echo "Installed and enabled doto-auto-update.timer for dotoaicloud$role ($schedule)"
 if [[ "$run_now" == "true" ]]; then
-  systemctl start doto-auto-update.service
+  echo "Running initial CI-gated sync for dotoaicloud$role..."
+  /usr/bin/python3 "$dest/scripts/bootstrap/auto-update.py" "$role"
 fi

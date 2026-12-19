@@ -7,7 +7,7 @@ export class Bambu extends Connector {
     const c=this.config, topic='device/'+c.serial+'/report'
     const client=this.client=mqtt.connect({
       protocol:'mqtts',host:c.host,port:8883,username:'bblp',password:c.code,
-      ca:readFileSync(c.ca),servername:c.serverName,rejectUnauthorized:true,
+      ca:typeof c.ca==='string'&&c.ca.includes('-----BEGIN CERTIFICATE-----')?Buffer.from(c.ca,'utf8'):readFileSync(c.ca),servername:c.serverName,rejectUnauthorized:true,
       clean:true,reconnectPeriod:10000,connectTimeout:7000,resubscribe:false
     })
     let last={}

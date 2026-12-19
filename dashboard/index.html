@@ -167,11 +167,91 @@
     </div>
 
     <div class="tab-bar" role="tablist">
-      <button type="button" id="tab-gateway" class="tab active" role="tab" aria-selected="true" data-t="tabGateway"></button>
-      <button type="button" id="tab-manual" class="tab" role="tab" aria-selected="false" data-t="tabManual"></button>
+      <button type="button" id="tab-manual" class="tab active" role="tab" aria-selected="true" data-t="tabManual"></button>
+      <button type="button" id="tab-gateway" class="tab" role="tab" aria-selected="false" data-t="tabGateway"></button>
     </div>
 
-    <div id="panel-gateway" class="tab-panel">
+    <div id="panel-manual" class="tab-panel">
+      <p class="helper-text" data-t="manualHelp"></p>
+      <form id="manual-form" class="inline-form">
+        <div class="grid-two">
+          <label class="field">
+            <span data-t="printerName"></span>
+            <input id="manual-name" name="name" type="text" maxlength="120" required>
+          </label>
+          <label class="field">
+            <span data-t="printerId"></span>
+            <input id="manual-id" name="id" type="text" maxlength="48" pattern="[a-z0-9_\-]{1,48}">
+            <small class="field-hint" data-t="printerIdHint"></small>
+          </label>
+        </div>
+        <div class="grid-two">
+          <label class="field">
+            <span data-t="brand"></span>
+            <select id="manual-model" name="model" required>
+              <option value="Creator 5 Pro">Flashforge Creator 5 Pro</option>
+              <option value="Creator 5">Flashforge Creator 5</option>
+              <option value="A1">Bambu Lab A1</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-t="printerGroup"></span>
+            <input id="manual-group" name="group" type="text" maxlength="120" list="group-suggestions">
+          </label>
+        </div>
+
+        <fieldset class="lan-fieldset">
+          <legend data-t="lanSectionTitle"></legend>
+          <p class="field-hint" data-t="lanSectionHint"></p>
+          <div class="grid-two">
+            <label class="field">
+              <span data-t="lanHost"></span>
+              <input id="manual-host" name="host" type="text" inputmode="decimal" autocomplete="off">
+            </label>
+            <label class="field">
+              <span data-t="lanSerial"></span>
+              <input id="manual-serial" name="serial" type="text" maxlength="64" autocomplete="off">
+            </label>
+          </div>
+          <label class="field">
+            <span data-t="lanCode"></span>
+            <div class="password-wrap">
+              <input id="manual-code" name="code" type="password" maxlength="128" autocomplete="off">
+              <button type="button" class="btn-eye" data-toggle-for="manual-code" aria-label="Toggle code">👁</button>
+            </div>
+          </label>
+          <div id="manual-a1-fields" class="grid-two" hidden>
+            <label class="field">
+              <span data-t="lanCa"></span>
+              <input id="manual-ca" name="ca" type="text" autocomplete="off">
+            </label>
+            <label class="field">
+              <span data-t="lanServerName"></span>
+              <input id="manual-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
+            </label>
+          </div>
+        </fieldset>
+
+        <label class="checkbox-field">
+          <input id="manual-camera" name="camera" type="checkbox">
+          <span id="manual-camera-label" data-t="cameraOption"></span>
+        </label>
+        <p class="security-note" data-t="lanSecurityNote"></p>
+        <div class="form-actions">
+          <button id="manual-submit" class="primary" data-t="createPrinter"></button>
+        </div>
+      </form>
+      <p id="manual-status" class="status-banner" role="status"></p>
+      <details id="manual-snippet-box" class="snippet-box" hidden>
+        <summary class="snippet-header">
+          <strong data-t="gatewaySnippetTitle"></strong>
+          <button type="button" id="copy-manual-snippet" class="btn-ghost" data-t="copyJson"></button>
+        </summary>
+        <pre id="manual-snippet"></pre>
+      </details>
+    </div>
+
+    <div id="panel-gateway" class="tab-panel" hidden>
       <p class="helper-text" data-t="enrollmentHelp"></p>
       <div id="gateway-cards" class="staged-list"></div>
       <form id="enrollment-form" class="inline-form">
@@ -200,53 +280,6 @@
       </form>
       <p id="enrollment-status" class="status-banner" role="status"></p>
     </div>
-
-    <div id="panel-manual" class="tab-panel" hidden>
-      <p class="helper-text" data-t="manualHelp"></p>
-      <form id="manual-form" class="inline-form">
-        <div class="grid-two">
-          <label class="field">
-            <span data-t="printerName"></span>
-            <input id="manual-name" name="name" type="text" maxlength="120" required>
-          </label>
-          <label class="field">
-            <span data-t="printerId"></span>
-            <input id="manual-id" name="id" type="text" maxlength="48" pattern="[a-z0-9_\-]{1,48}">
-            <small class="field-hint" data-t="printerIdHint"></small>
-          </label>
-        </div>
-        <div class="grid-two">
-          <label class="field">
-            <span data-t="brand"></span>
-            <select id="manual-model" name="model" required>
-              <option value="Creator 5 Pro">Flashforge Creator 5 Pro</option>
-              <option value="Creator 5">Flashforge Creator 5</option>
-              <option value="A1">Bambu Lab A1</option>
-            </select>
-          </label>
-          <label class="field">
-            <span data-t="printerGroup"></span>
-            <input id="manual-group" name="group" type="text" maxlength="120" list="group-suggestions">
-          </label>
-        </div>
-        <label class="checkbox-field">
-          <input id="manual-camera" name="camera" type="checkbox">
-          <span id="manual-camera-label" data-t="cameraOption"></span>
-        </label>
-        <p class="security-note" data-t="lanSecurityNote"></p>
-        <div class="form-actions">
-          <button id="manual-submit" class="primary" data-t="createPrinter"></button>
-        </div>
-      </form>
-      <p id="manual-status" class="status-banner" role="status"></p>
-      <div id="manual-snippet-box" class="snippet-box" hidden>
-        <div class="snippet-header">
-          <strong data-t="gatewaySnippetTitle"></strong>
-          <button type="button" id="copy-manual-snippet" class="btn-ghost" data-t="copyJson"></button>
-        </div>
-        <pre id="manual-snippet"></pre>
-      </div>
-    </div>
   </dialog>
 
   <dialog id="printer-editor" aria-labelledby="editor-heading">
@@ -268,6 +301,37 @@
           <input id="editor-group" name="group" type="text" maxlength="120" list="group-suggestions">
         </label>
       </div>
+      <fieldset class="lan-fieldset">
+        <legend data-t="lanSectionTitle"></legend>
+        <p id="editor-lan-hint" class="field-hint"></p>
+        <div class="grid-two">
+          <label class="field">
+            <span data-t="lanHost"></span>
+            <input id="editor-host" name="host" type="text" inputmode="decimal" autocomplete="off">
+          </label>
+          <label class="field">
+            <span data-t="lanSerial"></span>
+            <input id="editor-serial" name="serial" type="text" maxlength="64" autocomplete="off">
+          </label>
+        </div>
+        <label class="field">
+          <span data-t="lanCodeEdit"></span>
+          <div class="password-wrap">
+            <input id="editor-code" name="code" type="password" maxlength="128" autocomplete="off">
+            <button type="button" class="btn-eye" data-toggle-for="editor-code" aria-label="Toggle code">👁</button>
+          </div>
+        </label>
+        <div id="editor-a1-fields" class="grid-two" hidden>
+          <label class="field">
+            <span data-t="lanCa"></span>
+            <input id="editor-ca" name="ca" type="text" autocomplete="off">
+          </label>
+          <label class="field">
+            <span data-t="lanServerName"></span>
+            <input id="editor-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
+          </label>
+        </div>
+      </fieldset>
       <label class="checkbox-field">
         <input id="editor-camera" name="camera" type="checkbox">
         <span id="editor-camera-label" data-t="cameraOption"></span>
@@ -277,13 +341,13 @@
       </div>
     </form>
     <p id="editor-status" class="status-banner" role="status"></p>
-    <div class="snippet-box">
-      <div class="snippet-header">
+    <details class="snippet-box">
+      <summary class="snippet-header">
         <strong data-t="gatewaySnippetTitle"></strong>
         <button type="button" id="copy-editor-snippet" class="btn-ghost" data-t="copyJson"></button>
-      </div>
+      </summary>
       <pre id="editor-snippet"></pre>
-    </div>
+    </details>
     <div class="danger-zone">
       <div>
         <strong data-t="archivePrinter"></strong>

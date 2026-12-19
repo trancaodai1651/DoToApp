@@ -196,7 +196,7 @@ with TemporaryDirectory() as d:
     with patch.object(farm,'current',return_value=cur_root), \
          patch.object(auto_update,'latest_main_sha',return_value=next_sha), \
          patch.object(auto_update,'verify_main_ci',return_value=(True,'https://ci.invalid/1')), \
-         patch.object(farm,'network',return_value=('central.invalid.ts.net','100.64.0.1')), \
+         patch.object(auto_update,'local_tailscale_ok',return_value=('central.invalid.ts.net','100.64.0.1')), \
          patch.object(farm,'out',return_value='yes'), \
          patch.object(auto_update,'ensure_checkout',return_value=next_root), \
          patch.object(farm,'ops') as ops_cmd, \

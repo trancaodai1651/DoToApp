@@ -10,7 +10,7 @@ test('TC14 replay idempotency, printer lifecycle and account credentials on disp
   const db=new pg.Client({connectionString:process.env.TEST_DB})
   await db.connect()
   try{
-    for(const file of ['001.sql','002.sql','003.sql']){
+    for(const file of ['001.sql','002.sql','003.sql','004.sql']){
       const sql=readFileSync(new URL('../database/'+file,import.meta.url),'utf8')
       await db.query(sql)
       await db.query(sql)
@@ -26,12 +26,14 @@ test('TC14 replay idempotency, printer lifecycle and account credentials on disp
     assert.equal((await repo.latest(id))[0].at,2000)
 
     const managedId='db-'+randomBytes(6).toString('hex')
-    const created=await repo.create({id:managedId,name:'Lab Pro',model:'Creator 5 Pro',group:'Bay 1',camera:true},'tester')
+    const created=await repo.create({id:managedId,name:'Lab Pro',model:'Creator 5 Pro',group:'Bay 1',camera:true,lan_config_enc:'v1.dummy.tag.ct'},'tester')
     assert.equal(created.id,managedId)
+    assert.equal(created.lan_config_enc,'v1.dummy.tag.ct')
     assert.equal(await repo.create({id:managedId,name:'Dup',model:'Creator 5 Pro',group:'',camera:false},'tester'),undefined)
-    const updated=await repo.update({id:managedId,name:'Lab Pro 2',group:'Bay 2',camera:false},'tester')
+    const updated=await repo.update({id:managedId,name:'Lab Pro 2',group:'Bay 2',camera:false,lan_config_enc:'v1.dummy2.tag.ct'},'tester')
     assert.equal(updated.name,'Lab Pro 2')
     assert.equal(updated.camera,false)
+    assert.equal(updated.lan_config_enc,'v1.dummy2.tag.ct')
     assert.equal(await repo.remove(managedId,'tester'),true)
     const restored=await repo.create({id:managedId,name:'Lab Pro Restored',model:'Creator 5 Pro',group:'Bay 3',camera:true},'tester')
     assert.equal(restored.name,'Lab Pro Restored')

@@ -2,18 +2,20 @@ import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
-import {enrollmentMetadata} from '../modules/printers/model.js'
+import {enrollmentMetadata,validateLanConfig} from '../modules/printers/model.js'
 import {Bambu,Flashforge} from '../connectors/lan.js'
 import {CameraHub} from '../modules/camera/hub.js'
 import {mjpeg} from '../modules/camera/mjpeg.js'
 const cfg=loadConfig(true)
 const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
-const cameras=new CameraHub((id,signal)=>mjpeg(cfg.devices.find(d=>d.id===id),signal))
+const connected=new Map()
+const managedFingerprints=new Map()
+const cameras=new CameraHub((id,signal)=>mjpeg(connected.get(id)?.config||cfg.devices.find(d=>d.id===id),signal))
 const monitor=new Monitor()
 const last=new Map()
+const staticIds=new Set(cfg.devices.map(d=>d.id))
 const staged=cfg.devices.filter(d=>d.enrollFromDashboard===true)
 const inventory=staged.map(enrollmentMetadata)
-const connected=new Map()
 async function connect(d){
   if(connected.has(d.id))return
   const connector=new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
@@ -38,6 +40,7 @@ async function disconnect(id){
   const connector=connected.get(id)
   if(!connector)return
   connected.delete(id)
+  managedFingerprints.delete(id)
   last.delete(id)
   try{await connector.disconnect()}catch{}
 }
@@ -53,6 +56,34 @@ async function syncEnrollment(){
     }
   }catch{console.warn('Printer enrollment sync delayed')}
   setTimeout(syncEnrollment,5000)
+}
+async function syncManaged(){
+  try{
+    const {devices}=await post('/managed-printers','{}')
+    const wanted=new Set()
+    if(Array.isArray(devices)){
+      for(const raw of devices){
+        if(!raw||staticIds.has(raw.id))continue
+        try{
+          const meta=enrollmentMetadata(raw)
+          const lan=validateLanConfig(raw,meta.model)
+          if(!lan)continue
+          const device={...meta,...lan}
+          const fp=JSON.stringify([device.model,device.host,device.serial,device.code,device.ca||'',device.serverName||'',device.camera])
+          wanted.add(device.id)
+          if(managedFingerprints.get(device.id)!==fp){
+            if(connected.has(device.id))await disconnect(device.id)
+            await connect(device)
+            managedFingerprints.set(device.id,fp)
+          }
+        }catch{console.warn('Skipped invalid managed printer config')}
+      }
+    }
+    for(const id of [...managedFingerprints.keys()]){
+      if(!wanted.has(id))await disconnect(id)
+    }
+  }catch{console.warn('Managed printer sync delayed')}
+  setTimeout(syncManaged,5000)
 }
 async function sync(){
   let delay=2000
@@ -83,6 +114,7 @@ async function sync(){
 setInterval(()=>cameras.prune(),2000)
 void sync()
 if(staged.length)void syncEnrollment()
+void syncManaged()
 
 const beat=()=>writeFileSync('/data/beat',String(Date.now()))
 beat()

@@ -10,8 +10,8 @@
 | GET /api/printer-enrollment | Super Admin | Danh sách máy chờ do Gateway gửi gần đây |
 | POST /api/printer-enrollment | Super Admin, JSON và Origin | Xác nhận ID đã được Gateway gửi (hỗ trợ tùy chỉnh `name`, `group`, `camera`; từ chối trường bí mật LAN). Gửi lại cùng ID trả 200. ID không khả dụng trả 409 |
 | GET /api/printers | Phiên | Danh sách trong phạm vi (kèm `managed`, `cameraEnabled`) |
-| POST /api/printers | Super Admin, JSON và Origin | Tạo metadata máy in mới do Dashboard quản lý (`id` tùy chọn, tự sinh từ `name`, `model`, `group`, `camera`). Từ chối trường bí mật LAN bằng 400, trùng ID trả 409, tạo thành công trả 201 |
-| POST /api/printers/update | Super Admin, JSON và Origin | Cập nhật `name`, `group`, `camera` cho máy do Dashboard quản lý. Máy cấu hình tĩnh trả 409 (`CONFIG_MANAGED`), không tìm thấy trả 404 |
+| POST /api/printers | Super Admin, JSON và Origin | Tạo máy in do Dashboard quản lý (`id` tùy chọn, `name`, `model`, `group`, `camera`, cùng tùy chọn thông số LAN `host` RFC1918, `serial`, `code`, và `ca`/`serverName` với A1 được mã hóa AES-256-GCM). IP ngoài LAN/thiếu thông số LAN trả 400 (`INVALID_LAN_CONFIG`), trùng ID trả 409, tạo thành công trả 201 (không trả ngược `code`) |
+| POST /api/printers/update | Super Admin, JSON và Origin | Cập nhật `name`, `group`, `camera` và tùy chọn cập nhật thông số LAN (để trống `code` sẽ giữ nguyên mã đã mã hóa). Máy cấu hình tĩnh trả 409 (`CONFIG_MANAGED`), không tìm thấy trả 404 |
 | POST /api/printers/delete | Super Admin, JSON và Origin | Ẩn (`enabled = false`) máy do Dashboard quản lý, giữ nguyên lịch sử sự kiện cũ. Máy cấu hình tĩnh trả 409 (`CONFIG_MANAGED`), không tìm thấy trả 404 |
 | GET /api/printers/{id}/history | Quyền đọc máy | Tối đa 100 mẫu, mới nhất trước |
 | GET /camera/{id} | Quyền máy và camera | JPEG, 202 chờ ảnh hoặc 403 |
@@ -21,6 +21,7 @@
 | POST /api/production | Như GET, Origin và JSON | kind spool, batch, schedule hoặc finish. UUID dùng cho lô và lịch. |
 | POST /ingest | Chỉ cổng riêng, Bearer | Mảng tối đa 100 cặp uuid, point. Trả ids và wanted. |
 | POST /printer-inventory | Chỉ cổng riêng, Bearer | Metadata tối đa 100 máy chờ. Trả ID máy đã được xác nhận để Gateway bắt đầu thu trạng thái. |
+| POST /managed-printers | Chỉ cổng riêng, Bearer | Trả danh sách máy do Dashboard quản lý có cấu hình LAN mã hóa để `dotoaicloud02` tự động kết nối/ngắt kết nối trong LAN. Bị chặn 404 trên Nginx công khai. |
 | POST /frame/{id} | Chỉ cổng riêng, Bearer, JPEG | Chỉ nhận ảnh đang được yêu cầu, tối đa 2 MiB |
 
 Lỗi đầu vào trả 400. Đọc cookie chỉ tại server. Kiểm thử ví dụ HTTP trong tests/http.test.js.

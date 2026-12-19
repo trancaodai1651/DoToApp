@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {randomBytes} from 'node:crypto'
 import {Farm} from '../modules/printers/service.js'
+import {encryptLanConfig,decryptLanConfig} from '../modules/printers/crypto.js'
 import {slugifyPrinterId} from '../modules/printers/model.js'
 test('TC04/14/17/26 restrict telemetry, deduplicate replay and protect camera',async()=>{
  const seen=new Set()
@@ -44,8 +46,14 @@ test('printer enrollment expires stale offers and loads saved printers on restar
  assert.equal(restarted.list({role:'Viewer',groups:[],printers:[]}).length,0)
  assert.equal(restarted.list({role:'Viewer',groups:['Lab'],printers:[]})[0].camera,false)
 })
-test('dashboard-managed printer create, update, remove, overrides and secret guards',async()=>{
+test('dashboard-managed printer create, encrypted LAN sync, update, remove and SSRF guards',async()=>{
  assert.equal(slugifyPrinterId('Máy In Kệ Đỏ 01'), 'may-in-ke-do-01')
+ const key=randomBytes(32).toString('hex')
+ const blob=encryptLanConfig(key,{host:'192.168.1.50',serial:'SN1234',code:'99887766'})
+ assert.equal(blob.includes('99887766'),false)
+ assert.deepEqual(decryptLanConfig(key,blob),{host:'192.168.1.50',serial:'SN1234',code:'99887766'})
+ assert.throws(()=>decryptLanConfig(key,blob.slice(0,-2)+'00'))
+
  const store=new Map()
  const repo={
   async register(){},
@@ -56,33 +64,55 @@ test('dashboard-managed printer create, update, remove, overrides and secret gua
   async update(device){const cur=store.get(device.id);if(!cur)return undefined;const next={...cur,...device};store.set(device.id,next);return next},
   async remove(id){return store.delete(id)}
  }
- const farm=new Farm({devices:[{id:'static-1',name:'Static',model:'A1',group:'Core'}]},repo)
+ const cfg={key,devices:[{id:'static-1',name:'Static',model:'A1',group:'Core'}]}
+ const farm=new Farm(cfg,repo)
  await farm.init()
  const admin={role:'Super Admin',groups:[],printers:[],camera:true}
+ const viewer={role:'Viewer',groups:['Zone B'],printers:[],camera:false}
 
- await assert.rejects(()=>farm.create({name:'Bad',model:'A1',host:'192.168.1.50'},'admin'),/LAN_SECRETS_FORBIDDEN/)
+ for(const badHost of ['8.8.8.8','127.0.0.1','169.254.169.254','localhost']){
+  await assert.rejects(()=>farm.create({name:'Bad',model:'Creator 5 Pro',host:badHost,serial:'SN1234',code:'12345678'},'admin'),/INVALID_LAN_CONFIG/)
+ }
  const created=await farm.create({name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:true},'admin')
  assert.equal(created.ok,true)
  assert.equal(created.printer.id,'may-ke-a1')
  assert.equal(created.printer.camera,false)
+ assert.equal(created.printer.hasLanConfig,false)
  assert.equal((await farm.create({id:'may-ke-a1',name:'Dup',model:'A1'},'admin')).error,'PRINTER_EXISTS')
 
- const pro=await farm.create({id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true},'admin')
+ const pro=await farm.create({id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'},'admin')
  assert.equal(pro.ok,true)
  assert.equal(pro.printer.camera,true)
- assert.equal(farm.list(admin).find(p=>p.id==='pro-01').managed,true)
- assert.equal(farm.list(admin).find(p=>p.id==='static-1').managed,false)
+ assert.equal(pro.printer.hasLanConfig,true)
+ assert.equal(pro.printer.lanHost,'192.168.1.50')
+ assert.equal('code' in pro.printer,false)
+ assert.equal(store.get('pro-01').lan_config_enc.includes('check-9999'),false)
+
+ const adminRow=farm.list(admin).find(p=>p.id==='pro-01')
+ const viewerRow=farm.list(viewer).find(p=>p.id==='pro-01')
+ assert.equal(adminRow.lanHost,'192.168.1.50')
+ assert.equal('code' in adminRow,false)
+ assert.equal('lanHost' in viewerRow,false)
+ assert.deepEqual(farm.managedConnectors().devices,[{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'}])
+
+ // Restart loads encrypted LAN config cleanly
+ const restarted=new Farm(cfg,repo)
+ await restarted.init()
+ assert.equal(restarted.managedConnectors().devices[0].code,'check-9999')
 
  assert.equal((await farm.update({id:'static-1',name:'Nope',group:'',camera:false},'admin')).error,'CONFIG_MANAGED')
  assert.equal((await farm.update({id:'missing',name:'Nope',group:'',camera:false},'admin')).error,'NOT_FOUND')
- const updated=await farm.update({id:'pro-01',name:'Pro 01 Renamed',group:'Zone C',camera:false},'admin')
+ // Updating host while leaving code blank preserves existing encrypted code
+ const updated=await farm.update({id:'pro-01',name:'Pro 01 Renamed',group:'Zone C',camera:false,host:'192.168.1.55',serial:'FFPRO001',code:''},'admin')
  assert.equal(updated.ok,true)
- assert.equal(updated.printer.name,'Pro 01 Renamed')
- assert.equal(updated.printer.camera,false)
+ assert.equal(updated.printer.lanHost,'192.168.1.55')
+ assert.equal(farm.managedConnectors().devices[0].host,'192.168.1.55')
+ assert.equal(farm.managedConnectors().devices[0].code,'check-9999')
 
  assert.equal((await farm.remove('static-1','admin')).error,'CONFIG_MANAGED')
  assert.equal((await farm.remove('pro-01','admin')).ok,true)
  assert.equal(farm.devices.has('pro-01'),false)
+ assert.equal(farm.managedConnectors().devices.length,0)
  assert.deepEqual(farm.inventory([{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true}],2000),{active:[]})
 
  assert.equal(await farm.enroll('pro-01','admin',2001,{name:'Gateway Pro',group:'Bay 2',camera:true}),true)

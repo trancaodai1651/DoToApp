@@ -57,6 +57,15 @@ def edge_target_port():
     return parsed.port or (443 if parsed.scheme == 'https' else 80)
 
 
+def local_tailscale_ok(role):
+    state = json.loads(farm.out('tailscale', 'status', '--json'))
+    me = state['Self']
+    farm.check(state['BackendState'] == 'Running' and me['HostName'] == 'dotoaicloud' + role, 'Wrong Tailscale host')
+    if role == '02':
+        return farm.network('02')
+    return me['DNSName'].rstrip('.'), next(x for x in me['TailscaleIPs'] if ':' not in x)
+
+
 def sync_once(role):
     farm.role = role
     farm.envpath = farm.ETC / ('server' + role + '.env')
@@ -70,7 +79,7 @@ def sync_once(role):
         print('Deferred', role, detail, flush=True)
         return False
     print('Verified main CI', target, detail, flush=True)
-    name, _ = farm.network(role)
+    name, _ = local_tailscale_ok(role)
     farm.check(farm.out('timedatectl', 'show', '-p', 'NTPSynchronized', '--value') == 'yes', 'Synchronize clock first')
     if role == '02':
         with socket.create_connection((name, edge_target_port()), timeout=8):

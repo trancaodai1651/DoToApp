@@ -24,19 +24,31 @@ const vocabulary={
  pwdHintStrong:['Độ dài tốt (≥ 12 ký tự)','Strong length (12+ chars)'],
  close:['Đóng','Close'],refresh:['Làm mới','Refresh'],loading:['Đang tải…','Loading…'],
  addPrinter:['Thêm máy in','Add printer'],
- addPrinterSubtitle:['Duyệt máy đã chuẩn bị trên Gateway hoặc đăng ký mới trên Dashboard.','Enroll a Gateway-staged printer or register metadata directly.'],
- tabGateway:['Từ Gateway','From Gateway'],tabManual:['Đăng ký thủ công','Manual registration'],
+ addPrinterSubtitle:['Nhập IP LAN, Serial và Check Code để dotoaicloud02 tự kết nối máy in, hoặc duyệt máy đã chuẩn bị sẵn.','Enter LAN IP, Serial & Check Code for dotoaicloud02 auto-connect, or approve staged printers.'],
+ tabGateway:['Từ Gateway (staged)','From Gateway (staged)'],tabManual:['Thêm máy in (LAN)','Add printer (LAN)'],
  gatewayPrinter:['Máy in đã chuẩn bị trên Gateway','Printer prepared on the Gateway'],
- enrollmentHelp:['Chuẩn bị cấu hình LAN trên Gateway (enrollFromDashboard: true) rồi chọn máy để duyệt tại đây.','Prepare LAN settings on the Gateway (enrollFromDashboard: true), then approve the printer here.'],
- manualHelp:['Đăng ký tên, dòng máy và nhóm trên Central. Sau đó thêm cấu hình LAN tương ứng trên Gateway 02 để nhận dữ liệu.','Register display metadata on Central. Then add matching LAN settings on Gateway 02 to stream telemetry.'],
- lanSecurityNote:['Thông tin LAN (IP, Serial, Check Code, chứng chỉ CA) chỉ lưu trên Gateway 02, không gửi lên Central.','LAN credentials (IP, Serial, Check Code, CA certs) stay exclusively on Gateway 02 and are never sent to Central.'],
+ enrollmentHelp:['Nếu bạn đã khai báo sẵn máy trên server02.json với enrollFromDashboard: true, chọn máy để duyệt tại đây.','If you pre-staged a printer in server02.json with enrollFromDashboard: true, approve it here.'],
+ manualHelp:['Điền thông tin máy in và thông số LAN. dotoaicloud02 (cùng lớp mạng LAN) sẽ tự động nhận cấu hình qua Tailscale và kết nối máy in trong vài giây.','Fill in printer info and LAN credentials. dotoaicloud02 (same LAN) will automatically pull the config over Tailscale and connect within seconds.'],
+ lanSectionTitle:['Kết nối mạng LAN qua dotoaicloud02','LAN connection via dotoaicloud02'],
+ lanSectionHint:['Nhập IP LAN nội bộ (192.168.x.x / 10.x.x.x / 172.16-31.x.x), Serial và Check Code / LAN Access Code trên màn hình máy in.','Enter private LAN IP (192.168.x.x / 10.x.x.x / 172.16-31.x.x), Serial and Check Code / LAN Access Code from the printer screen.'],
+ lanEditSaved:['Đã lưu cấu hình LAN mã hóa. Bạn có thể sửa IP/Serial hoặc để trống Mã kết nối nếu muốn giữ nguyên mã cũ.','Encrypted LAN credentials saved. You can update IP/Serial, or leave Access Code blank to keep the existing code.'],
+ lanEditEmpty:['Chưa có thông số LAN trên Central. Nhập IP, Serial và Mã kết nối để dotoaicloud02 tự kết nối.','No LAN credentials stored yet. Enter IP, Serial and Access Code for dotoaicloud02 auto-connect.'],
+ lanHost:['Địa chỉ IP LAN','LAN IP address'],
+ lanSerial:['Số Serial (SN)','Serial number (SN)'],
+ lanCode:['Mã kết nối (Check Code / Access Code)','Check Code / LAN Access Code'],
+ lanCodeEdit:['Mã kết nối mới (để trống nếu giữ nguyên)','New Check / Access Code (leave blank to keep)'],
+ lanCa:['Chứng chỉ CA (/certs/... hoặc dán PEM)','CA cert (/certs/... or paste PEM)'],
+ lanServerName:['TLS Server Name (mặc định theo Serial)','TLS Server Name (defaults to Serial)'],
+ lanSecurityNote:['Mã kết nối được mã hóa AES-256-GCM lưu trên Central, không hiển thị lại ra trình duyệt và chỉ gửi qua đường riêng Tailscale tới dotoaicloud02.','Credentials are encrypted with AES-256-GCM on Central, never exposed back to browsers, and synced privately over Tailscale to dotoaicloud02.'],
+ invalidLanConfig:['Thông số LAN chưa hợp lệ: cần IP nội bộ (192.168.x / 10.x / 172.16-31.x), Serial (4-64 ký tự) và Mã kết nối (Bambu A1 cần thêm CA).','Invalid LAN settings: requires private IPv4 (192.168.x / 10.x / 172.16-31.x), Serial (4-64 chars) and Access Code (Bambu A1 also requires CA).'],
+ printerCreatedLan:['Đã thêm máy in và đồng bộ cấu hình LAN tới dotoaicloud02. Dữ liệu sẽ hiện sau vài giây.','Printer added and synced to dotoaicloud02. Readings will appear shortly.'],
  printerName:['Tên máy in','Printer name'],printerId:['Mã máy (ID)','Printer ID'],
  printerIdHint:['Tự tạo từ tên máy (chữ thường, số, - hoặc _)','Auto-generated from name (lowercase, digits, - or _)'],
  printerGroup:['Nhóm / Khu vực','Group / Zone'],
  cameraOption:['Bật camera MJPEG','Enable MJPEG camera'],
  cameraUnsupportedA1:['Bambu Lab A1 chưa hỗ trợ luồng camera','Bambu Lab A1 camera stream is not supported yet'],
  confirmAdd:['Xác nhận thêm','Confirm & add'],
- createPrinter:['Tạo máy in','Create printer'],
+ createPrinter:['Thêm & kết nối máy in','Add & connect printer'],
  editPrinter:['Chỉnh sửa máy in','Edit printer'],
  edit:['Sửa','Edit'],
  archivePrinter:['Ẩn máy khỏi Dashboard','Remove from Dashboard'],
@@ -160,6 +172,14 @@ function translate(){
  $('search').placeholder=t('search')
  $('manual-name').placeholder=lang?'e.g. Creator Pro 01':'VD: Creator Pro 01'
  $('manual-group').placeholder=lang?'e.g. Shelf A':'VD: Kệ A'
+ $('manual-host').placeholder='192.168.1.50'
+ $('manual-serial').placeholder='SN12345678'
+ $('manual-code').placeholder=lang?'8-digit code on printer LCD':'Mã kết nối trên màn hình máy in'
+ $('manual-ca').placeholder='/certs/bambu-a1.crt'
+ $('editor-host').placeholder='192.168.1.50'
+ $('editor-serial').placeholder='SN12345678'
+ $('editor-code').placeholder=lang?'Leave blank to keep existing code':'Để trống nếu giữ nguyên mã cũ'
+ $('editor-ca').placeholder='/certs/bambu-a1.crt'
  $('enrollment-group').placeholder=lang?'e.g. Shelf A':'VD: Kệ A'
  options('state',Object.keys(vocabulary).filter(k=>k===k.toUpperCase()&&!k.includes('_')),true)
  updateCameraOptionState('manual',$('manual-model').value)
@@ -200,6 +220,8 @@ function detail(p){
   printerId:p.id,
   brand:p.model,
   printerGroup:p.group||'—',
+  ...(p.lanHost?{lanHost:p.lanHost}:{}),
+  ...(p.lanSerial?{lanSerial:p.lanSerial}:{}),
   state:t(p.state),
   file:p.job||t('PRINT_NO_JOB'),
   layer:p.layer!=null||p.layers!=null?fmt(p.layer)+' / '+fmt(p.layers):'—',
@@ -361,7 +383,8 @@ function render(){
   titleBlock.append(node('h2',p.name))
   const meta=node('div','','card-meta')
   meta.append(node('span',[p.model,p.group].filter(Boolean).join(' · ')))
-  if(p.managed)meta.append(node('span',t('MANAGED_TAG'),'mini-badge'))
+  if(p.lanHost)meta.append(node('span','LAN '+p.lanHost,'mini-badge'))
+  else if(p.managed)meta.append(node('span',t('MANAGED_TAG'),'mini-badge'))
   titleBlock.append(meta)
   titleRow.append(pin,titleBlock)
 
@@ -673,6 +696,8 @@ $('tab-manual').onclick=()=>switchAddTab('manual')
 function updateCameraOptionState(prefix,model){
  const box=$(prefix+'-camera')
  const label=$(prefix+'-camera-label')
+ const a1Fields=$(prefix+'-a1-fields')
+ if(a1Fields)a1Fields.hidden=model!=='A1'
  if(!box)return
  const unsupported=model==='A1'
  box.disabled=unsupported
@@ -758,7 +783,7 @@ async function updateEnrollment(payload){
  }
 }
 
-function openAddPrinter(defaultTab='gateway'){
+function openAddPrinter(defaultTab='manual'){
  $('manual-form').reset()
  manualIdTouched=false
  updateCameraOptionState('manual',$('manual-model').value)
@@ -769,7 +794,7 @@ function openAddPrinter(defaultTab='gateway'){
  void updateEnrollment()
 }
 
-$('add-printer').onclick=()=>openAddPrinter('gateway')
+$('add-printer').onclick=()=>openAddPrinter('manual')
 $('enrollment-close').onclick=()=>$('enrollment').close()
 $('enrollment').onclose=()=>{
  if(!$('enrollment').open){enrollmentRequest?.abort();enrollmentRequest=null}
@@ -808,26 +833,37 @@ $('manual-form').onsubmit=async e=>{
  const model=$('manual-model').value
  const group=$('manual-group').value.trim()
  const camera=$('manual-camera').checked&&model!=='A1'
+ const host=$('manual-host').value.trim()
+ const serial=$('manual-serial').value.trim()
+ const code=$('manual-code').value
+ const ca=$('manual-ca').value.trim()
+ const serverName=$('manual-servername').value.trim()
  if(!name||(id&&!/^[a-z0-9_-]{1,48}$/.test(id)))return setBanner('manual-status','invalidPrinterInput','bad')
+ const hasLan=Boolean(host||serial||code||ca||serverName)
  const submit=$('manual-submit')
  submit.disabled=true
  setBanner('manual-status','loading')
  try{
+  const body={id,name,model,group,camera,...(hasLan?{host,serial,code,...(model==='A1'?{ca,serverName}:{})}:{})}
   const r=await fetch('/api/printers',{
    method:'POST',
    headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({id,name,model,group,camera})
+   body:JSON.stringify(body)
   })
   if(r.status===401)return end()
   if(r.status===409)return setBanner('manual-status','printerExists','bad')
-  if(r.status===400)return setBanner('manual-status','invalidPrinterInput','bad')
+  if(r.status===400){
+   const err=await r.json().catch(()=>({}))
+   return setBanner('manual-status',err.error==='INVALID_LAN_CONFIG'?'invalidLanConfig':'invalidPrinterInput','bad')
+  }
   if(!r.ok)throw Error()
   const {printer}=await r.json()
-  setBanner('manual-status','printerCreated','ok')
-  toast('printerCreated','ok')
+  const msgKey=printer.hasLanConfig?'printerCreatedLan':'printerCreated'
+  setBanner('manual-status',msgKey,'ok')
+  toast(msgKey,'ok')
   void refreshPrinters()
   $('manual-snippet').textContent=gatewaySnippet({...printer,cameraEnabled:printer.camera})
-  $('manual-snippet-box').hidden=false
+  $('manual-snippet-box').hidden=printer.hasLanConfig
   $('manual-form').reset()
   manualIdTouched=false
   updateCameraOptionState('manual',$('manual-model').value)
@@ -853,6 +889,12 @@ function openPrinterEditor(p){
  $('editor-meta').textContent=[p.id,p.model].join(' · ')
  $('editor-name').value=p.name
  $('editor-group').value=p.group||''
+ $('editor-host').value=p.lanHost||''
+ $('editor-serial').value=p.lanSerial||''
+ $('editor-code').value=''
+ $('editor-ca').value=''
+ $('editor-servername').value=''
+ $('editor-lan-hint').textContent=t(p.hasLanConfig?'lanEditSaved':'lanEditEmpty')
  $('editor-camera').checked=Boolean(p.cameraEnabled)
  updateCameraOptionState('editor',p.model)
  $('editor-snippet').textContent=gatewaySnippet(p)
@@ -877,21 +919,37 @@ $('editor-form').onsubmit=async e=>{
  const name=$('editor-name').value.trim()
  const group=$('editor-group').value.trim()
  const camera=$('editor-camera').checked&&editingPrinter.model!=='A1'
+ const host=$('editor-host').value.trim()
+ const serial=$('editor-serial').value.trim()
+ const code=$('editor-code').value
+ const ca=$('editor-ca').value.trim()
+ const serverName=$('editor-servername').value.trim()
  if(!name)return setBanner('editor-status','invalidPrinterInput','bad')
+ const hasLan=Boolean(host||serial||code||ca||serverName)
  const btn=$('editor-save')
  btn.disabled=true
  setBanner('editor-status','loading')
  try{
+  const body={
+   id:editingPrinter.id,name,group,camera,
+   ...(hasLan?{host,serial,code,...(editingPrinter.model==='A1'?{ca,serverName}:{})}:{})
+  }
   const r=await fetch('/api/printers/update',{
    method:'POST',
    headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({id:editingPrinter.id,name,group,camera})
+   body:JSON.stringify(body)
   })
   if(r.status===401)return end()
   if(r.status===409)return setBanner('editor-status','configManaged','bad')
+  if(r.status===400){
+   const err=await r.json().catch(()=>({}))
+   return setBanner('editor-status',err.error==='INVALID_LAN_CONFIG'?'invalidLanConfig':'invalidPrinterInput','bad')
+  }
   if(!r.ok)throw Error()
   const {printer}=await r.json()
   editingPrinter={...editingPrinter,...printer,cameraEnabled:printer.camera}
+  $('editor-code').value=''
+  $('editor-lan-hint').textContent=t(editingPrinter.hasLanConfig?'lanEditSaved':'lanEditEmpty')
   $('editor-snippet').textContent=gatewaySnippet(editingPrinter)
   setBanner('editor-status','printerUpdated','ok')
   toast('printerUpdated','ok')

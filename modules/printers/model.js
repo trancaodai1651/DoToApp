@@ -1,3 +1,4 @@
+import {isIPv4} from 'node:net'
 export const states = 'UNKNOWN OFFLINE IDLE PREPARING HEATING CALIBRATING PRINTING PAUSED FAILED CANCELLED COMPLETED MAINTENANCE'.split(' ')
 export const models = ['A1','Creator 5','Creator 5 Pro']
 export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName']
@@ -34,8 +35,35 @@ export function check(user,p,c,now) {
 export function clean(value) {
   return typeof value==='string' ? value.replace(/[\x00-\x1f]/g,'').slice(0,120) : ''
 }
+export function isPrivateIPv4(ip) {
+  return typeof ip==='string'&&isIPv4(ip)&&/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)
+}
 export function hasLanSecretFields(device) {
   return !!device&&typeof device==='object'&&LAN_SECRET_FIELDS.some(k=>k in device)
+}
+export function hasAnyLanInput(device) {
+  return !!device&&typeof device==='object'&&LAN_SECRET_FIELDS.some(k=>typeof device[k]==='string'&&device[k].trim().length>0)
+}
+export function validateLanConfig(input,model,{existing=null}={}) {
+  if(!hasAnyLanInput(input))return null
+  const host=typeof input.host==='string'?input.host.trim():''
+  const serial=typeof input.serial==='string'?input.serial.trim():''
+  const rawCode=typeof input.code==='string'?input.code:''
+  const code=rawCode||(existing?.code||'')
+  if(!isPrivateIPv4(host)||!/^[a-zA-Z0-9_-]{4,64}$/.test(serial)||!code||code.length>128||/[\x00-\x1f\x7f]/.test(code)){
+    throw Error('INVALID_LAN_CONFIG')
+  }
+  if(model==='A1'){
+    const rawCa=typeof input.ca==='string'?input.ca.trim():''
+    const ca=rawCa||(existing?.ca||'')
+    const rawServer=typeof input.serverName==='string'?input.serverName.trim():''
+    const serverName=rawServer||existing?.serverName||serial
+    const validPath=/^\/certs\/[a-zA-Z0-9._-]{1,120}$/.test(ca)&&!ca.includes('..')
+    const validPem=ca.includes('-----BEGIN CERTIFICATE-----')&&ca.includes('-----END CERTIFICATE-----')&&ca.length<=16384&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ca)
+    if((!validPath&&!validPem)||!/^[a-zA-Z0-9._-]{1,120}$/.test(serverName))throw Error('INVALID_LAN_CONFIG')
+    return {host,serial,code,ca,serverName}
+  }
+  return {host,serial,code}
 }
 export function slugifyPrinterId(name) {
   return clean(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase()
@@ -48,7 +76,6 @@ export function enrollmentMetadata(device) {
 }
 export function printerMetadata(device,{allowEmptyId=false}={}) {
   if(!device||typeof device!=='object')throw Error('Invalid printer metadata')
-  if(hasLanSecretFields(device))throw Error('LAN_SECRETS_FORBIDDEN')
   const name=clean(device.name).trim()
   const rawId=typeof device.id==='string'?device.id.trim():''
   const id=rawId||(allowEmptyId?slugifyPrinterId(name):'')

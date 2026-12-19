@@ -386,6 +386,17 @@ dialog::backdrop{background:rgba(8,20,16,.58);backdrop-filter:blur(4px)}
   margin:4px 0 14px;font-size:13.5px;cursor:pointer;color:var(--ink);
 }
 .checkbox-field input[type="checkbox"]{width:17px;height:17px;margin:0;accent-color:var(--accent)}
+.lan-fieldset{
+  margin:4px 0 14px;padding:12px 14px 4px;
+  border:1px solid var(--rule-strong);border-radius:12px;
+  background:var(--surface-alt);
+}
+.lan-fieldset legend{
+  font-size:13px;font-weight:700;color:var(--ink);padding:0 6px;
+}
+.lan-fieldset>.field-hint{margin:0 0 10px}
+summary.snippet-header{cursor:pointer;list-style:none}
+summary.snippet-header::-webkit-details-marker{display:none}
 .form-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
 .strength-hint{font-size:12px;color:var(--muted);font-weight:500}
 .strength-hint.ok{color:var(--accent)}

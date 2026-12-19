@@ -1,8 +1,8 @@
 # Trạng thái triển khai
 
-## Quản lý máy in mở rộng, UI/UX và đổi mật khẩu (`feat/printer-management-ui-password`)
+## Quản lý máy in LAN mã hóa, UI/UX, đổi mật khẩu và auto-update
 
-Đã hoàn thiện mã nguồn, migration `003.sql` và bộ kiểm thử mở rộng trên nhánh `feat/printer-management-ui-password`. Cục bộ trên Windows Node `v24.16.0` đạt 25/25 unit test (2 test DB bỏ qua do không có PostgreSQL/Docker cục bộ), đạt `tests/windows-commands.ps1`, và đã xác minh toàn bộ luồng UI/UX (1280×800 light & 390×844 dark, 0 lỗi console, 0 lỗi CSP) trên preview cô lập dữ liệu giả lập. Chưa chạy CI Ubuntu có `TEST_DB`, chưa đẩy nhánh hay triển khai lên máy thật.
+Đã gộp lên `main` (vượt [CI 50536763489](https://github.com/trancaodai1651/DoToApp/actions/runs/50536763489) với 27/27 test Ubuntu + Windows) và bổ sung tiếp migration `004.sql` cho cấu hình LAN mã hóa AES-256-GCM (`host`, `serial`, `code`, `ca`, `serverName`) đồng bộ qua cổng riêng Tailscale `:8771` (`POST /managed-printers`) sang `dotoaicloud02`, đồng thời cải thiện `auto-update.py` và `install-auto-update.sh --run-now`. Chờ chạy lại CI trên commit mới và người dùng chạy lệnh cập nhật trên hai máy đích.
 
 ## Dashboard 0.1.1-rc.2
 
