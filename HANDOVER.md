@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Tự động quản lý thông tin xác thực
+
+Bộ cài [de78b8e](https://github.com/trancaodai1651/DoToApp/commit/de78b8e4ba6df9f5ed2d74097b18f9f62a9b9f95) tự sinh hai bí mật ngẫu nhiên độc lập và lưu bằng DPAPI tại thư mục ứng dụng trong LocalAppData của tài khoản Windows. Chỉ truyền nội dung qua stdin SSH tới tệp tmpfs mode 0600, kiểm tra owner và xóa khi đọc, không đưa vào đối số lệnh. Máy 02 chỉ nhận khóa ghép nối. Máy 01 nhận thêm mật khẩu dashboard ngẫu nhiên, DB password vẫn sinh tại server. Cấu hình cũ chỉ được tái sử dụng nếu khớp thông tin xác thực. Không thay mật khẩu cũ tự động. Lệnh DashboardPassword chép mật khẩu đã lưu vào clipboard cục bộ, không cần SSH. Lưu vào trình quản lý mật khẩu sau lần đăng nhập đầu, xóa clipboard sau sử dụng. Vault DPAPI gắn với tài khoản và máy Windows, không xóa khi cài lại. Không thay đổi chương trình, chính sách xác thực hoặc SHA ứng dụng đã phát hành.
+
+[CI 50526166138](https://github.com/trancaodai1651/DoToApp/actions/runs/50526166138) đạt 24/24 test Node 24, 0 lỗi, 0 bỏ qua. Windows PowerShell 5.1 kiểm tra DPAPI tạo lại và tách riêng hai bí mật mà không lưu plaintext. Linux kiểm tra Bash, tạo cấu hình từ bí mật giả, hash và đăng nhập bằng đúng ứng dụng, từ chối khóa khác và quyền file sai, xóa staged input. Compose và image đạt. Chưa xác minh truyền stdin qua phiên SSH thực, chưa triển khai máy thật hoặc tạo tunnel từ phiên Codex hiện tại.
+
 ## Sửa lỗi SSH Windows · 20/12/2026
 
 Bản sửa [060a39c](https://github.com/trancaodai1651/DoToApp/commit/060a39c8d6001ed67416d4f7d808a8e4b4dcaf82) bảo toàn biểu thức Bash `$(...)` trong bốn vị trí tạo lệnh SSH (hostname ngoài/trong sudo, Git origin và SHA). Người dùng đã clone bộ cài và SSH vào được 01 đến bước Bash, nhưng Audit bị chặn bởi lỗi cú pháp. Chưa xác minh SSH tới 02 hoặc deploy production. Môi trường Codex vẫn không khởi tạo được tiến trình Windows (CreateProcessWithLogonW 3).
