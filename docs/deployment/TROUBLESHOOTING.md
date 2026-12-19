@@ -3,6 +3,7 @@
 | Triệu chứng | Kiểm tra và hành động |
 |---|---|
 | CreateProcessWithLogonW 3 | Terminal của phiên làm việc chưa chạy. Mở Windows Terminal độc lập tại thư mục có thật, thử Get-Location, Get-Command git,ssh,tailscale và tailscale status. Dùng quy trình Ubuntu nếu còn lỗi. |
+| Bash syntax error tại `test x(hostname -s)` | Lỗi escape PowerShell trong bộ cài cũ. Cập nhật đúng commit được ghim trong WINDOWS_DEPLOYMENT.md. Kiểm tra lại Audit. |
 | SSH host key | So fingerprint với console tin cậy của đúng máy. Không tự chấp nhận khóa đã đổi. |
 | Docker inactive | Kiểm tra docker.service, containerd và workload cũ. Chỉ bật daemon sau khi xác minh ảnh hưởng. Không dọn volume. |
 | Preflight hoặc clone lỗi | Kiểm tra repo public, hạn mức GitHub, git status, NTP, ổ trống, cổng, quyền đọc JSON. Giữ thư mục khác SHA hoặc có thay đổi để đối chiếu. |

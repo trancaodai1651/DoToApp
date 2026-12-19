@@ -1,6 +1,6 @@
 """Root-owned Ubuntu deployment state. Never source env files as shell code."""
 import argparse, datetime, fcntl, getpass, hashlib, http.client, json, os, re
-import secrets, shutil, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
+import secrets, shutil, socket, sqlite3, stat, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 PIN = '85e43f4bd0838bfa07903f9e594ebb666db834b4'
@@ -139,6 +139,27 @@ def secret(label, pattern):
     check(re.fullmatch(pattern,val) and val==getpass.getpass('Confirm: '),'Invalid input or mismatch')
     return val
 
+def read_secret_file(path,owner,role,action,stage_dir=Path('/dev/shm')):
+    path=Path(path)
+    check(path.parent==stage_dir and re.fullmatch(r'doto-farm-secret\.[a-zA-Z0-9]{8}',path.name),'Invalid pairing input path')
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        info=os.fstat(fd)
+        check(stat.S_ISREG(info.st_mode) and info.st_uid==owner and info.st_mode&0o077==0 and info.st_nlink==1,'Unsafe pairing input')
+        data=os.read(fd,512)
+        check(path.lstat().st_ino==info.st_ino,'Pairing input changed')
+        path.unlink()
+    finally:
+        os.close(fd)
+    try:
+        values=json.loads(data)
+    except (ValueError,UnicodeError):
+        raise RuntimeError('Invalid installer secret payload') from None
+    required=({'pair','dashboard'} if role=='01' else {'pair'}) if action in ['prepare','install'] else {'dashboard'}
+    check(action in ['prepare','install'] or role=='01' and action in ['verify','tunnel'],'Unexpected secret input action')
+    check(isinstance(values,dict) and set(values)==required and all(isinstance(v,str) and re.fullmatch(r'[a-f0-9]{64}',v) for v in values.values()),'Invalid installer secret payload')
+    return values
+
 def central_config(key,password):
     salt = secrets.token_hex(24)
     digest = hashlib.scrypt(password.encode(),salt=salt.encode(),n=32768,r=8,p=3,maxmem=67108864,dklen=64)
@@ -149,17 +170,17 @@ def ops(root,action,*args,env=None,capture=False):
     return run('bash','scripts/ops.sh',action,role,*args,cwd=root,capture=capture,
                extra={'FARM_ENV':str(env or envpath)})
 
-def snapshot():
+def snapshot(recovery_root=None,recovery_env=None):
     dest = Path(tempfile.mkdtemp(prefix='state-'+role+'-',dir=BACK))
     paths = [ETC,BASE/'shared',HIST,Path('/etc/systemd/system')/UNIT]
     existing = [str(p.relative_to('/')) for p in paths if p.exists()]
     if existing:
         run('tar','-C','/','-cpf',dest/'private.tar',*existing)
         out('tar','-tf',dest/'private.tar')
-    if LIVE.is_symlink():
-        root = current()
-        check(ops(root,'revision',capture=True)==root.name,'Running and current differ, inspect before changing')
-        src = Path(ops(root,'backup',capture=True).splitlines()[-1])
+    if LIVE.is_symlink() or recovery_root is not None:
+        root = current() if LIVE.is_symlink() else recovery_root
+        check(ops(root,'revision',env=recovery_env,capture=True)==root.name,'Running and intended release differ, inspect before changing')
+        src = Path(ops(root,'backup',env=recovery_env,capture=True).splitlines()[-1])
         check(src.parent==BACK,'Unexpected backup path')
         run('sha256sum','-c','SHA256SUMS',cwd=src)
         if role=='02':
@@ -177,16 +198,27 @@ def configure(root,name,ip,opt):
         env = envfile(envpath)
         check(env['CONFIG_FILE']==str(cfgpath),'Review unmanaged config before adoption')
         cfg = json.loads(cfgpath.read_text())
+        supplied=getattr(opt,'secrets',None)
+        if supplied:
+            check(secrets.compare_digest(cfg['key'],supplied['pair']),'Existing pairing key differs. Keep current config; recover original credentials before retrying.')
+            if role=='01':
+                admin=next((u for u in cfg['users'] if u['name']=='admin'),None)
+                check(admin,'Existing admin account differs')
+                salt,digest=admin['hash'].split('.')
+                actual=hashlib.scrypt(supplied['dashboard'].encode(),salt=salt.encode(),n=32768,r=8,p=3,maxmem=67108864,dklen=64).hex()
+                check(secrets.compare_digest(digest,actual),'Existing dashboard password differs. Keep current configuration.')
         if role=='01':
             check(env['TAIL_IP']==ip and cfg['origin']==ORIGIN,'Address or origin changed')
         else:
             check(cfg['central']=='http://'+name+':'+str(opt.edge),'Check Edge port and MagicDNS')
     else:
         check(not cfgpath.exists() and not LIVE.is_symlink(),'Incomplete previous install')
-        key = secret('Same random 64 lowercase hex pairing key on BOTH hosts','[a-f0-9]{64}')
+        supplied=getattr(opt,'secrets',None)
+        key = supplied['pair'] if supplied else secret('Same random 64 lowercase hex pairing key on BOTH hosts','[a-f0-9]{64}')
         env = dict(CONFIG_FILE=str(cfgpath))
         if role=='01':
-            cfg = central_config(key,secret('New admin password (16-128 printable ASCII characters)','[ -~]{16,128}'))
+            password=supplied['dashboard'] if supplied else secret('New admin password (16-128 printable ASCII characters)','[ -~]{16,128}')
+            cfg = central_config(key,password)
             env.update(DB_PASSWORD=out('openssl','rand','-hex','32'),TAIL_IP=ip,
                        PROXY_PORT=str(opt.proxy),EDGE_PORT=str(opt.edge))
         else:
@@ -210,7 +242,7 @@ def cid(service):
 def bindings(service):
     return json.loads(out('docker','inspect','-f','{{json .HostConfig.PortBindings}}',cid(service))) or {}
 
-def http(port,path,expected=200,payload=None,cookie=''):
+def local_http(port,path,expected=200,payload=None,cookie=''):
     conn = http.client.HTTPConnection('127.0.0.1',port,timeout=10)
     try:
         conn.request('GET' if payload is None else 'POST',path,None if payload is None else json.dumps(payload),
@@ -222,7 +254,7 @@ def http(port,path,expected=200,payload=None,cookie=''):
     finally:
         conn.close()
 
-def verify(root,env,auth=False):
+def verify(root,env,auth=False,password=None):
     ops(root,'healthcheck',env=env)
     check(ops(root,'revision',env=env,capture=True)==root.name,'Image mismatch')
     print('Verified image',role,root.name,flush=True)
@@ -245,20 +277,20 @@ if(n)process.exit(1)
           not bindings('db'),'Check published ports')
     run('docker','exec',cid('db'),'psql','-U','farm','-d','farm','-v','ON_ERROR_STOP=1','-c','SELECT 1 FROM farm.events LIMIT 0')
     run('docker','exec',cid('proxy'),'nginx','-t')
-    check(b'Print Farm' in http(port,'/')[0] and json.loads(http(port,'/health/')[0])['ok'] is True,'Bad dashboard or DB')
+    check(b'Print Farm' in local_http(port,'/')[0] and json.loads(local_http(port,'/health/')[0])['ok'] is True,'Bad dashboard or DB')
     for path in ['/api/printers','/camera/check','/api/system/gateway']:
-        http(port,path,401)
+        local_http(port,path,401)
     for path in ['/frame','/ingest']:
-        http(port,path,404)
+        local_http(port,path,404)
     if auth:
         check(sys.stdin.isatty(),'Interactive terminal required')
-        _,cookie = http(port,'/api/login',payload=dict(name='admin',password=getpass.getpass('Dashboard admin password: ')))
+        _,cookie = local_http(port,'/api/login',payload=dict(name='admin',password=password if password is not None else getpass.getpass('Dashboard admin password: ')))
         check(cookie.startswith('__Host-farm='),'Login failed')
         try:
-            check(isinstance(json.loads(http(port,'/api/printers',cookie=cookie)[0]),list),'Printer API failed')
+            check(isinstance(json.loads(local_http(port,'/api/printers',cookie=cookie)[0]),list),'Printer API failed')
             previous = None
             for _ in range(16):
-                g = json.loads(http(port,'/api/system/gateway',cookie=cookie)[0])
+                g = json.loads(local_http(port,'/api/system/gateway',cookie=cookie)[0])
                 if g['aligned'] and g['connected'] and g['central']==g['edge']==root.name and g['pending']==0:
                     if previous is not None and g['received']>previous:
                         print('Authenticated gateway, fresh heartbeats:',json.dumps(g))
@@ -267,7 +299,7 @@ if(n)process.exit(1)
                 time.sleep(2)
             raise RuntimeError('No two fresh aligned heartbeats with zero pending')
         finally:
-            http(port,'/api/logout',payload={},cookie=cookie)
+            local_http(port,'/api/logout',payload={},cookie=cookie)
 
 def external():
     for path in ['/','/health/','/api/printers','/camera/check']:
@@ -292,6 +324,74 @@ def activate(root,stage,prior,backup):
         write(HIST/('previous-'+role),str(backup))
     print('Active',root.name,flush=True)
 
+def project_inventory():
+    project='doto-farm-'+role
+    label='label=com.docker.compose.project='+project
+    ids=out('docker','ps','-aq','--filter',label).splitlines()
+    volumes=set(out('docker','volume','ls','-q','--filter',label).splitlines())
+    volumes.update(v for v in out('docker','volume','ls','-q').splitlines() if v.startswith(project+'_'))
+    return ids,volumes
+
+def private_owned(path,allowed):
+    return path.is_file() and not path.is_symlink() and path.stat().st_uid==0 and stat.S_IMODE(path.stat().st_mode) in allowed
+
+def initial_receipt(sha):
+    events=HIST/'events.jsonl'
+    check(private_owned(events,{0o400,0o600}),
+          'No trusted interrupted-install receipt. Inspect and back up first.')
+    rows=[json.loads(row) for row in events.read_text().splitlines()]
+    matching=[row for row in rows if row.get('role')==role and row.get('target')==sha and row.get('current') is None]
+    check(any(row.get('action')=='prepare' and row.get('status')=='ok' for row in matching)
+          and any(row.get('action') in ['apply','install'] and row.get('status')=='started' for row in matching)
+          and not any(row.get('action') in ['apply','install'] and row.get('status')=='ok' for row in matching),
+          'No interrupted initial apply receipt. Inspect and back up first.')
+
+def inspect_initial(root,stage,ids,volumes):
+    project='doto-farm-'+role
+    images={'central':'doto-farm-central:'+root.name,'db':'postgres:17-alpine','proxy':'nginxinc/nginx-unprivileged:stable-alpine'} if role=='01' else {'edge':'doto-farm-edge:'+root.name}
+    volume=project+('_store' if role=='01' else '_outbox')
+    check(len(ids)==len(images) and volumes=={volume},'Unexpected project inventory; no automatic adoption')
+    e=envfile(stage)
+    expected_mounts={
+        'central':{'/run/secrets/farm.json':('bind',e['CONFIG_FILE'],False)},
+        'db':{'/var/lib/postgresql/data':('volume',volume,True)},
+        'proxy':{'/etc/nginx/conf.d/default.conf':('bind',str(root/'infrastructure/docker/farm.conf'),False)},
+        'edge':{'/run/secrets/farm.json':('bind',e['CONFIG_FILE'],False),'/data':('volume',volume,True),
+                '/certs':('bind',e.get('CERT_DIR',''),False)}
+    }
+    # Each lookup is restricted to the expected project and service.
+    for service,image in images.items():
+        identifier=cid(service)
+        check(any(identifier.startswith(i) or i.startswith(identifier) for i in ids),'Unexpected service ID')
+        check(out('docker','inspect','-f','{{.Config.Image}}',identifier)==image,'Unexpected service image')
+        mounts=json.loads(out('docker','inspect','-f','{{json .Mounts}}',identifier))
+        actual={m['Destination']:(m['Type'],m['Name'] if m['Type']=='volume' else m['Source'],m['RW']) for m in mounts}
+        check(actual==expected_mounts[service],'Unexpected service mounts for '+service)
+    check(ops(root,'revision',env=stage,capture=True)==root.name,'Unexpected image revision')
+
+def resume_initial(opt,name,ip,ids,volumes):
+    check(not os.path.lexists(LIVE) and (opt.tag,opt.sha)==(TAG,PIN),'Only an interrupted pinned initial install can be resumed')
+    initial_receipt(opt.sha)
+    stage=ETC/('prepared-'+role+'.env')
+    for path,allowed in [(envpath,{0o400,0o600}),(stage,{0o400,0o600}),(ETC/('server'+role+'.json'),{0o440,0o400,0o600})]:
+        check(private_owned(path,allowed),
+              'Missing or insecure prepared configuration')
+    check(envpath.read_bytes()==stage.read_bytes(),'Active and prepared configuration differ')
+    env=envfile(stage)
+    check(env['RELEASE']==opt.sha,'Prepared release mismatch')
+    if role=='01':
+        check((env['PROXY_PORT'],env['EDGE_PORT'],env['TAIL_IP'])==(str(opt.proxy),str(opt.edge),ip),'Prepared network configuration differs')
+    root=checkout(opt.sha,opt.tag)
+    # Configure validates existing credentials and the intended network without rotating any secrets.
+    check(configure(root,name,ip,opt)==stage,'Unexpected prepared path')
+    check(envpath.read_bytes()==stage.read_bytes(),'Prepared configuration changed')
+    ops(root,'preflight',env=stage)
+    inspect_initial(root,stage,ids,volumes)
+    verify(root,stage)
+    backup=snapshot(recovery_root=root,recovery_env=stage)
+    activate(root,stage,None,backup)
+    print('Resumed interrupted initial installation without recreating services',flush=True)
+
 def deploy(opt):
     if opt.action=='install':
         check((opt.tag,opt.sha)==(TAG,PIN),'Initial install is pinned')
@@ -315,7 +415,7 @@ def deploy(opt):
         external()
         return
     if opt.action=='verify':
-        verify(current(),envpath,True)
+        verify(current(),envpath,True,password=(opt.secrets or {}).get('dashboard'))
         if opt.public and role=='01':
             run('systemctl','is-active',UNIT)
             external()
@@ -327,7 +427,7 @@ def deploy(opt):
     if opt.action=='tunnel':
         check(role=='01','Tunnel only on 01')
         root = current()
-        verify(root,envpath,True)
+        verify(root,envpath,True,password=(opt.secrets or {}).get('dashboard'))
         dest = snapshot()
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         from cf import publish
@@ -365,10 +465,10 @@ def deploy(opt):
         snapshot()
         dependencies()
         if not LIVE.is_symlink():
-            label='label=com.docker.compose.project=doto-farm-'+role
-            check(not out('docker','ps','-aq','--filter',label) and not out('docker','volume','ls','-q','--filter',label)
-                  and not any(v.startswith('doto-farm-'+role+'_') for v in out('docker','volume','ls','-q').splitlines()),
-                  'Unmanaged containers or volumes. Inspect and back up first.')
+            ids,volumes=project_inventory()
+            if ids or volumes:
+                resume_initial(opt,name,ip,ids,volumes)
+                return
         root = checkout(opt.sha,opt.tag)
         stage = configure(root,name,ip,opt)
         ops(root,'preflight',env=stage)
@@ -378,6 +478,10 @@ def deploy(opt):
     root = checkout(opt.sha,opt.tag)
     stage = ETC/('prepared-'+role+'.env')
     check(envfile(stage)['RELEASE']==root.name,'Run prepare first')
+    if LIVE.is_symlink() and current()==root and envpath.read_bytes()==stage.read_bytes():
+        verify(root,stage)
+        print('Release already active; no container rebuild required',flush=True)
+        return
     if not LIVE.is_symlink():
         check(not out('docker','ps','-aq','--filter','label=com.docker.compose.project=doto-farm-'+role),'Unmanaged containers present')
     if role=='02':
@@ -399,12 +503,18 @@ def main():
     p.add_argument('--edge',type=int,default=8771)
     p.add_argument('--schema-compatible',action='store_true')
     p.add_argument('--public',action='store_true')
+    p.add_argument('--secret-file',type=Path,help='One-time mode-0600 input from the authenticated Windows installer')
     opt = p.parse_args()
     role = opt.role
     envpath = ETC/('server'+role+'.env')
     check(os.geteuid()==0,'Run with sudo')
     check(socket.gethostname().split('.')[0]=='dotoaicloud'+role,'Wrong server for role')
     check('ID=ubuntu' in Path('/etc/os-release').read_text().splitlines(),'Ubuntu only')
+    opt.secrets=None
+    if opt.secret_file:
+        check(opt.action in ['install','prepare','verify','tunnel'],'Unexpected secret input action')
+        owner=int(os.environ.get('SUDO_UID',os.getuid()))
+        opt.secrets=read_secret_file(opt.secret_file,owner,role,opt.action)
     os.environ.clear()
     os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin',HOME='/root',LANG='C.UTF-8',GIT_TERMINAL_PROMPT='0',NEEDRESTART_MODE='l')
     os.umask(0o077)
