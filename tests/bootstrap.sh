@@ -2,7 +2,7 @@
 set -euo pipefail
 for p in scripts/bootstrap/*.sh; do
   bash -n "$p"
-  bash "$p" 01 --help >/dev/null
+  if [[ "$p" == */verify-production.sh ]]; then bash "$p" 01 --help >/dev/null; else bash "$p" --help >/dev/null; fi
 done
 python3 -B tests/bootstrap.py
 pwsh -NoProfile -NonInteractive -Command '

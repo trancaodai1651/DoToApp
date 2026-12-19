@@ -128,7 +128,11 @@ def publish(root,dest,port):
     origin='http://127.0.0.1:'+port
     ingress=[dict(hostname=HOST,service=origin),dict(service='http_status:404')]
     if existing:
-        require(state.get('configured') and config.get('ingress')==ingress,'Inspect interrupted or changed tunnel before publishing')
+        rules=config.get('ingress') or []
+        require(state.get('configured') and len(rules)==2 and all(
+            all(row.get(k)==v for k,v in expected.items()) and not row.get('path') and not row.get('originRequest')
+            for row,expected in zip(rules,ingress)) and not rules[1].get('hostname'),
+            'Inspect interrupted or changed tunnel before publishing')
     save(dest/'cloudflare-before.json',json.dumps(dict(dns=before,apps=oldapps,tunnel=existing,config=config)))
     setup_binary()
     if not oldapps:

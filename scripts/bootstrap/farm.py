@@ -293,6 +293,8 @@ def activate(root,stage,prior,backup):
     print('Active',root.name,flush=True)
 
 def deploy(opt):
+    if opt.action=='install':
+        check((opt.tag,opt.sha)==(TAG,PIN),'Initial install is pinned')
     if opt.action=='audit':
         audit()
         return
@@ -348,6 +350,8 @@ def deploy(opt):
         ops(root,'rollback',str(saved),'--schema-compatible',env=stage)
         activate(root,stage,prior.name,snap)
         return
+    if not LIVE.is_symlink():
+        check((opt.tag,opt.sha)==(TAG,PIN),'Initial install is pinned')
     release(opt.tag,opt.sha)
     name,ip = network(role)
     check(out('timedatectl','show','-p','NTPSynchronized','--value')=='yes','Synchronize clock first')
@@ -374,6 +378,8 @@ def deploy(opt):
     root = checkout(opt.sha,opt.tag)
     stage = ETC/('prepared-'+role+'.env')
     check(envfile(stage)['RELEASE']==root.name,'Run prepare first')
+    if not LIVE.is_symlink():
+        check(not out('docker','ps','-aq','--filter','label=com.docker.compose.project=doto-farm-'+role),'Unmanaged containers present')
     if role=='02':
         with socket.create_connection((name,opt.edge),timeout=8):
             pass
