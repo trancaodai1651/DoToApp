@@ -145,17 +145,12 @@ PY
     [[ "${2:-}" == --schema-compatible ]] || { echo 'Verify schema compatibility before rollback'; exit 2; }
     if [[ -n "$(dc ps -q "$app")" ]]; then backup; fi
     target_image=$(dc config --format json | python3 -c 'import json,sys;print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$app")
-    [[ "$target_image" == "doto-farm-$app:"* && "$target_image" != *
+    pattern="^doto-farm-$app:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+    [[ "$target_image" =~ $pattern ]] || { echo 'Unexpected target tag'; exit 2; }
+    docker tag "$img" "$target_image"
     dc up --no-build --force-recreate -d --no-deps --wait "$app"
     if [[ "$role" == 01 ]]; then dc exec -T proxy nginx -s reload; fi
     health
     [[ $(image_revision) == "$prior" ]];;
-  *) exit 2;;
-esac
-\n'* ]]
-    docker tag "$img" "$target_image"
-    dc up --no-build --force-recreate -d --no-deps --wait "$app"
-    if [[ "$role" == 01 ]]; then dc exec -T proxy nginx -s reload; fi
-    health;;
   *) exit 2;;
 esac

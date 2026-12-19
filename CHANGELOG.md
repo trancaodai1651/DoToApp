@@ -17,3 +17,5 @@
 ## 0.1.1-rc.1 · 20/12/2026
 
 Sửa mount JSON của 01 và 02. Đóng dấu SHA image, kiểm tra cặp máy, age camera, Gateway API chỉ dành cho Super Admin. Thêm kiểm tra Compose, CI và xác minh checksum bản thử. Chưa triển khai.
+
+Sửa điều kiện kiểm tra tag rollback bị lỗi cú pháp ở CI 11. Thêm test Bash với Docker giả, đo phản hồi HTTPS ẩn danh trong job độc lập.

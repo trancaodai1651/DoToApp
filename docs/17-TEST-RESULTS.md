@@ -2,7 +2,7 @@
 
 ## Bản ứng viên 0.1.1-rc.1
 
-20 nhóm đạt trong môi trường V8, gồm 15 nhóm cũ, 3 nhóm trong tests/gateway.test.js và 2 kiểm tra cấu hình tests/deployment.test.js. Hai kiểm tra cấu hình đọc nội dung Git qua bộ chuyển đổi trong bộ nhớ. Đã tái hiện lệch đường dẫn ở cả hai vai trò trước khi sửa. Kiểm tra thân 38 tệp JS sau chuyển đổi. Chưa có bằng chứng test Node 24, PostgreSQL, CI, Docker hoặc phần cứng tại thời điểm chuẩn bị bản ứng viên. Cổng phát hành phụ thuộc CI độc lập. Các con số mới không nâng trạng thái 35 ca thiết bị.
+20 nhóm đạt trong môi trường V8, gồm 15 nhóm cũ, 3 nhóm trong tests/gateway.test.js và 2 kiểm tra cấu hình tests/deployment.test.js. Hai kiểm tra cấu hình đọc nội dung Git qua bộ chuyển đổi trong bộ nhớ. Đã tái hiện lệch đường dẫn ở cả hai vai trò trước khi sửa. Kiểm tra thân 38 tệp JS sau chuyển đổi. [CI 11](https://github.com/trancaodai1651/DoToApp/actions/runs/50520273040) trên 879e15b chạy migration PostgreSQL, Node 24 đạt 24/24 nhưng dừng tại bash -n vì điều kiện kiểm tra tag trong ops.sh bị cắt. Đã sửa nhánh rollback, thêm test Docker giả cho role, điều kiện schema và khôi phục đúng image. Cần kiểm tra lượt mới. Cổng phát hành phụ thuộc CI độc lập. Các con số mới không nâng trạng thái 35 ca thiết bị.
 
 ## Mốc 0.1.0
 

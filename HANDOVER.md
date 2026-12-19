@@ -2,7 +2,7 @@
 
 ## Cập nhật 0.1.1-rc.1 · 20/12/2026
 
-Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã chạy 20 nhóm logic và kiểm tra cấu hình trên V8. Chưa xác nhận CI, release, máy chủ hoặc phần cứng. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
+Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã chạy 20 nhóm logic và kiểm tra cấu hình trên V8. CI 11 đạt 24/24 Node nhưng thất bại khi kiểm tra shell. Đã sửa script và bổ sung mô phỏng rollback. Theo dõi CI mới, chỉ triển khai đúng SHA của bản được phát hành. Chưa xác nhận release, máy chủ hoặc phần cứng. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
 
 ## 1. Tổng quan dự án
 
