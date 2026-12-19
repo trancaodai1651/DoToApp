@@ -4,6 +4,7 @@
 
 - Windows, Node v24.24.0, PostgreSQL 17 trên cluster thử riêng. Migration chạy hai lần, `npm test` đạt 25/25, 0 lỗi, 0 bỏ qua. Kiểm tra phiên, phân quyền, Origin, inventory riêng, đăng ký đồng thời và khôi phục danh sách sau khởi động.
 - Microsoft Edge ở chiều rộng 390 px trên ứng dụng cô lập. Kiểm tra đăng nhập, thêm máy, hiện trên dashboard qua WebSocket, đổi tài khoản, đóng phiên trước và ẩn thao tác thêm máy với Viewer.
+- - [CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
 - Các lượt trên dùng dữ liệu giả. Chưa SSH vào hai máy đích hoặc kiểm tra máy in thật trong phiên này.
 
 ## Kiểm thử bộ cài 20/12/2026

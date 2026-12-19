@@ -4,7 +4,9 @@
 
 Dashboard hiển thị tên, vai trò và nút **Đổi tài khoản**. **Thêm máy in** dành cho Super Admin và nhận máy đã chuẩn bị trong cấu hình Gateway. Chi tiết tại [Cấu hình ngoài kho mã](docs/24-ENVIRONMENT-VARIABLES.md#thêm-máy-qua-dashboard).
 
-Node 24.24.0 trên Windows với PostgreSQL 17 thử riêng đạt 25/25. Microsoft Edge ở kích thước 390 px đã kiểm tra đổi tài khoản, quyền Viewer, thêm máy và cập nhật qua WebSocket trong môi trường cô lập. Phiên này chưa xác minh SHA đang chạy trên IGAM3 và M1 vì chưa đối chiếu được tên máy với Tailscale.
+Node 24.24.0 trên Windows với PostgreSQL 17 thử riêng đạt 25/25. Microsoft Edge ở kích thước 390 px đã kiểm tra đổi tài khoản, quyền Viewer, thêm máy và cập nhật qua WebSocket trong môi trường cô lập. Phiên này chưa xác minh SHA đang chạy vì chưa đối chiếu được tên hai máy đích với Tailscale.
+
+[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
 
 ## Bàn giao triển khai 20/12/2026 · BLOCKED
 
