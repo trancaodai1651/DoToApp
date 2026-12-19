@@ -16,6 +16,21 @@ async function until(fn){
 await until(async()=>{try{return (await call('/health/')).ok}catch{return false}})
 assert.equal((await call('/camera/fixture')).status,401)
 const a=await login(),b=await login()
+if(process.env.LAB_ENROLLMENT==='true'){
+  assert.deepEqual(await (await call('/api/printers',{headers:a})).json(),[])
+  const options=await until(async()=>{
+    const r=await call('/api/printer-enrollment',{headers:a})
+    assert.equal(r.status,200)
+    const result=await r.json()
+    return result.gatewayReady?result:null
+  })
+  assert.deepEqual(options.devices,[{id:'fixture',name:'Fixture',model:'Creator 5 Pro',group:'',camera:true}])
+  const before=await (await fetch('http://printer:8898/metrics')).json()
+  assert.equal(before.polls,0)
+  const enrolled=await call('/api/printer-enrollment',{method:'POST',headers:{...a,origin,'content-type':'application/json'},body:JSON.stringify({id:'fixture'})})
+  assert.equal(enrolled.status,200)
+  console.log('ENROLLMENT_OK fixture only, with no polling before enrollment')
+}
 const stats=await until(async()=>{
   const r=await call('/api/system/gateway',{headers:a})
   assert.equal(r.status,200)

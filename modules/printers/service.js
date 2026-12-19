@@ -1,5 +1,5 @@
 import {acceptFrame,currentFrame} from '../camera/frames.js'
-import {allowed,capabilities,fresh,states,clean,number} from './model.js'
+import {allowed,capabilities,enrollmentMetadata,fresh,states,clean,number} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
@@ -17,13 +17,46 @@ export class Farm {
     this.samples=new Map()
     this.wanted=new Map()
     this.frames=new Map()
+    this.enrolled=new Set()
+    this.offered=new Map()
+    this.inventoryUntil=0
   }
   async init(){
     await this.repo.register([...this.devices.values()])
+    for(const d of await this.repo.enrolled()){
+      if(this.devices.has(d.id))continue
+      this.devices.set(d.id,d)
+      this.enrolled.add(d.id)
+    }
     for(const id of this.devices.keys()){
       const [last]=await this.repo.latest(id)
       if(last)this.samples.set(id,sanitize(last))
     }
+  }
+  inventory(devices,now=Date.now()) {
+    if(!Array.isArray(devices)||devices.length>100)throw Error('Invalid inventory')
+    const offered=new Map(devices.map(d=>{
+      const metadata=enrollmentMetadata(d)
+      return [metadata.id,metadata]
+    }))
+    if(offered.size!==devices.length)throw Error('Duplicate inventory')
+    this.offered=offered
+    this.inventoryUntil=now+20000
+    return {active:[...offered.values()].filter(d=>this.enrolled.has(d.id)&&this.devices.get(d.id).model===d.model).map(d=>d.id)}
+  }
+  enrollmentOptions(now=Date.now()) {
+    const gatewayReady=now<this.inventoryUntil
+    return {gatewayReady,devices:gatewayReady?[...this.offered.values()].filter(d=>!this.devices.has(d.id)):[]}
+  }
+  async enroll(id,actor,now=Date.now()) {
+    if(this.enrolled.has(id))return true
+    const d=this.offered.get(id)
+    if(!d||this.devices.has(id)||now>=this.inventoryUntil)return false
+    const saved=await this.repo.enroll(d,actor)
+    if(!saved)return false
+    this.devices.set(id,saved)
+    this.enrolled.add(id)
+    return true
   }
   list(user,now=Date.now()){
     const rows=[]

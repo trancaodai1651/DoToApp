@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 0.1.1-rc.2 · Tài khoản và thêm máy in
+
+- Windows, Node v24.24.0, PostgreSQL 17 trên cluster thử riêng. Migration chạy hai lần, `npm test` đạt 25/25, 0 lỗi, 0 bỏ qua. Kiểm tra phiên, phân quyền, Origin, inventory riêng, đăng ký đồng thời và khôi phục danh sách sau khởi động.
+- Microsoft Edge ở chiều rộng 390 px trên ứng dụng cô lập. Kiểm tra đăng nhập, thêm máy, hiện trên dashboard qua WebSocket, đổi tài khoản, đóng phiên trước và ẩn thao tác thêm máy với Viewer.
+- - [CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
+- Các lượt trên dùng dữ liệu giả. Chưa SSH vào hai máy đích hoặc kiểm tra máy in thật trong phiên này.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

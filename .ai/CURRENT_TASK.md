@@ -1,5 +1,11 @@
 # Trạng thái triển khai
 
+## Dashboard 0.1.1-rc.2
+
+Đã kiểm thử 25/25 trên Node v24.24.0 với PostgreSQL thử riêng. Đã kiểm tra thao tác trong Microsoft Edge trên môi trường cô lập. Chưa xác nhận SHA đang chạy hoặc SSH đến hai máy đích trong phiên này.
+
+[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) đã xác minh Central và Gateway với máy giả lập trong mạng CI cô lập.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 0.1.1-rc.2 · Tài khoản và thêm máy in
+
+Dashboard hiển thị tên, vai trò và nút **Đổi tài khoản**. **Thêm máy in** dành cho Super Admin và nhận máy đã chuẩn bị trong cấu hình Gateway. Chi tiết tại [Cấu hình ngoài kho mã](docs/24-ENVIRONMENT-VARIABLES.md#thêm-máy-qua-dashboard).
+
+Node 24.24.0 trên Windows với PostgreSQL 17 thử riêng đạt 25/25. Microsoft Edge ở kích thước 390 px đã kiểm tra đổi tài khoản, quyền Viewer, thêm máy và cập nhật qua WebSocket trong môi trường cô lập. Phiên này chưa xác minh SHA đang chạy vì chưa đối chiếu được tên hai máy đích với Tailscale.
+
+[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.
