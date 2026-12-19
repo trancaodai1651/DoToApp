@@ -1,5 +1,15 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Thiết kế lại toàn diện UI/UX 13 màn hình (doto purple/white) + Backend đầy đủ
+
+- **Migration `database/005.sql` & các module workflow mới (`modules/workflow/`):**
+  - **Kho mẫu 3D (`farm.models` + `/api/models*`, `/api/models/slice-preview`):** Lưu cấu hình mẫu `.3mf`/`.stl`/`.step`, máy đích, nhựa, đầu phun, lớp in, số mẫu/bàn, tách mẫu và kiểm tra chính sách cắt lớp qua `modules/slicer/policy.js` (`POLICY_PREVIEW_ONLY`).
+  - **Hàng đợi in (`farm.print_queue` + `/api/queue*`, `/api/queue/reprint`, `/api/queue/stock`):** Quản lý vòng đời lô in (`Chờ xác nhận` → `Chờ máy rảnh` → `Đang in` → `Hoàn tất` → `Đã nhập kho`), tự động so sánh nhu cầu nhựa với `farm.spools` để gắn nhãn `Thiếu nhựa`, hỗ trợ nhập kho liên kết sổ sản xuất (`Super Admin` + cờ `production: true`) và tạo lô in bù tự động.
+  - **Cảnh báo vận hành (`farm.alerts` + `/api/alerts*`):** Tự động ghi nhận cảnh báo khi telemetry có `POSSIBLE_STALL` / `FIRMWARE_ERROR` / `FAILED`, hỗ trợ `Nhận xử lý` (ghi `farm.audit`, không dừng máy in), `Đánh dấu đã xử lý xong` và báo cáo thủ công.
+  - **Kiểm tra kết nối LAN trực tiếp qua `dotoaicloud02` (`modules/printers/probe.js`, `connectors/lan.js` `probePrinter`, `POST /api/printers/test-connection`, cổng riêng `/probe-tasks` & `/probe-result` bị chặn 404 trên Nginx công khai):** Kiểm tra chỉ đọc tới Flashforge `:8898/detail` và Bambu Lab A1 `:8883` MQTTS (tự đọc Serial từ chứng chỉ TLS nội bộ), chỉ cho phép IP RFC1918, tuyệt đối không gửi lệnh in.
+  - **Trạng thái hệ thống (`GET /api/system/status`):** Cung cấp tổng quan trực tiếp cho `dotoaicloud01`, `dotoaicloud02`, Cloudflare Tunnel và đối chiếu phiên bản.
+- **Giao diện Dashboard mới (`dashboard/index.html`, `style.css`, `app.js`, `icon.svg`, `manifest.webmanifest`):** Hoàn thiện toàn bộ 13 màn hình theo đặc tả UX/UI (bảng màu tím `#5B3DF5` / trắng `#FFFFFF` / thẻ giá vốn obsidian `#161629`, thuần HTML/CSS/JS tương thích CSP nghiêm ngặt, 0 phụ thuộc CDN, đầy đủ Sáng/Tối, Việt/Anh và bố cục mobile `390px` có thanh 4 tab dưới cùng).
+
 ## 20/12/2026 · Quản lý máy in mở rộng, nâng cấp UI/UX và đổi mật khẩu trên Dashboard
 
 - **Thêm & quản lý máy in kèm kết nối LAN tự động tới `dotoaicloud02`:** Super Admin có thể nhập trực tiếp **IP LAN (RFC1918)**, **Serial**, **Check Code / Access Code** (và CA/Server Name cho Bambu A1) ngay trong hộp thoại **Thêm máy in** hoặc **Sửa máy in**. Central mã hóa AES-256-GCM lưu vào `farm.printers.lan_config_enc` (migration `004.sql`, không trả ngược `code` ra trình duyệt, chặn SSRF IP ngoài LAN). `dotoaicloud02` tự đồng bộ mỗi 5 giây qua cổng riêng Tailscale `:8771` (`POST /managed-printers`, chặn 404 trên Nginx công khai) để tự động kết nối/cập nhật/ngắt kết nối máy in cùng lớp mạng LAN và camera MJPEG. Vẫn giữ tab **Từ Gateway (staged)** cho cấu hình cũ.

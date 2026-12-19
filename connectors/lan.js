@@ -61,3 +61,51 @@ export class Flashforge extends Connector {
   }
   async disconnect(){this.active=false;clearTimeout(this.timer)}
 }
+
+export async function probePrinter(c) {
+  const started=Date.now()
+  if(c.model==='A1'){
+    const tls=c.ca
+      ? {ca:typeof c.ca==='string'&&c.ca.includes('-----BEGIN CERTIFICATE-----')?Buffer.from(c.ca,'utf8'):readFileSync(c.ca),...(c.serverName?{servername:c.serverName}:{}),rejectUnauthorized:true}
+      : {rejectUnauthorized:false}
+    return new Promise(resolve=>{
+      let settled=false
+      const finish=(result)=>{
+        if(settled)return
+        settled=true
+        clearTimeout(timer)
+        try{client.end(true)}catch{}
+        resolve({...result,latencyMs:Date.now()-started})
+      }
+      const client=mqtt.connect({
+        protocol:'mqtts',host:c.host,port:8883,username:'bblp',password:c.code,
+        ...tls,clean:true,reconnectPeriod:0,connectTimeout:4500,resubscribe:false
+      })
+      const timer=setTimeout(()=>finish({ok:false,error:'PRINTER_UNREACHABLE'}),5000)
+      client.once('connect',()=>{
+        const cn=client.stream?.getPeerCertificate?.()?.subject?.CN
+        const serial=typeof cn==='string'&&/^[a-zA-Z0-9_-]{4,64}$/.test(cn)?cn:(c.serial||undefined)
+        finish({ok:true,state:'CONNECTED',...(serial?{serial}:{})})
+      })
+      client.once('error',err=>{
+        const msg=String(err?.message||'')
+        const authErr=/not authorized|bad user|connack|code 4|code 5/i.test(msg)
+        finish({ok:false,error:authErr?'AUTH_REJECTED':'PRINTER_UNREACHABLE'})
+      })
+    })
+  }
+  try{
+    const response=await fetch('http://'+c.host+':8898/detail',{
+      method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({serialNumber:c.serial,checkCode:c.code}),signal:AbortSignal.timeout(4500)
+    })
+    if(!response.ok)return {ok:false,latencyMs:Date.now()-started,error:'HTTP_'+response.status}
+    const reply=await response.json()
+    if(reply.code!==0||!reply.detail||typeof reply.detail!=='object')return {ok:false,latencyMs:Date.now()-started,error:'AUTH_REJECTED'}
+    if(reply.detail.serialNumber&&reply.detail.serialNumber!==c.serial)return {ok:false,latencyMs:Date.now()-started,error:'SERIAL_MISMATCH'}
+    const point=normalize({...c,id:c.id||'probe'},reply.detail,Date.now())
+    return {ok:true,latencyMs:Date.now()-started,state:point.state,serial:c.serial}
+  }catch{
+    return {ok:false,latencyMs:Date.now()-started,error:'PRINTER_UNREACHABLE'}
+  }
+}

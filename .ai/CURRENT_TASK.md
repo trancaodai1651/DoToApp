@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Thiết kế lại 13 màn hình UX/UI theo đặc tả PDF + Backend đầy đủ (migration `005.sql`)
+
+Đã hoàn thiện mã nguồn backend (`database/005.sql`, `modules/workflow/models.js`, `modules/workflow/queue.js`, `modules/workflow/alerts.js`, `modules/printers/probe.js`, `connectors/lan.js` `probePrinter`, `apps/central.js`, `apps/edge.js`, `infrastructure/docker/farm.conf`) và toàn bộ 13 màn hình giao diện Dashboard mới (`dashboard/index.html`, `style.css`, `app.js`, `icon.svg`, `manifest.webmanifest`). Cục bộ đạt 30/30 unit test Node 24, PowerShell checks và kiểm thử trình duyệt thực trên `1280×800` & `390×844` (0 lỗi console, 0 vi phạm CSP). Chuẩn bị đẩy lên `main` để GitHub Actions Ubuntu xác minh 32/32 test (kèm `TEST_DB` PostgreSQL 17, `tests/bootstrap.sh`, Compose, lab 2 máy) và để hai máy `dotoaicloud01`/`dotoaicloud02` tự kéo deploy khi đã bật auto-update.
+
 ## Quản lý máy in LAN mã hóa, UI/UX, đổi mật khẩu và auto-update
 
 Đã gộp lên `main` (vượt [CI 50536763489](https://github.com/trancaodai1651/DoToApp/actions/runs/50536763489) với 27/27 test Ubuntu + Windows) và bổ sung tiếp migration `004.sql` cho cấu hình LAN mã hóa AES-256-GCM (`host`, `serial`, `code`, `ca`, `serverName`) đồng bộ qua cổng riêng Tailscale `:8771` (`POST /managed-printers`) sang `dotoaicloud02`, đồng thời cải thiện `auto-update.py` và `install-auto-update.sh --run-now`. Chờ chạy lại CI trên commit mới và người dùng chạy lệnh cập nhật trên hai máy đích.

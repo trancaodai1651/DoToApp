@@ -1,5 +1,16 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Thiết kế lại toàn diện UI/UX 13 màn hình theo đặc tả PDF + Backend đầy đủ (migration `005.sql`)
+
+- **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**
+  - `node --check` toàn bộ mã nguồn backend & frontend (`apps/central.js`, `apps/edge.js`, `connectors/lan.js`, `modules/printers/*`, `modules/workflow/*`, `database/migrate.js`, `dashboard/app.js`): **Đạt 100%**.
+  - `npm test`: **30/30** unit test đạt (0 lỗi), gồm 5 kiểm thử mới cho `ModelLibrary`/slicer preview, `PrintQueue` + đánh giá `Thiếu nhựa`, `AlertService`, `ProbeBroker` kiểm tra LAN qua Edge và kiểm tra chặn tuyến riêng trên Nginx `farm.conf`. 2 bài tích hợp PostgreSQL (`tests/database.test.js`, `tests/http.test.js` đã mở rộng test `005.sql`, `/api/models*`, `/api/queue*`, `/api/alerts*`, `/api/printers/test-connection`, `/probe-tasks`, `/probe-result`, `/api/system/status`) tạm bỏ qua cục bộ do không có PostgreSQL/Docker daemon trên Windows và sẽ chạy đầy đủ 32/32 trên GitHub Actions Ubuntu (`TEST_DB` PostgreSQL 17).
+  - `.\tests\windows-commands.ps1`: **Đạt 100%**.
+- **Kiểm thử trình duyệt trực quan trên máy chủ xem trước cô lập dữ liệu giả lập (`http://127.0.0.1:19880/`):**
+  - Desktop `1280×800` & Mobile `390×844`: xác minh toàn bộ 13 màn hình theo đặc tả PDF (Đăng nhập 2 cột, Tổng quan + 4 KPI + thẻ máy in, Thêm máy in + kiểm tra kết nối LAN thất bại/thành công giữ nguyên form + ẩn Serial nâng cao cho Bambu A1, Chi tiết máy in, Xác nhận lệnh an toàn bị khóa `DENIED`/`UNVERIFIED`, Bỏ qua mẫu bàn in tối 12 vị trí, Tường Camera Bento bất đối xứng, Kiểm tra cảnh báo + `Nhận xử lý`, Hàng đợi in + nhãn màu trạng thái/`Thiếu nhựa`, Kho mẫu + `Cắt lớp và xem trước` giữ nguyên form, Sản xuất Kiểm hàng & nhập kho + thẻ giá vốn nền tối tính thời gian thực + các tab Kho nhựa/Tổng hợp SKU/Bảo trì, Hệ thống xưởng in `dotoaicloud01`/`dotoaicloud02`, và thanh điều hướng 4 mục dưới cùng ở `390×844` không tràn ngang).
+  - Kết quả trình duyệt: **0 lỗi console**, **0 vi phạm CSP**, **0 lỗi mạng ngoài dự kiến**.
+- **Giới hạn:** Bằng chứng xem trước cục bộ dùng dữ liệu mô phỏng (không điều khiển máy in thật, lệnh `/api/command` vẫn khóa an toàn và ghi audit). Kiểm thử PostgreSQL `005.sql` + HTTP đầy đủ + `bash tests/bootstrap.sh` được xác minh qua GitHub Actions Ubuntu sau khi đẩy lên `main`.
+
 ## Kết nối LAN mã hóa cho Dashboard + Auto-update `main` (migration `004.sql`)
 
 - [CI 50536763489 trên main](https://github.com/trancaodai1651/DoToApp/actions/runs/50536763489) (`886b521df51b15e7a4945ada2aea72b59df6c6ac`) đạt 100% ở cả `verify` (Ubuntu Node 24, PostgreSQL 17 `TEST_DB`, migration `001..003`, 27/27 test, `tests/bootstrap.sh`, Compose, lab 2 máy, live Compose recovery stack) và `verify-windows-command-generation`.

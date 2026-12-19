@@ -1,407 +1,255 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="light">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#104738">
-<title>DoTo · Print Farm</title>
-<link rel="stylesheet" href="/style.css">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon.svg">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#5B3DF5">
+  <title>doto · Print Farm</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <img src="/icon.svg" width="36" height="36" alt="">
-    <div class="brand-text">
-      <strong>DoTo <span>Print Farm</span></strong>
-      <small data-t="brandSub"></small>
-    </div>
-  </div>
-  <div class="space"></div>
-  <div class="topbar-actions">
-    <span id="gateway-pill" class="pill pill-muted" hidden role="status"></span>
-    <button id="production" class="btn-ghost" hidden data-t="production"></button>
-    <button id="account" class="btn-account" hidden>
-      <span id="account-avatar" class="avatar" aria-hidden="true"></span>
-      <span id="account-label"></span>
-    </button>
-    <div class="icon-group">
-      <button id="language" class="btn-icon" aria-label="Language">EN</button>
-      <button id="theme" class="btn-icon" aria-label="Giao diện">◐</button>
-    </div>
-  </div>
-</header>
+  <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-<main>
-  <form id="login" class="auth-card" hidden>
-    <div class="auth-header">
-      <img src="/icon.svg" width="48" height="48" alt="">
-      <div>
-        <h1 data-t="login"></h1>
-        <p class="muted" data-t="loginSubtitle"></p>
-      </div>
-    </div>
-    <label class="field">
-      <span data-t="account"></span>
-      <input name="name" autocomplete="username" required>
-    </label>
-    <label class="field">
-      <span data-t="password"></span>
-      <div class="password-wrap">
-        <input id="login-password" type="password" name="password" autocomplete="current-password" required>
-        <button type="button" class="btn-eye" data-toggle-for="login-password" aria-label="Toggle password">👁</button>
-      </div>
-    </label>
-    <button id="login-submit" class="primary btn-block" data-t="login"></button>
-    <aside class="alert" role="alert"></aside>
-  </form>
+  <!-- PAGE 2: SPLIT LOGIN SCREEN -->
+  <section id="login-screen" class="login-screen" aria-label="Đăng nhập">
+    <div class="login-shell">
+      <div class="login-panel">
+        <div class="brand-lockup brand-lockup-lg">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none">
+              <path d="M18 4L32 11L18 18L4 11L18 4Z" fill="#5B3DF5"/>
+              <path d="M4 17.5L18 24.5L32 17.5V21.5L18 28.5L4 21.5V17.5Z" fill="#7D64FA"/>
+              <path d="M4 25L18 32L32 25V28.5L18 35.5L4 28.5V25Z" fill="#B2A2FF"/>
+            </svg>
+          </span>
+          <span class="brand-word">doto</span>
+        </div>
 
-  <section id="workspace" hidden>
-    <div class="workspace-heading">
-      <div class="heading-left">
-        <h1 data-t="title"></h1>
-        <span id="connection" class="status-pill" role="status"></span>
-      </div>
-      <div class="heading-actions">
-        <button id="add-printer" class="primary" hidden>
-          <span aria-hidden="true">＋</span>
-          <span data-t="addPrinter"></span>
-        </button>
-      </div>
-    </div>
+        <div class="login-copy">
+          <h1 data-t="loginTitle">Chào mừng trở lại!</h1>
+          <p class="muted" data-t="loginSubtitle">Đăng nhập để theo dõi xưởng in 3D, camera và hàng đợi sản xuất theo thời gian thực.</p>
+        </div>
 
-    <div id="stats" class="kpi-grid" role="group" aria-label="Status overview"></div>
+        <form id="login-form" class="login-form" autocomplete="on">
+          <div class="field">
+            <label for="login-user" data-t="username">Tên đăng nhập</label>
+            <input id="login-user" name="name" autocomplete="username" placeholder="admin" required>
+          </div>
+          <div class="field">
+            <label for="login-pass" data-t="password">Mật khẩu</label>
+            <div class="input-with-btn">
+              <input id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="••••••••" required>
+              <button type="button" id="login-pass-toggle" class="icon-inside" aria-label="Hiện mật khẩu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+          <button type="submit" id="login-submit" class="btn btn-primary btn-lg btn-block" data-t="signIn">Đăng nhập</button>
+        </form>
 
-    <div class="toolbar">
-      <div class="search-box">
-        <span class="search-icon" aria-hidden="true">⌕</span>
-        <input type="search" id="search" autocomplete="off">
-        <button type="button" id="search-clear" class="btn-clear" hidden aria-label="Clear search">×</button>
+        <div class="login-foot">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.2 8.8-7 10-3.8-1.2-7-5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span data-t="loginShield">Bảo vệ phiên HTTPS / Cloudflare Access · Doto Print Farm</span>
+        </div>
       </div>
-      <div class="filter-group">
-        <select id="group" aria-label="Group"></select>
-        <select id="brand" aria-label="Model"></select>
-        <select id="state" aria-label="Status"></select>
-        <button type="button" id="reset-filters" class="btn-ghost" hidden data-t="resetFilters"></button>
-      </div>
-      <div class="view-group">
-        <button type="button" id="layout"></button>
-        <button type="button" id="wall">Camera</button>
-        <select id="size" aria-label="Camera layout" hidden>
-          <option>1</option>
-          <option>2</option>
-          <option selected>4</option>
-          <option>6</option>
-          <option>9</option>
-          <option>12</option>
-          <option>16</option>
-        </select>
-        <button type="button" id="prev" hidden aria-label="Previous page">←</button>
-        <span id="page-indicator" class="page-indicator" hidden></span>
-        <button type="button" id="next" hidden aria-label="Next page">→</button>
-        <button type="button" id="full" class="btn-icon" aria-label="Fullscreen">⛶</button>
+
+      <div class="login-hero" aria-hidden="true">
+        <div class="hero-card">
+          <div class="hero-badge">Doto Print Farm · 3d.cloud09.id.vn</div>
+          <svg class="hero-art" viewBox="0 0 360 320" fill="none">
+            <defs>
+              <linearGradient id="hgrad1" x1="40" y1="20" x2="320" y2="300" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#8066FF"/>
+                <stop offset="100%" stop-color="#4A2CE0"/>
+              </linearGradient>
+              <linearGradient id="hgrad2" x1="90" y1="80" x2="270" y2="260" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+                <stop offset="100%" stop-color="#DDD6FF" stop-opacity="0.88"/>
+              </linearGradient>
+            </defs>
+            <rect x="24" y="24" width="312" height="272" rx="32" fill="url(#hgrad1)" opacity="0.14"/>
+            <path d="M180 62L276 110L180 158L84 110L180 62Z" fill="url(#hgrad2)"/>
+            <path d="M84 110L180 158V254L84 206V110Z" fill="#6F54FA"/>
+            <path d="M276 110L180 158V254L276 206V110Z" fill="#5134E4"/>
+            <path d="M180 94L236 122L180 150L124 122L180 94Z" fill="#5B3DF5" opacity="0.22"/>
+            <circle cx="180" cy="122" r="14" fill="#FFFFFF"/>
+            <rect x="176" y="34" width="8" height="72" rx="4" fill="#5B3DF5"/>
+            <rect x="112" y="38" width="136" height="10" rx="5" fill="#171725" opacity="0.16"/>
+            <circle cx="96" cy="244" r="18" fill="#18A96B" opacity="0.2"/>
+            <circle cx="96" cy="244" r="8" fill="#18A96B"/>
+            <circle cx="272" cy="80" r="14" fill="#F59E0B" opacity="0.25"/>
+            <circle cx="272" cy="80" r="6" fill="#F59E0B"/>
+          </svg>
+          <div class="hero-metrics">
+            <div class="hero-pill"><span>LAN Edge</span><strong>dotoaicloud02</strong></div>
+            <div class="hero-pill"><span>Central</span><strong>dotoaicloud01</strong></div>
+            <div class="hero-pill"><span>An toàn</span><strong>Chỉ giám sát</strong></div>
+          </div>
+        </div>
       </div>
     </div>
-
-    <div id="cards" class="printer-grid"></div>
-    <div id="empty" class="empty-state" hidden></div>
   </section>
 
-  <dialog id="account-dialog" aria-labelledby="account-heading">
-    <div class="dialog-heading">
-      <div>
-        <h2 id="account-heading" data-t="account"></h2>
-        <p id="active-account" class="muted"></p>
-      </div>
-      <button type="button" id="account-close" class="btn-close" aria-label="Close">×</button>
-    </div>
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button type="button" id="brand-home-btn" class="brand-lockup brand-btn" aria-label="Tổng quan">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none">
+              <path d="M18 4L32 11L18 18L4 11L18 4Z" fill="#5B3DF5"/>
+              <path d="M4 17.5L18 24.5L32 17.5V21.5L18 28.5L4 21.5V17.5Z" fill="#7D64FA"/>
+              <path d="M4 25L18 32L32 25V28.5L18 35.5L4 28.5V25Z" fill="#B2A2FF"/>
+            </svg>
+          </span>
+          <span class="brand-word">doto</span>
+        </button>
 
-    <div class="dialog-section">
-      <h3 data-t="changePassword"></h3>
-      <p class="helper-text" data-t="changePasswordHelp"></p>
-      <form id="password-form" class="inline-form">
-        <label class="field">
-          <span data-t="currentPassword"></span>
-          <div class="password-wrap">
-            <input id="pwd-current" type="password" name="currentPassword" autocomplete="current-password" required>
-            <button type="button" class="btn-eye" data-toggle-for="pwd-current" aria-label="Toggle password">👁</button>
-          </div>
-        </label>
-        <label class="field">
-          <span data-t="newPassword"></span>
-          <div class="password-wrap">
-            <input id="pwd-new" type="password" name="newPassword" autocomplete="new-password" minlength="6" maxlength="256" required>
-            <button type="button" class="btn-eye" data-toggle-for="pwd-new" aria-label="Toggle password">👁</button>
-          </div>
-          <small id="pwd-strength" class="strength-hint"></small>
-        </label>
-        <label class="field">
-          <span data-t="confirmPassword"></span>
-          <div class="password-wrap">
-            <input id="pwd-confirm" type="password" name="confirmPassword" autocomplete="new-password" minlength="6" maxlength="256" required>
-            <button type="button" class="btn-eye" data-toggle-for="pwd-confirm" aria-label="Toggle password">👁</button>
-          </div>
-        </label>
-        <div class="form-actions">
-          <button id="pwd-submit" class="primary" data-t="updatePassword"></button>
+        <nav class="topnav" aria-label="Điều hướng chính">
+          <button type="button" class="nav-pill active" data-view="overview" data-t="navOverview">Tổng quan</button>
+          <button type="button" class="nav-pill" data-view="printers" data-t="navPrinters">Máy in</button>
+          <button type="button" class="nav-pill" data-view="cameras" data-t="navCameras">Camera</button>
+          <button type="button" class="nav-pill" data-view="queue" data-t="navQueue">Hàng đợi</button>
+          <button type="button" class="nav-pill" data-view="models" data-t="navModels">Kho mẫu</button>
+          <button type="button" class="nav-pill" data-view="production" data-t="navProduction">Sản xuất</button>
+        </nav>
+
+        <div class="topbar-actions">
+          <span id="live-chip" class="live-chip" title="WebSocket">
+            <span class="live-dot" id="live-dot"></span>
+            <span id="live-text" data-t="liveOnline">Trực tuyến</span>
+          </span>
+
+          <button type="button" id="nav-alerts-btn" class="icon-circle" aria-label="Cảnh báo" title="Cảnh báo">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span id="alerts-badge" class="badge-count" hidden>0</span>
+          </button>
+
+          <button type="button" id="nav-system-btn" class="icon-circle" aria-label="Hệ thống" title="Hệ thống xưởng in">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
+          </button>
+
+          <button type="button" id="account-btn" class="avatar-pill" aria-label="Tài khoản">
+            <span id="account-initials">AD</span>
+          </button>
         </div>
-        <p id="password-status" class="status-banner" role="status"></p>
+      </div>
+
+      <!-- Mobile quick secondary strip for Queue/Models/Production/Printers -->
+      <div class="mobile-subnav" aria-label="Chuyển mục nhanh">
+        <button type="button" class="chip-nav" data-view="printers" data-t="navPrinters">Máy in</button>
+        <button type="button" class="chip-nav" data-view="queue" data-t="navQueue">Hàng đợi</button>
+        <button type="button" class="chip-nav" data-view="models" data-t="navModels">Kho mẫu</button>
+        <button type="button" class="chip-nav" data-view="production" data-t="navProduction">Sản xuất</button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content">
+      <!-- Dynamic view containers -->
+      <section id="view-overview" class="view-section"></section>
+      <section id="view-printers" class="view-section" hidden></section>
+      <section id="view-printer-detail" class="view-section" hidden></section>
+      <section id="view-skip-objects" class="view-section" hidden></section>
+      <section id="view-cameras" class="view-section" hidden></section>
+      <section id="view-alerts" class="view-section" hidden></section>
+      <section id="view-queue" class="view-section" hidden></section>
+      <section id="view-models" class="view-section" hidden></section>
+      <section id="view-production" class="view-section" hidden></section>
+      <section id="view-system" class="view-section" hidden></section>
+    </main>
+
+    <footer class="app-footer">
+      <span>Doto Print Farm / 3d.cloud09.id.vn</span>
+      <span id="footer-status" class="muted">Chỉ giám sát · Cập nhật thời gian thực</span>
+    </footer>
+
+    <!-- PAGE 13: MOBILE BOTTOM TAB BAR -->
+    <nav class="mobile-tabbar" aria-label="Điều hướng di động">
+      <button type="button" class="tab-item active" data-view="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+        <span data-t="navOverview">Tổng quan</span>
+      </button>
+      <button type="button" class="tab-item" data-view="cameras">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+        <span data-t="navCameras">Camera</span>
+      </button>
+      <button type="button" class="tab-item" data-view="alerts">
+        <span class="tab-icon-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span id="mobile-alerts-badge" class="badge-dot" hidden></span>
+        </span>
+        <span data-t="navAlerts">Cảnh báo</span>
+      </button>
+      <button type="button" class="tab-item" data-view="system">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/></svg>
+        <span data-t="navSettings">Cài đặt</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- PAGE 7: COMMAND CONFIRMATION DIALOG -->
+  <dialog id="command-dialog" class="modal-dialog modal-sm">
+    <div class="modal-body" id="command-dialog-body"></div>
+  </dialog>
+
+  <!-- ACCOUNT & PASSWORD CHANGE DIALOG -->
+  <dialog id="account-dialog" class="modal-dialog modal-md">
+    <div class="modal-head">
+      <div>
+        <h2 id="account-modal-title" data-t="accountTitle">Tài khoản &amp; Bảo mật</h2>
+        <p class="muted small" id="account-modal-sub"></p>
+      </div>
+      <button type="button" class="icon-circle modal-close" data-close="account-dialog" aria-label="Đóng">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="account-summary-card">
+        <div class="avatar-lg" id="account-avatar-lg">AD</div>
+        <div>
+          <strong id="account-name-text">—</strong>
+          <div class="muted small" id="account-role-text">—</div>
+        </div>
+        <button type="button" id="logout-btn" class="btn btn-soft-danger btn-sm ml-auto" data-t="signOut">Đăng xuất</button>
+      </div>
+
+      <form id="password-form" class="stack-form">
+        <h3 class="section-mini-title" data-t="changePassword">Đổi mật khẩu đăng nhập</h3>
+        <div class="field">
+          <label for="pw-current" data-t="currentPassword">Mật khẩu hiện tại</label>
+          <input id="pw-current" type="password" autocomplete="current-password" required>
+        </div>
+        <div class="field-row-2">
+          <div class="field">
+            <label for="pw-new" data-t="newPassword">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+            <input id="pw-new" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
+          </div>
+          <div class="field">
+            <label for="pw-confirm" data-t="confirmPassword">Nhập lại mật khẩu mới</label>
+            <input id="pw-confirm" type="password" autocomplete="new-password" minlength="6" maxlength="256" required>
+          </div>
+        </div>
+        <p id="pw-feedback" class="form-feedback" hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="account-dialog" data-t="cancel">Đóng</button>
+          <button type="submit" id="pw-submit" class="btn btn-primary" data-t="savePassword">Lưu mật khẩu mới</button>
+        </div>
       </form>
     </div>
-
-    <div class="dialog-footer">
-      <button type="button" id="switch-account" class="btn-secondary" data-t="switchAccount"></button>
-      <button type="button" id="out" class="btn-danger-outline" data-t="logout"></button>
-    </div>
-    <p id="account-status" class="status-banner" role="status"></p>
   </dialog>
 
-  <dialog id="enrollment" aria-labelledby="enrollment-heading">
-    <div class="dialog-heading">
+  <!-- GENERIC ENTITY MODAL (Queue Batch / Spool / Maintenance / Fullscreen Camera) -->
+  <dialog id="entity-dialog" class="modal-dialog modal-lg">
+    <div class="modal-head">
       <div>
-        <h2 id="enrollment-heading" data-t="addPrinter"></h2>
-        <p class="muted" data-t="addPrinterSubtitle"></p>
+        <h2 id="entity-dialog-title"></h2>
+        <p class="muted small" id="entity-dialog-sub"></p>
       </div>
-      <button type="button" id="enrollment-close" class="btn-close" aria-label="Close">×</button>
+      <button type="button" class="icon-circle modal-close" data-close="entity-dialog" aria-label="Đóng">✕</button>
     </div>
-
-    <div class="tab-bar" role="tablist">
-      <button type="button" id="tab-manual" class="tab active" role="tab" aria-selected="true" data-t="tabManual"></button>
-      <button type="button" id="tab-gateway" class="tab" role="tab" aria-selected="false" data-t="tabGateway"></button>
-    </div>
-
-    <div id="panel-manual" class="tab-panel">
-      <p class="helper-text" data-t="manualHelp"></p>
-      <form id="manual-form" class="inline-form">
-        <div class="grid-two">
-          <label class="field">
-            <span data-t="printerName"></span>
-            <input id="manual-name" name="name" type="text" maxlength="120" required>
-          </label>
-          <label class="field">
-            <span data-t="printerId"></span>
-            <input id="manual-id" name="id" type="text" maxlength="48" pattern="[a-z0-9_\-]{1,48}">
-            <small class="field-hint" data-t="printerIdHint"></small>
-          </label>
-        </div>
-        <div class="grid-two">
-          <label class="field">
-            <span data-t="brand"></span>
-            <select id="manual-model" name="model" required>
-              <option value="Creator 5 Pro">Flashforge Creator 5 Pro</option>
-              <option value="Creator 5">Flashforge Creator 5</option>
-              <option value="A1">Bambu Lab A1</option>
-            </select>
-          </label>
-          <label class="field">
-            <span data-t="printerGroup"></span>
-            <input id="manual-group" name="group" type="text" maxlength="120" list="group-suggestions">
-          </label>
-        </div>
-
-        <fieldset class="lan-fieldset">
-          <legend data-t="lanSectionTitle"></legend>
-          <p id="manual-lan-hint" class="field-hint"></p>
-          <div class="grid-two">
-            <label class="field">
-              <span data-t="lanHost"></span>
-              <input id="manual-host" name="host" type="text" inputmode="decimal" autocomplete="off">
-            </label>
-            <label id="manual-serial-wrap" class="field">
-              <span data-t="lanSerial"></span>
-              <input id="manual-serial" name="serial" type="text" maxlength="64" autocomplete="off">
-            </label>
-          </div>
-          <label class="field">
-            <span id="manual-code-label" data-t="lanCode"></span>
-            <div class="password-wrap">
-              <input id="manual-code" name="code" type="password" maxlength="128" autocomplete="off">
-              <button type="button" class="btn-eye" data-toggle-for="manual-code" aria-label="Toggle code">👁</button>
-            </div>
-          </label>
-          <details id="manual-a1-fields" class="advanced-lan" hidden>
-            <summary data-t="a1Advanced"></summary>
-            <div class="grid-two">
-              <label class="field">
-                <span data-t="lanSerialOptional"></span>
-                <input id="manual-a1-serial" type="text" maxlength="64" autocomplete="off">
-              </label>
-              <label class="field">
-                <span data-t="lanCa"></span>
-                <input id="manual-ca" name="ca" type="text" autocomplete="off">
-              </label>
-            </div>
-            <label class="field">
-              <span data-t="lanServerName"></span>
-              <input id="manual-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
-            </label>
-          </details>
-        </fieldset>
-
-        <label class="checkbox-field">
-          <input id="manual-camera" name="camera" type="checkbox">
-          <span id="manual-camera-label" data-t="cameraOption"></span>
-        </label>
-        <p class="security-note" data-t="lanSecurityNote"></p>
-        <div class="form-actions">
-          <button id="manual-submit" class="primary" data-t="createPrinter"></button>
-        </div>
-      </form>
-      <p id="manual-status" class="status-banner" role="status"></p>
-      <details id="manual-snippet-box" class="snippet-box" hidden>
-        <summary class="snippet-header">
-          <strong data-t="gatewaySnippetTitle"></strong>
-          <button type="button" id="copy-manual-snippet" class="btn-ghost" data-t="copyJson"></button>
-        </summary>
-        <pre id="manual-snippet"></pre>
-      </details>
-    </div>
-
-    <div id="panel-gateway" class="tab-panel" hidden>
-      <p class="helper-text" data-t="enrollmentHelp"></p>
-      <div id="gateway-cards" class="staged-list"></div>
-      <form id="enrollment-form" class="inline-form">
-        <label class="field">
-          <span data-t="gatewayPrinter"></span>
-          <select id="enrollment-device" required></select>
-        </label>
-        <div id="enrollment-customize" class="grid-two" hidden>
-          <label class="field">
-            <span data-t="printerName"></span>
-            <input id="enrollment-name" type="text" maxlength="120">
-          </label>
-          <label class="field">
-            <span data-t="printerGroup"></span>
-            <input id="enrollment-group" type="text" maxlength="120" list="group-suggestions">
-          </label>
-        </div>
-        <label id="enrollment-camera-wrap" class="checkbox-field" hidden>
-          <input id="enrollment-camera" type="checkbox">
-          <span data-t="cameraOption"></span>
-        </label>
-        <div class="form-actions">
-          <button id="enrollment-submit" class="primary" data-t="confirmAdd" disabled></button>
-          <button id="enrollment-refresh" type="button" data-t="refresh"></button>
-        </div>
-      </form>
-      <p id="enrollment-status" class="status-banner" role="status"></p>
-    </div>
+    <div class="modal-body" id="entity-dialog-body"></div>
   </dialog>
-
-  <dialog id="printer-editor" aria-labelledby="editor-heading">
-    <div class="dialog-heading">
-      <div>
-        <h2 id="editor-heading" data-t="editPrinter"></h2>
-        <p id="editor-meta" class="muted"></p>
-      </div>
-      <button type="button" id="editor-close" class="btn-close" aria-label="Close">×</button>
-    </div>
-    <form id="editor-form" class="inline-form">
-      <div class="grid-two">
-        <label class="field">
-          <span data-t="printerName"></span>
-          <input id="editor-name" name="name" type="text" maxlength="120" required>
-        </label>
-        <label class="field">
-          <span data-t="printerGroup"></span>
-          <input id="editor-group" name="group" type="text" maxlength="120" list="group-suggestions">
-        </label>
-      </div>
-      <fieldset class="lan-fieldset">
-        <legend data-t="lanSectionTitle"></legend>
-        <p id="editor-lan-hint" class="field-hint"></p>
-        <div class="grid-two">
-          <label class="field">
-            <span data-t="lanHost"></span>
-            <input id="editor-host" name="host" type="text" inputmode="decimal" autocomplete="off">
-          </label>
-          <label id="editor-serial-wrap" class="field">
-            <span data-t="lanSerial"></span>
-            <input id="editor-serial" name="serial" type="text" maxlength="64" autocomplete="off">
-          </label>
-        </div>
-        <label class="field">
-          <span data-t="lanCodeEdit"></span>
-          <div class="password-wrap">
-            <input id="editor-code" name="code" type="password" maxlength="128" autocomplete="off">
-            <button type="button" class="btn-eye" data-toggle-for="editor-code" aria-label="Toggle code">👁</button>
-          </div>
-        </label>
-        <details id="editor-a1-fields" class="advanced-lan" hidden>
-          <summary data-t="a1Advanced"></summary>
-          <div class="grid-two">
-            <label class="field">
-              <span data-t="lanSerialOptional"></span>
-              <input id="editor-a1-serial" type="text" maxlength="64" autocomplete="off">
-            </label>
-            <label class="field">
-              <span data-t="lanCa"></span>
-              <input id="editor-ca" name="ca" type="text" autocomplete="off">
-            </label>
-          </div>
-          <label class="field">
-            <span data-t="lanServerName"></span>
-            <input id="editor-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
-          </label>
-        </details>
-      </fieldset>
-      <label class="checkbox-field">
-        <input id="editor-camera" name="camera" type="checkbox">
-        <span id="editor-camera-label" data-t="cameraOption"></span>
-      </label>
-      <div class="form-actions">
-        <button id="editor-save" class="primary" data-t="save"></button>
-      </div>
-    </form>
-    <p id="editor-status" class="status-banner" role="status"></p>
-    <details class="snippet-box">
-      <summary class="snippet-header">
-        <strong data-t="gatewaySnippetTitle"></strong>
-        <button type="button" id="copy-editor-snippet" class="btn-ghost" data-t="copyJson"></button>
-      </summary>
-      <pre id="editor-snippet"></pre>
-    </details>
-    <div class="danger-zone">
-      <div>
-        <strong data-t="archivePrinter"></strong>
-        <p class="helper-text" data-t="archiveHelp"></p>
-      </div>
-      <div class="danger-actions">
-        <button type="button" id="editor-delete" class="btn-danger-outline" data-t="removePrinter"></button>
-        <button type="button" id="editor-delete-confirm" class="btn-danger" hidden data-t="confirmRemove"></button>
-      </div>
-    </div>
-  </dialog>
-
-  <dialog id="details" aria-labelledby="details-title">
-    <div class="dialog-heading">
-      <div class="detail-title-wrap">
-        <h2 id="details-title"></h2>
-        <span id="details-badge" class="tag"></span>
-      </div>
-      <div class="heading-actions">
-        <button type="button" id="details-edit" class="btn-ghost" hidden data-t="edit"></button>
-        <button type="button" id="close" class="btn-close" aria-label="Close">×</button>
-      </div>
-    </div>
-    <div id="details-camera" class="detail-camera" hidden></div>
-    <div id="info"></div>
-    <h3 data-t="history"></h3>
-    <div id="records"></div>
-  </dialog>
-
-  <dialog id="ops" aria-labelledby="ops-title">
-    <div class="dialog-heading">
-      <h2 id="ops-title" data-t="production"></h2>
-      <button type="button" id="opclose" class="btn-close" aria-label="Close">×</button>
-    </div>
-    <div id="opbody"></div>
-  </dialog>
-</main>
-
-<datalist id="group-suggestions"></datalist>
-<div id="toasts" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
-<script type="module" src="/app.js"></script>
 </body>
 </html>

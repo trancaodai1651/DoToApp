@@ -5,12 +5,15 @@ import pg from 'pg'
 import {readFileSync} from 'node:fs'
 import {PrinterRepository} from '../modules/printers/repository.js'
 import {AccountRepository} from '../modules/access/repository.js'
+import {ModelLibrary} from '../modules/workflow/models.js'
+import {PrintQueue} from '../modules/workflow/queue.js'
+import {AlertService} from '../modules/workflow/alerts.js'
 import {hash} from '../modules/access/session.js'
-test('TC14 replay idempotency, printer lifecycle and account credentials on disposable database',{skip:!process.env.TEST_DB},async()=>{
+test('TC14 replay idempotency, printer lifecycle, workflow tables and account credentials on disposable database',{skip:!process.env.TEST_DB},async()=>{
   const db=new pg.Client({connectionString:process.env.TEST_DB})
   await db.connect()
   try{
-    for(const file of ['001.sql','002.sql','003.sql','004.sql']){
+    for(const file of ['001.sql','002.sql','003.sql','004.sql','005.sql']){
       const sql=readFileSync(new URL('../database/'+file,import.meta.url),'utf8')
       await db.query(sql)
       await db.query(sql)
@@ -45,6 +48,27 @@ test('TC14 replay idempotency, printer lifecycle and account credentials on disp
     await accounts.savePassword(userName,h2,userName)
     const list=await accounts.list()
     assert.equal(list.find(r=>r.name===userName).password_hash,h2)
+
+    const models=new ModelLibrary(db)
+    const queue=new PrintQueue(db)
+    const alerts=new AlertService(db)
+    const modelId='m-'+randomBytes(4).toString('hex')
+    const createdModel=await models.create({id:modelId,sku:'SKU-LAB',name:'Part Lab',fileName:'part_lab.3mf',material:'PETG',partsPerPlate:8,gramsEstimate:120},'tester')
+    assert.equal(createdModel.ok,true)
+    const qCreated=await queue.create({batchCode:'LAB-'+randomBytes(3).toString('hex').toUpperCase(),modelId,printerId:id,quantity:8,gramsNeeded:120},'tester')
+    assert.equal(qCreated.ok,true)
+    const qRep=await queue.reprint({parentBatchId:qCreated.item.id,quantity:2},'tester')
+    assert.equal(qRep.ok,true)
+    assert.equal(qRep.item.quantity,2)
+    const raised=await alerts.ingestPoint({id,job:'run.3mf',state:'PRINTING',flags:['POSSIBLE_STALL'],errors:[]})
+    assert.equal(raised.length,1)
+    assert.equal((await alerts.ingestPoint({id,job:'run.3mf',state:'PRINTING',flags:['POSSIBLE_STALL'],errors:[]})).length,0)
+    const acked=await alerts.acknowledge(raised[0].id,'tester',[id])
+    assert.equal(acked.ok,true)
+    assert.equal(acked.alert.status,'ACKNOWLEDGED')
+    const resolved=await alerts.resolve(raised[0].id,'tester',[id])
+    assert.equal(resolved.ok,true)
+    assert.equal(resolved.alert.status,'RESOLVED')
     await db.query('ROLLBACK')
   }finally {await db.end()}
 })

@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Thiết kế lại toàn diện 13 màn hình UX/UI (doto) + Backend đầy đủ (migration `005.sql`)
+
+Đã hoàn thiện thiết kế lại giao diện Dashboard theo đặc tả 13 trang UX/UI (logo `doto` xếp lớp màu tím `#5B3DF5`, nền trắng/xám lavender sạch, thẻ giá vốn nền tối `#161629`, thanh điều hướng 6 mục desktop + thanh 4 tab mobile `390px`, thuần HTML/CSS/JS tương thích CSP nghiêm ngặt) kèm backend đầy đủ cho từng màn hình:
+- Migration `database/005.sql` (`farm.models`, `farm.print_queue`, `farm.alerts`) và các module `modules/workflow/models.js`, `modules/workflow/queue.js`, `modules/workflow/alerts.js`, `modules/printers/probe.js`.
+- Kiểm tra kết nối LAN chỉ đọc qua `dotoaicloud02` (`POST /api/printers/test-connection`, cổng riêng Tailscale `/probe-tasks` & `/probe-result` bị chặn 404 trên Nginx công khai), giữ nguyên nguyên tắc Bambu Lab A1 chỉ cần IP + Access Code và Flashforge cần IP + Serial + Check Code.
+- Giữ nguyên rào chắn an toàn: `/api/command` vẫn kiểm tra quyền & capability (luôn khóa `UNVERIFIED`/`DENIED` và ghi audit, không điều khiển máy in thật); `/api/production` và `/api/queue/stock` giữ nguyên yêu cầu `Super Admin` có cờ `production: true`.
+- Kiểm thử cục bộ Node `v24.16.0`: `npm test` đạt 30/30 unit test (2 bài PostgreSQL chạy đầy đủ 32/32 trên CI Ubuntu `TEST_DB`), `.\tests\windows-commands.ps1` đạt, và kiểm thử trực quan trình duyệt trên máy chủ xem trước cô lập (`1280×800` & `390×844`) đạt cả 13 màn hình với 0 lỗi console, 0 vi phạm CSP.
+
 ## Quản lý máy in LAN mã hóa, UI/UX mới, Đổi mật khẩu và Tự động deploy từ `main`
 
 Đã gộp lên `main` và qua [CI 50536763489](https://github.com/trancaodai1651/DoToApp/actions/runs/50536763489) (sau đó bổ sung migration `004.sql` cho kết nối LAN mã hóa). Super Admin có thể nhập trực tiếp IP LAN nội bộ, Serial, Check Code / Access Code (và CA/Server Name với Bambu A1) khi thêm/sửa máy in trên Dashboard; Central mã hóa AES-256-GCM lưu trong `farm.printers.lan_config_enc` (không trả ngược `code` ra trình duyệt, chặn IP ngoài RFC1918), và `dotoaicloud02` tự đồng bộ mỗi 5 giây qua đường riêng Tailscale `:8771` (`POST /managed-printers`) để kết nối máy in cùng lớp mạng LAN và camera MJPEG mà không cần sửa tay `server02.json`. Bổ sung **Đổi mật khẩu** trên Dashboard (`database/003.sql`, tối thiểu 6 ký tự, scrypt, xoay phiên), bộ tự động cập nhật có cổng CI `scripts/bootstrap/auto-update.py` + `install-auto-update.sh` (hiển thị log trực tiếp khi `--run-now`, cho phép `01` tự cập nhật kể cả khi `02` tạm offline) và `scripts/set-password.sh`.

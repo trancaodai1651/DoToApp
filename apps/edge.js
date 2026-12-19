@@ -3,7 +3,7 @@ import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
 import {enrollmentMetadata,validateLanConfig} from '../modules/printers/model.js'
-import {Bambu,Flashforge} from '../connectors/lan.js'
+import {Bambu,Flashforge,probePrinter} from '../connectors/lan.js'
 import {CameraHub} from '../modules/camera/hub.js'
 import {mjpeg} from '../modules/camera/mjpeg.js'
 const cfg=loadConfig(true)
@@ -111,10 +111,29 @@ async function sync(){
   }catch{delay=8000;console.warn('Sync delayed, pending events retained')}
   setTimeout(sync,delay)
 }
+async function syncProbes(){
+  try{
+    const {tasks}=await post('/probe-tasks','{}')
+    if(Array.isArray(tasks)){
+      for(const task of tasks){
+        if(!task||typeof task.id!=='string')continue
+        let result
+        try{
+          const lan=validateLanConfig(task,task.model)
+          if(!lan)result={ok:false,error:'INVALID_LAN_CONFIG'}
+          else result=await probePrinter({id:task.id,model:task.model,...lan})
+        }catch{result={ok:false,error:'INVALID_LAN_CONFIG'}}
+        await post('/probe-result',JSON.stringify({id:task.id,...result})).catch(()=>{})
+      }
+    }
+  }catch{}
+  setTimeout(syncProbes,2000)
+}
 setInterval(()=>cameras.prune(),2000)
 void sync()
 if(staged.length)void syncEnrollment()
 void syncManaged()
+void syncProbes()
 
 const beat=()=>writeFileSync('/data/beat',String(Date.now()))
 beat()

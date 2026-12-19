@@ -1,5 +1,11 @@
 # Tiếp theo
 
+## Xác minh CI và nghiệm thu bản giao diện 13 màn hình + migration `005.sql`
+
+1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 32/32 test Node 24 + `TEST_DB` PostgreSQL 17 (`001..005.sql`), `tests/bootstrap.sh`, Compose và lab hai máy.
+2. Nghiệm thu trực tiếp trên máy chủ xem trước cục bộ `http://127.0.0.1:19880/` và sau khi CI xanh, hai máy `dotoaicloud01`/`dotoaicloud02` (khi đã chạy `install-auto-update.sh`) sẽ tự động backup, chạy migration `005.sql` và triển khai lên `https://3d.cloud09.id.vn/`.
+3. Nếu cần bật tính năng ghi sổ sản xuất & nhập kho (`POST /api/production`, `POST /api/queue/stock`) cho tài khoản `admin` trên `dotoaicloud01`, bổ sung `"production": true` (và `"camera": true` để xem camera) cho tài khoản `admin` trong `/etc/doto-print-farm/server01.json` trên máy 01 rồi khởi động lại dịch vụ.
+
 ## Xác minh CI và triển khai bản cập nhật UI/UX + quản lý máy in + đổi mật khẩu
 
 1. Rà soát diff trên nhánh `feat/printer-management-ui-password`, commit sạch và push tạo PR để GitHub Actions Ubuntu chạy đủ 27/27 test với Node 24 + `TEST_DB` PostgreSQL 17, migration `001..003`, `bash tests/bootstrap.sh`, Compose và lab hai vai trò.

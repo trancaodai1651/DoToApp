@@ -183,13 +183,15 @@ export class Farm {
     }
     return rows
   }
-  async ingest(batch){
+  async ingest(batch,onSample=null){
     if(!Array.isArray(batch)||batch.length>100)throw Error('BAD_BATCH')
     const ids=[]
     for(const {uuid,point} of batch){
       if(!this.devices.has(point.id)||!(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(uuid)))throw Error('BAD_TARGET')
       const p=sanitize(point)
-      if(await this.repo.save(uuid,p) && (this.samples.get(p.id)?.at??0)<=p.at)this.samples.set(p.id,p)
+      const saved=await this.repo.save(uuid,p)
+      if(saved && (this.samples.get(p.id)?.at??0)<=p.at)this.samples.set(p.id,p)
+      if(saved && typeof onSample==='function'){try{await onSample(p)}catch{}}
       ids.push(uuid)
     }
     return {ids,wanted:[...this.wanted].filter(([,t])=>t>Date.now()).map(([id])=>id)}

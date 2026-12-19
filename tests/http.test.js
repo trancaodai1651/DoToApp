@@ -116,6 +116,54 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   const status=await (await fetch(url+'/api/system/gateway',{headers:privileged})).json()
   assert.equal(status.aligned,true)
   assert.equal(status.reporting,1)
+  assert.equal((await fetch(url+'/api/system/status',{headers})).status,403)
+  const sysStatus=await (await fetch(url+'/api/system/status',{headers:privileged})).json()
+  assert.equal(sysStatus.central.dbOk,true)
+  assert.equal(sysStatus.gateway.aligned,true)
+
+  // Live LAN probe round-trip & SSRF/private route isolation
+  assert.equal((await post(url+'/probe-tasks',{origin,authorization:'Bearer '+key},{})).status,401)
+  assert.equal((await post('http://127.0.0.1:19771/probe-tasks',{}, {})).status,403)
+  assert.equal((await post(url+'/api/printers/test-connection',privileged,{model:'A1',host:'8.8.8.8',code:'12345678'})).status,400)
+  const probeReq=post(url+'/api/printers/test-connection',privileged,{model:'A1',host:'192.168.1.99',code:'12345678'}).then(r=>r.json())
+  let takenTasks=[]
+  for(let i=0;i<20&&!takenTasks.length;i++){
+    const res=await post('http://127.0.0.1:19771/probe-tasks',{authorization:'Bearer '+key},{})
+    takenTasks=(await res.json()).tasks
+    if(!takenTasks.length)await delay(40)
+  }
+  assert.equal(takenTasks.length,1)
+  await post('http://127.0.0.1:19771/probe-result',{authorization:'Bearer '+key},{id:takenTasks[0].id,ok:true,latencyMs:25,serial:'A1TEST99'})
+  const probeDone=await probeReq
+  assert.equal(probeDone.ok,true)
+  assert.equal(probeDone.serial,'A1TEST99')
+
+  // Models, slice preview, queue & alerts APIs
+  assert.equal((await post(url+'/api/models',headers,{sku:'NO',name:'No',fileName:'a.3mf',material:'PLA'})).status,403)
+  const mId='m-'+id
+  assert.equal((await post(url+'/api/models',privileged,{id:mId,sku:'BC-28',name:'Foot Cap',fileName:'foot.3mf',material:'PETG',partsPerPlate:12,gramsEstimate:160})).status,201)
+  const preview=await (await post(url+'/api/models/slice-preview',privileged,{fileName:'foot.3mf',targetModel:'Creator 5 Pro',material:'PETG',nozzleMm:0.4,layerMm:0.16,partsPerPlate:12})).json()
+  assert.equal(preview.ok,true)
+  const qRes=await post(url+'/api/queue',privileged,{batchCode:'BC-'+id.slice(0,6).toUpperCase(),modelId:mId,printerId:id,quantity:12})
+  assert.equal(qRes.status,201)
+  const qItem=(await qRes.json()).item
+  assert.equal((await post(url+'/api/queue/update',privileged,{id:qItem.id,status:'WAITING_PRINTER',bedChecked:true})).status,200)
+  const repRes=await post(url+'/api/queue/reprint',privileged,{parentBatchId:qItem.id,quantity:2})
+  assert.equal(repRes.status,201)
+  const repItem=(await repRes.json()).item
+  assert.equal((await post(url+'/api/queue/delete',privileged,{id:repItem.id})).status,200)
+  assert.equal((await post(url+'/api/queue/delete',privileged,{id:qItem.id})).status,200)
+  assert.equal((await post(url+'/api/models/delete',privileged,{id:mId})).status,200)
+
+  const alRep=await post(url+'/api/alerts/report',privileged,{printerId:id,title:'Detachment check'})
+  assert.equal(alRep.status,201)
+  const alId=(await alRep.json()).alert.id
+  assert.equal((await post(url+'/api/alerts/ack',headers,{id:alId})).status,403)
+  assert.equal((await post(url+'/api/alerts/ack',privileged,{id:alId})).status,200)
+  assert.equal((await post(url+'/api/alerts/resolve',privileged,{id:alId})).status,200)
+  const alList=await (await fetch(url+'/api/alerts',{headers:privileged})).json()
+  assert.equal(alList.items.find(a=>a.id===alId).status,'RESOLVED')
+
   assert.equal((await fetch(url+'/camera/'+cameraId,{headers:privileged})).status,202)
   const frame='http://127.0.0.1:19771/frame/'+cameraId
   const payload=Buffer.from([255,216,1,2,255,217])
