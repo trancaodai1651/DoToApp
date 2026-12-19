@@ -1,3 +1,4 @@
+BEGIN;
 CREATE TABLE IF NOT EXISTS farm.printer_rules (
   printer_id TEXT PRIMARY KEY REFERENCES farm.printers(id) ON DELETE CASCADE,
   filament_runout TEXT NOT NULL DEFAULT 'AUTO_PAUSE',
@@ -20,4 +21,6 @@ CREATE TABLE IF NOT EXISTS farm.printer_spools (
   PRIMARY KEY (printer_id, slot_id)
 );
 
-CREATE INDEX IF NOT EXISTS audit_printer_at_idx ON farm.audit(printer, at DESC);
+CREATE INDEX IF NOT EXISTS audit_printer_created_idx ON farm.audit(printer, created DESC);
+INSERT INTO farm.migrations(version) VALUES(6) ON CONFLICT DO NOTHING;
+COMMIT;

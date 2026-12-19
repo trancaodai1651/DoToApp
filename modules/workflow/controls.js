@@ -149,10 +149,10 @@ export class PrinterControlsService {
   async listAudit(printerId, limit = 50) {
     const n = Math.max(1, Math.min(200, Number(limit) || 50))
     const r = await this.pool.query(
-      `SELECT id, at, actor, printer, job, action, previous, following, result, source
+      `SELECT id, created AS at, actor, printer, job, action, previous, following, result, source
        FROM farm.audit
        WHERE printer=$1
-       ORDER BY at DESC, id DESC
+       ORDER BY created DESC, id DESC
        LIMIT $2`,
       [printerId, n]
     )
