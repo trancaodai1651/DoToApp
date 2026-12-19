@@ -1,7 +1,7 @@
 name: Verify Print Farm
 on:
   push:
-    branches: [main]
+    branches: [main, ops/doto-bootstrap]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -44,6 +44,8 @@ jobs:
       - run: |
           for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
           bash tests/rollback.sh
+      - name: Check pinned deployment helpers without infrastructure credentials
+        run: bash tests/bootstrap.sh
       - name: Check role-specific Compose configuration
         run: |
           export RELEASE=ci DB_PASSWORD=$(openssl rand -hex 32) CONFIG_FILE=/tmp/farm.json CERT_DIR=/tmp TAIL_IP=127.0.0.1
@@ -56,6 +58,20 @@ jobs:
         env:
           FARM_REVISION: ${{ github.sha }}
         run: bash tests/images.sh
+  public-observation:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/ops/doto-bootstrap'
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: DNS and HTTPS observation without credentials
+        run: |
+          getent ahosts 3d.cloud09.id.vn >/dev/null && echo "DNS resolved" || echo "DNS unresolved"
+          for route in / /health/ /api/printers; do
+            rc=0
+            code=$(curl -s --proto '=https' --connect-timeout 6 --max-time 12 -o /dev/null -w '%{http_code}' "https://3d.cloud09.id.vn$route") || rc=$?
+            echo "Probe $route HTTP $code curl $rc"
+          done
   candidate:
     needs: verify
     if: >-
