@@ -66,7 +66,8 @@ export class Farm {
       if(!d||!lan)continue
       devices.push({
         id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true&&d.model!=='A1',
-        host:lan.host,serial:lan.serial,code:lan.code,
+        host:lan.host,code:lan.code,
+        ...(lan.serial?{serial:lan.serial}:{}),
         ...(lan.ca?{ca:lan.ca}:{}),...(lan.serverName?{serverName:lan.serverName}:{})
       })
     }

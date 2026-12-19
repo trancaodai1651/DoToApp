@@ -30,17 +30,22 @@ const vocabulary={
  enrollmentHelp:['Nếu bạn đã khai báo sẵn máy trên server02.json với enrollFromDashboard: true, chọn máy để duyệt tại đây.','If you pre-staged a printer in server02.json with enrollFromDashboard: true, approve it here.'],
  manualHelp:['Điền thông tin máy in và thông số LAN. dotoaicloud02 (cùng lớp mạng LAN) sẽ tự động nhận cấu hình qua Tailscale và kết nối máy in trong vài giây.','Fill in printer info and LAN credentials. dotoaicloud02 (same LAN) will automatically pull the config over Tailscale and connect within seconds.'],
  lanSectionTitle:['Kết nối mạng LAN qua dotoaicloud02','LAN connection via dotoaicloud02'],
- lanSectionHint:['Nhập IP LAN nội bộ (192.168.x.x / 10.x.x.x / 172.16-31.x.x), Serial và Check Code / LAN Access Code trên màn hình máy in.','Enter private LAN IP (192.168.x.x / 10.x.x.x / 172.16-31.x.x), Serial and Check Code / LAN Access Code from the printer screen.'],
- lanEditSaved:['Đã lưu cấu hình LAN mã hóa. Bạn có thể sửa IP/Serial hoặc để trống Mã kết nối nếu muốn giữ nguyên mã cũ.','Encrypted LAN credentials saved. You can update IP/Serial, or leave Access Code blank to keep the existing code.'],
- lanEditEmpty:['Chưa có thông số LAN trên Central. Nhập IP, Serial và Mã kết nối để dotoaicloud02 tự kết nối.','No LAN credentials stored yet. Enter IP, Serial and Access Code for dotoaicloud02 auto-connect.'],
+ lanHintA1:['Bambu Lab A1 (LAN Only Mode) chỉ cần Địa chỉ IP LAN và Access Code (8 ký tự trên màn hình máy in).','Bambu Lab A1 (LAN Only Mode) only requires LAN IP and Access Code (8 digits on the printer screen).'],
+ lanHintFlashforge:['Flashforge Creator 5 / 5 Pro (LAN Mode :8898) yêu cầu đủ IP LAN, Số Serial (SN) và Check Code để xác thực API cục bộ.','Flashforge Creator 5 / 5 Pro (LAN Mode :8898) requires LAN IP, Serial Number (SN), and Check Code for its local HTTP API.'],
+ a1Advanced:['Tùy chọn nâng cao cho Bambu A1 (Serial / CA — không bắt buộc)','Advanced Bambu A1 options (Serial / CA — optional)'],
+ lanSerialOptional:['Số Serial (tùy chọn — tự nhận từ chứng chỉ máy in)','Serial number (optional — auto-detected from printer cert)'],
+ lanCodeA1:['Access Code (Bambu LAN Only Mode)','Access Code (Bambu LAN Only Mode)'],
+ lanCodeFlashforge:['Check Code (Flashforge LAN Mode)','Check Code (Flashforge LAN Mode)'],
+ lanEditSaved:['Đã lưu cấu hình LAN mã hóa. Để trống Mã kết nối nếu muốn giữ nguyên mã cũ.','Encrypted LAN credentials saved. Leave Access Code blank to keep the existing code.'],
+ lanEditEmpty:['Chưa có thông số LAN trên Central. Nhập thông số bên dưới để dotoaicloud02 tự kết nối.','No LAN credentials stored yet. Enter settings below for dotoaicloud02 auto-connect.'],
  lanHost:['Địa chỉ IP LAN','LAN IP address'],
  lanSerial:['Số Serial (SN)','Serial number (SN)'],
  lanCode:['Mã kết nối (Check Code / Access Code)','Check Code / LAN Access Code'],
  lanCodeEdit:['Mã kết nối mới (để trống nếu giữ nguyên)','New Check / Access Code (leave blank to keep)'],
- lanCa:['Chứng chỉ CA (/certs/... hoặc dán PEM)','CA cert (/certs/... or paste PEM)'],
- lanServerName:['TLS Server Name (mặc định theo Serial)','TLS Server Name (defaults to Serial)'],
+ lanCa:['Chứng chỉ CA (/certs/... hoặc dán PEM — tùy chọn)','CA cert (/certs/... or paste PEM — optional)'],
+ lanServerName:['TLS Server Name (tùy chọn)','TLS Server Name (optional)'],
  lanSecurityNote:['Mã kết nối được mã hóa AES-256-GCM lưu trên Central, không hiển thị lại ra trình duyệt và chỉ gửi qua đường riêng Tailscale tới dotoaicloud02.','Credentials are encrypted with AES-256-GCM on Central, never exposed back to browsers, and synced privately over Tailscale to dotoaicloud02.'],
- invalidLanConfig:['Thông số LAN chưa hợp lệ: cần IP nội bộ (192.168.x / 10.x / 172.16-31.x), Serial (4-64 ký tự) và Mã kết nối (Bambu A1 cần thêm CA).','Invalid LAN settings: requires private IPv4 (192.168.x / 10.x / 172.16-31.x), Serial (4-64 chars) and Access Code (Bambu A1 also requires CA).'],
+ invalidLanConfig:['Thông số LAN chưa hợp lệ: cần IP nội bộ (192.168.x / 10.x / 172.16-31.x), Mã kết nối (và Serial với Flashforge).','Invalid LAN settings: requires private IPv4 (192.168.x / 10.x / 172.16-31.x), Access Code (plus Serial for Flashforge).'],
  printerCreatedLan:['Đã thêm máy in và đồng bộ cấu hình LAN tới dotoaicloud02. Dữ liệu sẽ hiện sau vài giây.','Printer added and synced to dotoaicloud02. Readings will appear shortly.'],
  printerName:['Tên máy in','Printer name'],printerId:['Mã máy (ID)','Printer ID'],
  printerIdHint:['Tự tạo từ tên máy (chữ thường, số, - hoặc _)','Auto-generated from name (lowercase, digits, - or _)'],
@@ -697,12 +702,18 @@ function updateCameraOptionState(prefix,model){
  const box=$(prefix+'-camera')
  const label=$(prefix+'-camera-label')
  const a1Fields=$(prefix+'-a1-fields')
- if(a1Fields)a1Fields.hidden=model!=='A1'
+ const serialWrap=$(prefix+'-serial-wrap')
+ const codeLabel=$(prefix+'-code-label')
+ const lanHint=$(prefix+'-lan-hint')
+ const isA1=model==='A1'
+ if(a1Fields)a1Fields.hidden=!isA1
+ if(serialWrap)serialWrap.hidden=isA1
+ if(codeLabel)codeLabel.textContent=t(isA1?'lanCodeA1':'lanCodeFlashforge')
+ if(lanHint&&prefix==='manual')lanHint.textContent=t(isA1?'lanHintA1':'lanHintFlashforge')
  if(!box)return
- const unsupported=model==='A1'
- box.disabled=unsupported
- if(unsupported)box.checked=false
- if(label)label.textContent=t(unsupported?'cameraUnsupportedA1':'cameraOption')
+ box.disabled=isA1
+ if(isA1)box.checked=false
+ if(label)label.textContent=t(isA1?'cameraUnsupportedA1':'cameraOption')
 }
 
 function syncGatewayCustomization(){
@@ -834,7 +845,7 @@ $('manual-form').onsubmit=async e=>{
  const group=$('manual-group').value.trim()
  const camera=$('manual-camera').checked&&model!=='A1'
  const host=$('manual-host').value.trim()
- const serial=$('manual-serial').value.trim()
+ const serial=(model==='A1'?$('manual-a1-serial').value:$('manual-serial').value).trim()
  const code=$('manual-code').value
  const ca=$('manual-ca').value.trim()
  const serverName=$('manual-servername').value.trim()
@@ -891,10 +902,11 @@ function openPrinterEditor(p){
  $('editor-group').value=p.group||''
  $('editor-host').value=p.lanHost||''
  $('editor-serial').value=p.lanSerial||''
+ $('editor-a1-serial').value=p.lanSerial||''
  $('editor-code').value=''
  $('editor-ca').value=''
  $('editor-servername').value=''
- $('editor-lan-hint').textContent=t(p.hasLanConfig?'lanEditSaved':'lanEditEmpty')
+ $('editor-lan-hint').textContent=t(p.hasLanConfig?'lanEditSaved':'lanEditEmpty')+' '+t(p.model==='A1'?'lanHintA1':'lanHintFlashforge')
  $('editor-camera').checked=Boolean(p.cameraEnabled)
  updateCameraOptionState('editor',p.model)
  $('editor-snippet').textContent=gatewaySnippet(p)
@@ -920,7 +932,7 @@ $('editor-form').onsubmit=async e=>{
  const group=$('editor-group').value.trim()
  const camera=$('editor-camera').checked&&editingPrinter.model!=='A1'
  const host=$('editor-host').value.trim()
- const serial=$('editor-serial').value.trim()
+ const serial=(editingPrinter.model==='A1'?$('editor-a1-serial').value:$('editor-serial').value).trim()
  const code=$('editor-code').value
  const ca=$('editor-ca').value.trim()
  const serverName=$('editor-servername').value.trim()

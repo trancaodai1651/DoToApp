@@ -73,12 +73,16 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  for(const badHost of ['8.8.8.8','127.0.0.1','169.254.169.254','localhost']){
   await assert.rejects(()=>farm.create({name:'Bad',model:'Creator 5 Pro',host:badHost,serial:'SN1234',code:'12345678'},'admin'),/INVALID_LAN_CONFIG/)
  }
- const created=await farm.create({name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:true},'admin')
+ const created=await farm.create({name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:true,host:'192.168.1.40',code:'12345678'},'admin')
  assert.equal(created.ok,true)
  assert.equal(created.printer.id,'may-ke-a1')
  assert.equal(created.printer.camera,false)
- assert.equal(created.printer.hasLanConfig,false)
+ assert.equal(created.printer.hasLanConfig,true)
+ assert.equal(created.printer.lanHost,'192.168.1.40')
+ assert.equal(created.printer.lanSerial,null)
  assert.equal((await farm.create({id:'may-ke-a1',name:'Dup',model:'A1'},'admin')).error,'PRINTER_EXISTS')
+ // Flashforge still requires serial when LAN config is supplied
+ await assert.rejects(()=>farm.create({name:'Missing Serial',model:'Creator 5 Pro',host:'192.168.1.41',code:'12345678'},'admin'),/INVALID_LAN_CONFIG/)
 
  const pro=await farm.create({id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'},'admin')
  assert.equal(pro.ok,true)
@@ -93,12 +97,14 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  assert.equal(adminRow.lanHost,'192.168.1.50')
  assert.equal('code' in adminRow,false)
  assert.equal('lanHost' in viewerRow,false)
- assert.deepEqual(farm.managedConnectors().devices,[{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'}])
+ assert.deepEqual(farm.managedConnectors().devices.find(d=>d.id==='pro-01'),{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'})
+ assert.deepEqual(farm.managedConnectors().devices.find(d=>d.id==='may-ke-a1'),{id:'may-ke-a1',name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:false,host:'192.168.1.40',code:'12345678'})
 
  // Restart loads encrypted LAN config cleanly
  const restarted=new Farm(cfg,repo)
  await restarted.init()
- assert.equal(restarted.managedConnectors().devices[0].code,'check-9999')
+ assert.equal(restarted.managedConnectors().devices.find(d=>d.id==='pro-01').code,'check-9999')
+ assert.equal(restarted.managedConnectors().devices.find(d=>d.id==='may-ke-a1').code,'12345678')
 
  assert.equal((await farm.update({id:'static-1',name:'Nope',group:'',camera:false},'admin')).error,'CONFIG_MANAGED')
  assert.equal((await farm.update({id:'missing',name:'Nope',group:'',camera:false},'admin')).error,'NOT_FOUND')
@@ -106,13 +112,13 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  const updated=await farm.update({id:'pro-01',name:'Pro 01 Renamed',group:'Zone C',camera:false,host:'192.168.1.55',serial:'FFPRO001',code:''},'admin')
  assert.equal(updated.ok,true)
  assert.equal(updated.printer.lanHost,'192.168.1.55')
- assert.equal(farm.managedConnectors().devices[0].host,'192.168.1.55')
- assert.equal(farm.managedConnectors().devices[0].code,'check-9999')
+ assert.equal(farm.managedConnectors().devices.find(d=>d.id==='pro-01').host,'192.168.1.55')
+ assert.equal(farm.managedConnectors().devices.find(d=>d.id==='pro-01').code,'check-9999')
 
  assert.equal((await farm.remove('static-1','admin')).error,'CONFIG_MANAGED')
  assert.equal((await farm.remove('pro-01','admin')).ok,true)
  assert.equal(farm.devices.has('pro-01'),false)
- assert.equal(farm.managedConnectors().devices.length,0)
+ assert.equal(farm.managedConnectors().devices.some(d=>d.id==='pro-01'),false)
  assert.deepEqual(farm.inventory([{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true}],2000),{active:[]})
 
  assert.equal(await farm.enroll('pro-01','admin',2001,{name:'Gateway Pro',group:'Bay 2',camera:true}),true)

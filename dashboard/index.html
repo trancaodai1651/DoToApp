@@ -202,34 +202,41 @@
 
         <fieldset class="lan-fieldset">
           <legend data-t="lanSectionTitle"></legend>
-          <p class="field-hint" data-t="lanSectionHint"></p>
+          <p id="manual-lan-hint" class="field-hint"></p>
           <div class="grid-two">
             <label class="field">
               <span data-t="lanHost"></span>
               <input id="manual-host" name="host" type="text" inputmode="decimal" autocomplete="off">
             </label>
-            <label class="field">
+            <label id="manual-serial-wrap" class="field">
               <span data-t="lanSerial"></span>
               <input id="manual-serial" name="serial" type="text" maxlength="64" autocomplete="off">
             </label>
           </div>
           <label class="field">
-            <span data-t="lanCode"></span>
+            <span id="manual-code-label" data-t="lanCode"></span>
             <div class="password-wrap">
               <input id="manual-code" name="code" type="password" maxlength="128" autocomplete="off">
               <button type="button" class="btn-eye" data-toggle-for="manual-code" aria-label="Toggle code">👁</button>
             </div>
           </label>
-          <div id="manual-a1-fields" class="grid-two" hidden>
-            <label class="field">
-              <span data-t="lanCa"></span>
-              <input id="manual-ca" name="ca" type="text" autocomplete="off">
-            </label>
+          <details id="manual-a1-fields" class="advanced-lan" hidden>
+            <summary data-t="a1Advanced"></summary>
+            <div class="grid-two">
+              <label class="field">
+                <span data-t="lanSerialOptional"></span>
+                <input id="manual-a1-serial" type="text" maxlength="64" autocomplete="off">
+              </label>
+              <label class="field">
+                <span data-t="lanCa"></span>
+                <input id="manual-ca" name="ca" type="text" autocomplete="off">
+              </label>
+            </div>
             <label class="field">
               <span data-t="lanServerName"></span>
               <input id="manual-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
             </label>
-          </div>
+          </details>
         </fieldset>
 
         <label class="checkbox-field">
@@ -309,7 +316,7 @@
             <span data-t="lanHost"></span>
             <input id="editor-host" name="host" type="text" inputmode="decimal" autocomplete="off">
           </label>
-          <label class="field">
+          <label id="editor-serial-wrap" class="field">
             <span data-t="lanSerial"></span>
             <input id="editor-serial" name="serial" type="text" maxlength="64" autocomplete="off">
           </label>
@@ -321,16 +328,23 @@
             <button type="button" class="btn-eye" data-toggle-for="editor-code" aria-label="Toggle code">👁</button>
           </div>
         </label>
-        <div id="editor-a1-fields" class="grid-two" hidden>
-          <label class="field">
-            <span data-t="lanCa"></span>
-            <input id="editor-ca" name="ca" type="text" autocomplete="off">
-          </label>
+        <details id="editor-a1-fields" class="advanced-lan" hidden>
+          <summary data-t="a1Advanced"></summary>
+          <div class="grid-two">
+            <label class="field">
+              <span data-t="lanSerialOptional"></span>
+              <input id="editor-a1-serial" type="text" maxlength="64" autocomplete="off">
+            </label>
+            <label class="field">
+              <span data-t="lanCa"></span>
+              <input id="editor-ca" name="ca" type="text" autocomplete="off">
+            </label>
+          </div>
           <label class="field">
             <span data-t="lanServerName"></span>
             <input id="editor-servername" name="serverName" type="text" maxlength="120" autocomplete="off">
           </label>
-        </div>
+        </details>
       </fieldset>
       <label class="checkbox-field">
         <input id="editor-camera" name="camera" type="checkbox">

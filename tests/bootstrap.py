@@ -209,4 +209,7 @@ with TemporaryDirectory() as d:
         run_cmd.assert_called_once()
         activate_cmd.assert_called_once_with(next_root,farm.ETC/'prepared-01.env',cur_sha,Path(d)/'snap')
         assert 'RELEASE='+next_sha in (farm.ETC/'prepared-01.env').read_text()
+install_sh=Path('scripts/bootstrap/install-auto-update.sh').read_text()
+assert 'doto-auto-update.timer' in install_sh and 'doto-auto-update.time\n' not in install_sh
+assert 'base=infrastructure/docker\n' in Path('scripts/set-password.sh').read_text()
 print('CI-gated auto-updater guards OK')

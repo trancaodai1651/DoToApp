@@ -4,16 +4,26 @@ import {Connector} from './base.js'
 import {normalize} from '../modules/printers/model.js'
 export class Bambu extends Connector {
   async connect() {
-    const c=this.config, topic='device/'+c.serial+'/report'
+    const c=this.config
+    const tls=c.ca
+      ? {ca:typeof c.ca==='string'&&c.ca.includes('-----BEGIN CERTIFICATE-----')?Buffer.from(c.ca,'utf8'):readFileSync(c.ca),...(c.serverName?{servername:c.serverName}:{}),rejectUnauthorized:true}
+      : {rejectUnauthorized:false}
     const client=this.client=mqtt.connect({
       protocol:'mqtts',host:c.host,port:8883,username:'bblp',password:c.code,
-      ca:typeof c.ca==='string'&&c.ca.includes('-----BEGIN CERTIFICATE-----')?Buffer.from(c.ca,'utf8'):readFileSync(c.ca),servername:c.serverName,rejectUnauthorized:true,
+      ...tls,
       clean:true,reconnectPeriod:10000,connectTimeout:7000,resubscribe:false
     })
-    let last={}
-    client.on('connect',()=>client.subscribe(topic,err=>{if(err)this.offline()}))
+    let last={}, activeTopic=c.serial?'device/'+c.serial+'/report':'device/+/report'
+    client.on('connect',()=>{
+      if(!c.serial){
+        const cn=client.stream?.getPeerCertificate?.()?.subject?.CN
+        if(typeof cn==='string'&&/^[a-zA-Z0-9_-]{4,64}$/.test(cn))activeTopic='device/'+cn+'/report'
+      }
+      client.subscribe(activeTopic,err=>{if(err)this.offline()})
+    })
     client.on('message',(name,bytes,packet)=>{
-      if(name!==topic||packet.retain||bytes.length>262144)return
+      const match=activeTopic==='device/+/report'?/^device\/[a-zA-Z0-9_-]{4,64}\/report$/.test(name):name===activeTopic
+      if(!match||packet.retain||bytes.length>262144)return
       let data
       try{data=JSON.parse(bytes.toString()).print}catch{return}
       if(!data||typeof data!=='object')return

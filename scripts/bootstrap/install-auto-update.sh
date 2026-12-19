@@ -65,10 +65,10 @@ Unit=doto-auto-update.service
 [Install]
 WantedBy=timers.target
 EOF
-chmod 644 /etc/systemd/system/doto-auto-update.time
+chmod 644 /etc/systemd/system/doto-auto-update.timer
 
 systemctl daemon-reload
-systemctl enable --now doto-auto-update.time
+systemctl enable --now doto-auto-update.timer
 echo "Installed and enabled doto-auto-update.timer for dotoaicloud$role ($schedule)"
 if [[ "$run_now" == "true" ]]; then
   echo "Running initial CI-gated sync for dotoaicloud$role..."

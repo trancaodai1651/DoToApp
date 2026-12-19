@@ -69,7 +69,7 @@ async function syncManaged(){
           const lan=validateLanConfig(raw,meta.model)
           if(!lan)continue
           const device={...meta,...lan}
-          const fp=JSON.stringify([device.model,device.host,device.serial,device.code,device.ca||'',device.serverName||'',device.camera])
+          const fp=JSON.stringify([device.model,device.host,device.serial||'',device.code,device.ca||'',device.serverName||'',device.camera])
           wanted.add(device.id)
           if(managedFingerprints.get(device.id)!==fp){
             if(connected.has(device.id))await disconnect(device.id)

@@ -47,22 +47,29 @@ export function hasAnyLanInput(device) {
 export function validateLanConfig(input,model,{existing=null}={}) {
   if(!hasAnyLanInput(input))return null
   const host=typeof input.host==='string'?input.host.trim():''
-  const serial=typeof input.serial==='string'?input.serial.trim():''
+  const rawSerial=typeof input.serial==='string'?input.serial.trim():''
   const rawCode=typeof input.code==='string'?input.code:''
   const code=rawCode||(existing?.code||'')
-  if(!isPrivateIPv4(host)||!/^[a-zA-Z0-9_-]{4,64}$/.test(serial)||!code||code.length>128||/[\x00-\x1f\x7f]/.test(code)){
+  if(!isPrivateIPv4(host)||!code||code.length>128||/[\x00-\x1f\x7f]/.test(code)){
     throw Error('INVALID_LAN_CONFIG')
   }
   if(model==='A1'){
+    const serial=rawSerial||(existing?.serial||'')
+    if(serial&&!/^[a-zA-Z0-9_-]{4,64}$/.test(serial))throw Error('INVALID_LAN_CONFIG')
     const rawCa=typeof input.ca==='string'?input.ca.trim():''
     const ca=rawCa||(existing?.ca||'')
     const rawServer=typeof input.serverName==='string'?input.serverName.trim():''
-    const serverName=rawServer||existing?.serverName||serial
-    const validPath=/^\/certs\/[a-zA-Z0-9._-]{1,120}$/.test(ca)&&!ca.includes('..')
-    const validPem=ca.includes('-----BEGIN CERTIFICATE-----')&&ca.includes('-----END CERTIFICATE-----')&&ca.length<=16384&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ca)
-    if((!validPath&&!validPem)||!/^[a-zA-Z0-9._-]{1,120}$/.test(serverName))throw Error('INVALID_LAN_CONFIG')
-    return {host,serial,code,ca,serverName}
+    const serverName=rawServer||existing?.serverName||serial||''
+    if(ca){
+      const validPath=/^\/certs\/[a-zA-Z0-9._-]{1,120}$/.test(ca)&&!ca.includes('..')
+      const validPem=ca.includes('-----BEGIN CERTIFICATE-----')&&ca.includes('-----END CERTIFICATE-----')&&ca.length<=16384&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ca)
+      if(!validPath&&!validPem)throw Error('INVALID_LAN_CONFIG')
+    }
+    if(serverName&&!/^[a-zA-Z0-9._-]{1,120}$/.test(serverName))throw Error('INVALID_LAN_CONFIG')
+    return {host,code,...(serial?{serial}:{}),...(ca?{ca}:{}),...(serverName?{serverName}:{})}
   }
+  const serial=rawSerial||(existing?.serial||'')
+  if(!/^[a-zA-Z0-9_-]{4,64}$/.test(serial))throw Error('INVALID_LAN_CONFIG')
   return {host,serial,code}
 }
 export function slugifyPrinterId(name) {

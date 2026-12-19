@@ -13,7 +13,7 @@ if [[ ! "$user" =~ ^[a-zA-Z0-9._-]{1,80}$ ]]; then
 fi
 cd "$(dirname "$0")/.."
 file=${FARM_ENV:-/etc/doto-farm/server01.env}
-base=infrastructure/docke
+base=infrastructure/docker
 dc(){ docker compose --project-name doto-farm-01 --env-file "$file" -f "$base/compose.common.yml" -f "$base/compose.server01.yml" -f "$base/compose.production.yml" "$@"; }
 
 if [[ -t 0 ]]; then
