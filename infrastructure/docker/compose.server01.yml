@@ -23,13 +23,19 @@ services:
   central:
     <<: *runtime
     image: doto-farm-central:${RELEASE:?set RELEASE}
-    build: {context: ../.., dockerfile: infrastructure/docker/Dockerfile}
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+      args:
+        FARM_REVISION: ${FARM_REVISION:-unknown}
     depends_on:
       db: {condition: service_healthy}
     environment:
       DATABASE_URL: postgres://farm:${DB_PASSWORD}@db:5432/farm
       BIND_HOST: 0.0.0.0
-    secrets: [farm]
+    secrets:
+      - source: farm
+        target: farm.json
     read_only: true
     cpus: 1.0
     mem_limit: 512m

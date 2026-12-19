@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Bản ứng viên 0.1.1-rc.1
+
+20 nhóm đạt trong môi trường V8, gồm 15 nhóm cũ, 3 nhóm trong tests/gateway.test.js và 2 kiểm tra cấu hình tests/deployment.test.js. Hai kiểm tra cấu hình đọc nội dung Git qua bộ chuyển đổi trong bộ nhớ. Đã tái hiện lệch đường dẫn ở cả hai vai trò trước khi sửa. Kiểm tra thân 38 tệp JS sau chuyển đổi. Chưa có bằng chứng test Node 24, PostgreSQL, CI, Docker hoặc phần cứng tại thời điểm chuẩn bị bản ứng viên. Cổng phát hành phụ thuộc CI độc lập. Các con số mới không nâng trạng thái 35 ca thiết bị.
+
+## Mốc 0.1.0
+
 Mã nguồn da240f40ee. **15 nhóm logic đạt trên V8.** Đã ghép các module JavaScript thuần bằng cách bỏ khai báo import/export, chạy callback test với hàm so sánh nghiêm ngặt và kiểm tra ngoại lệ tương đương. Repo giả trong service và nguồn giả trong camera. Kiểm tra cú pháp thân của 34 tệp JS sau khi bỏ import/export và thay import.meta. Không kiểm tra được liên kết ESM, trình duyệt hay TypeScript theo cách này.
 
 **Ma trận 35 ca** gồm 12 PASS trong phạm vi mô phỏng, 16 BLOCKED và 7 UNVERIFIED. Các ca chỉ đạt một phần không tính PASS. Tất cả thao tác phần cứng đều UNVERIFIED. Không có bằng chứng chạy Node, PostgreSQL, SQLite, Docker hoặc GitHub Actions. Không đo CPU/RAM. Đối chiếu [audit](infrastructure/SYSTEM_AUDIT.md).

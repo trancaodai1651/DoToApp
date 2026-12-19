@@ -1,5 +1,9 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Cập nhật 0.1.1-rc.1 · 20/12/2026
+
+Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã chạy 20 nhóm logic và kiểm tra cấu hình trên V8. Chưa xác nhận CI, release, máy chủ hoặc phần cứng. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
+
 ## 1. Tổng quan dự án
 
 Kho trống khi tiếp nhận. Đã khởi tạo Print Farm Manager ở nhánh main. Chưa tìm thấy ứng dụng nền trên máy chủ để đối chiếu.
@@ -90,7 +94,7 @@ Không phát lệnh LAN, không dual-primary, ảnh ngắn hạn, không LLM pol
 
 ## 23. Kết quả kiểm thử
 
-[Báo cáo](docs/17-TEST-RESULTS.md) có 15 nhóm logic V8 đạt. 35 ca gồm 12 PASS mô phỏng, 16 BLOCKED và 7 UNVERIFIED. Không có kết quả Node, DB, CI, máy thật hay số đo tải.
+[Báo cáo](docs/17-TEST-RESULTS.md) có 20 nhóm logic và cấu hình V8 đạt. 35 ca gồm 12 PASS mô phỏng, 16 BLOCKED và 7 UNVERIFIED. Không có kết quả Node, DB, CI, máy thật hay số đo tải.
 
 ## 24. Known Issues
 
@@ -102,7 +106,7 @@ Khôi phục phiên Windows, kiểm tra hai máy, sao lưu hiện trạng. Chạ
 
 ## 26. Git branch và commit gần nhất
 
-main · mã ứng dụng da240f40 · tài liệu 7991258a. Commit chứa bản bàn giao này được tra bằng git log -1 --oneline. Không có tag phát hành.
+main · mốc bàn giao cũ ed478711. Commit chứa bản bàn giao này được tra bằng git log -1 --oneline. Không có tag phát hành.
 
 ## 27. Ngày cập nhật gần nhất
 

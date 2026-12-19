@@ -1,14 +1,20 @@
 services:
   edge:
     image: doto-farm-edge:${RELEASE:?set RELEASE}
-    build: {context: ../.., dockerfile: infrastructure/docker/Dockerfile}
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile
+      args:
+        FARM_REVISION: ${FARM_REVISION:-unknown}
     command: ["node","apps/edge.js"]
     network_mode: host
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    secrets: [farm]
+    secrets:
+      - source: farm
+        target: farm.json
     volumes:
       - outbox:/data
       - "${CERT_DIR:?set CERT_DIR}:/certs:ro"

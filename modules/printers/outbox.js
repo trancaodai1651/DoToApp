@@ -7,6 +7,7 @@ export class Outbox {
     this.write=db.prepare('INSERT INTO pending(uuid,payload) VALUES(?,?)')
     this.upsert=db.prepare('INSERT OR REPLACE INTO current(id,payload) VALUES(?,?)')
     this.drop=db.prepare('DELETE FROM pending WHERE uuid=?')
+    this.size=db.prepare('SELECT COUNT(*) AS n FROM pending')
     this.read=db.prepare('SELECT uuid,payload FROM pending ORDER BY seq LIMIT 100')
   }
   transaction(fn){
@@ -17,6 +18,7 @@ export class Outbox {
     const payload=JSON.stringify(point)
     this.transaction(()=>{this.write.run(randomUUID(),payload);this.upsert.run(point.id,payload)})
   }
+  count(){return this.size.get().n}
   batch(){return this.read.all().map(r=>({uuid:r.uuid,point:JSON.parse(r.payload)}))}
   ack(ids){this.transaction(()=>{for(const id of ids)this.drop.run(id)})}
   close(){this.db.close()}

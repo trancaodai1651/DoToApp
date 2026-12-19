@@ -1,3 +1,4 @@
+import {acceptFrame,currentFrame} from '../camera/frames.js'
 import {allowed,capabilities,fresh,states,clean,number} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 export function sanitize(p) {
@@ -45,9 +46,9 @@ export class Farm {
     }
     return {ids,wanted:[...this.wanted].filter(([,t])=>t>Date.now()).map(([id])=>id)}
   }
-  frame(id,bytes){
-    if(!(this.wanted.get(id)>Date.now())||bytes.length<4||bytes.readUInt16BE(0)!==0xffd8||bytes.readUInt16BE(bytes.length-2)!==0xffd9) return false
-    this.frames.set(id,{bytes,at:Date.now()})
+  frame(id,bytes,at,now=Date.now()){
+    if(!acceptFrame(this.wanted.get(id),this.frames.get(id),bytes,at,now))return false
+    this.frames.set(id,{bytes,at})
     return true
   }
   snapshot(user,id) {
@@ -55,6 +56,6 @@ export class Farm {
     if(!d?.camera||d.model==='A1'||!allowed(user,d,'camera'))return null
     this.wanted.set(id,Date.now()+9000)
     const f=this.frames.get(id)
-    return f&&Date.now()-f.at<=6000?f.bytes:undefined
+    return currentFrame(f,Date.now())?f.bytes:undefined
   }
 }

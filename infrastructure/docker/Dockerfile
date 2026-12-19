@@ -9,5 +9,8 @@ COPY packages packages
 COPY database database
 COPY connectors connectors
 RUN mkdir /data && chown node:node /data
+ARG FARM_REVISION=unknown
+LABEL org.opencontainers.image.revision=$FARM_REVISION
+ENV FARM_REVISION=$FARM_REVISION
 USER node
 CMD ["node","apps/central.js"]

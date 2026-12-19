@@ -9,11 +9,21 @@ file=${FARM_ENV:-/etc/doto-farm/server$role.env}
 dir=${FARM_BACKUP:-/var/backups/doto-farm}
 base=infrastructure/docker
 project=doto-farm-$role
+export FARM_REVISION
+FARM_REVISION=$(git rev-parse --verify HEAD)
+[[ "$FARM_REVISION" =~ ^[0-9a-f]{40}$ ]]
+image_revision(){
+  local id
+  id=$(dc ps -q "$app")
+  [[ "$id" =~ ^[0-9a-f]{12,64}$ ]]
+  docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id"
+}
 dc(){ docker compose --project-name "$project" --env-file "$file" -f "$base/compose.common.yml" -f "$base/compose.server$role.yml" -f "$base/compose.production.yml" "$@"; }
 value(){ sed -n "s/^$1=//p" "$file" | tail -n1; }
 preflight(){
   for tool in docker tailscale ss awk git; do command -v "$tool" >/dev/null; done
   test -r "$file"
+  [[ -z "$(git status --porcelain --untracked-files=all)" ]] || { echo "Clean checkout required"; exit 1; }
   [[ $(stat -c %a "$file") =~ ^(400|600)$ ]]
   test -r "$(value CONFIG_FILE)"
   [[ $(df -Pk . | awk 'END{print $4}') -ge 2097152 ]]
@@ -44,7 +54,12 @@ backup(){
   to=$(mktemp -d "$dir/$role-XXXXXXXX")
   cp "$file" "$to/config.env"
   cp "$(value CONFIG_FILE)" "$to/config.json"
-  dc images -q "$app" > "$to/image"
+  local cid
+  cid=$(dc ps -q "$app")
+  [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]]
+  docker inspect --format '{{.Image}}' "$cid" > "$to/image"
+  image_revision > "$to/revision"
+  printf '%s\n' "$role" > "$to/role"
   if [[ "$role" == 01 ]]; then
     dc exec -T db pg_dump -U farm -d farm -Fc > "$to/farm.dump"
     dc exec -T db pg_restore -l < "$to/farm.dump" >/dev/null
@@ -70,6 +85,7 @@ case "$op" in
   preflight) preflight;;
   healthcheck) health;;
   backup) backup;;
+  revision) image_revision;;
   deploy|update)
     preflight
     if [[ "${1:-}" == --dry-run ]]; then echo "Would back up, build $app and deploy project $project"; exit 0; fi
@@ -83,13 +99,16 @@ case "$op" in
       cp "$(value CONFIG_FILE)" "$dest/config.json"
     fi
     dc build "$app"
+    # Validate the actual mounted secret before starting a replacement.
+    dc run --rm --no-deps "$app" node --input-type=module -e "import {loadConfig} from './packages/config.js'; loadConfig('$role'==='02')"
     if [[ "$role" == 01 ]]; then
       dc up -d --wait db
       dc run --rm --no-deps central node database/migrate.js
     fi
     dc up -d --wait --wait-timeout 150
     if [[ "$role" == 01 ]]; then dc exec -T proxy nginx -s reload; fi
-    health;;
+    health
+    [[ $(image_revision) == "$FARM_REVISION" ]] || { echo "Unexpected revision"; exit 1; };;
   restart-module)
     case "$role/${1:-}" in 01/central|01/proxy|02/edge) dc restart "$1"; if [[ "$1" == central ]]; then dc exec -T proxy nginx -s reload; fi;; *) exit 2;; esac;;
   restore)
@@ -115,11 +134,26 @@ PY
   rollback)
     source_dir=${1:?backup path required}
     (cd "$source_dir" && sha256sum -c SHA256SUMS)
+    [[ $(cat "$source_dir/role") == "$role" ]]
+    prior=$(cat "$source_dir/revision")
+    [[ "$prior" =~ ^[0-9a-f]{40}$ ]]
+    cmp -s "$file" "$source_dir/config.env"
+    cmp -s "$(value CONFIG_FILE)" "$source_dir/config.json"
     img=$(head -n1 "$source_dir/image")
-    test -n "$img"
-    docker image inspect "$img" >/dev/null
-    backup
-    docker tag "$img" "doto-farm-$app:$(value RELEASE)"
+    [[ "$img" =~ ^sha256:[0-9a-f]{64}$ ]]
+    [[ $(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$img") == "$prior" ]]
+    [[ "${2:-}" == --schema-compatible ]] || { echo 'Verify schema compatibility before rollback'; exit 2; }
+    if [[ -n "$(dc ps -q "$app")" ]]; then backup; fi
+    target_image=$(dc config --format json | python3 -c 'import json,sys;print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$app")
+    [[ "$target_image" == "doto-farm-$app:"* && "$target_image" != *
+    dc up --no-build --force-recreate -d --no-deps --wait "$app"
+    if [[ "$role" == 01 ]]; then dc exec -T proxy nginx -s reload; fi
+    health
+    [[ $(image_revision) == "$prior" ]];;
+  *) exit 2;;
+esac
+\n'* ]]
+    docker tag "$img" "$target_image"
     dc up --no-build --force-recreate -d --no-deps --wait "$app"
     if [[ "$role" == 01 ]]; then dc exec -T proxy nginx -s reload; fi
     health;;

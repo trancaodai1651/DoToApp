@@ -15,3 +15,9 @@
 13. So timestamp và id khi dữ liệu cũ. Thay đổi đơn vị ảnh hưởng toàn bộ dashboard.
 14. Quay về commit đã kiểm tra. Không đảo schema hoặc xóa trạng thái. Xem docs/14-BACKUP-RESTORE.md.
 15. Đã có mã nguồn. Chưa nghiệm thu trên máy chủ. Xem docs/17-TEST-RESULTS.md để biết phạm vi kiểm tra.
+
+## 0.1.1-rc.1 · Sức khỏe Gateway
+
+gateway.js lưu thời điểm chấp nhận lô gần nhất, gồm lô rỗng hợp lệ. X-Farm-Revision là SHA đầy đủ của image, X-Farm-Pending là số bản ghi SQLite trước khi nhận ACK. GET /api/system/gateway chỉ dành cho Super Admin. connected cần tín hiệu trong 20 giây. aligned còn yêu cầu hai mã hợp lệ trùng nhau. So thêm với SHA mục tiêu bằng scripts/verify-pair.sh vì hai máy có thể cùng chạy bản cũ. reporting chỉ đếm máy có mẫu mới 45 giây, trạng thái khác UNKNOWN và OFFLINE.
+
+Kiểm tra bằng tests/gateway.test.js và tests/http.test.js. Số liệu heartbeat mất khi central khởi động lại. Không cấp quyền điều khiển dựa vào heartbeat.

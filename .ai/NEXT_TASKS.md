@@ -1,3 +1,3 @@
-# NEXT TASKS
+# Bước tiếp theo
 
-Kiểm tra máy 01/02 bằng SSH đã cấp, sao lưu, chạy Node 24 và DB disposable. So telemetry với LCD. Chỉ sau đó cấu hình Access và tunnel.
+Kiểm tra Actions, release và SHA. Khôi phục PowerShell, xác minh SSH, audit và backup cả hai. Chạy đúng thứ tự trong docs/10-DEPLOYMENT.md. Kiểm tra health, SHA, Gateway và ảnh trước kết luận.

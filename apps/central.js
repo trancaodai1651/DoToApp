@@ -1,3 +1,5 @@
+import {GatewayHealth} from '../modules/printers/gateway.js'
+import {currentFrame} from '../modules/camera/frames.js'
 import {Production} from '../modules/production/service.js'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
@@ -16,14 +18,19 @@ pool.on('error',()=>console.warn('Database connection unavailable'))
 const production=new Production(pool)
 const repo=new PrinterRepository(pool)
 const farm=new Farm(cfg,repo)
+const gateway=new GatewayHealth(process.env.FARM_REVISION)
 await farm.init()
 const auth=new Access(cfg.users)
 const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const privateServer=createServer(safe(async(req,res)=>{
   if(req.method!=='POST'||!same(req.headers.authorization,'Bearer '+cfg.key))return send(res,403,{})
-  if(req.url==='/ingest')return send(res,200,await farm.ingest(await body(req,2097152)))
+  if(req.url==='/ingest'){
+    const result=await farm.ingest(await body(req,2097152))
+    gateway.accept(req.headers)
+    return send(res,200,result)
+  }
   const id=/^\/frame\/([a-z0-9_-]+)$/.exec(req.url)?.[1]
-  if(id&&farm.frame(id,await body(req,2097152,true)))return send(res,200,{})
+  if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{})
   send(res,404,{})
 }))
 const cookie='; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='
@@ -52,6 +59,10 @@ const app=createServer(safe(async(req,res)=>{
     res.setHeader('Set-Cookie','__Host-farm='+cookie+'0')
     return send(res,200,{ok:true})
   }
+  if(get&&path==='/api/system/gateway'){
+    if(user.role!=='Super Admin')return send(res,403,{})
+    return send(res,200,gateway.report(farm.list(user)))
+  }
   if(path==='/api/production'){
     if(user.role!=='Super Admin'||user.production!==true)return send(res,403,{})
     return send(res,200,get?await production.summary():await production.record(user,await body(req)))
@@ -68,6 +79,7 @@ const app=createServer(safe(async(req,res)=>{
     const jpeg=farm.snapshot(user,camera[1])
     if(jpeg===null)return send(res,403,{})
     if(!jpeg)return send(res,202,{status:'NO_FRAME'})
+    res.setHeader('X-Captured-At',String(farm.frames.get(camera[1]).at))
     return send(res,200,jpeg,'image/jpeg')
   }
   if(!get&&path==='/api/command'){
@@ -94,7 +106,7 @@ app.on('upgrade',(req,socket,head)=>{
 })
 setInterval(()=>{
   auth.prune()
-  for(const [id,f] of farm.frames)if(Date.now()-f.at>6000)farm.frames.delete(id)
+  for(const [id,f] of farm.frames)if(!currentFrame(f,Date.now()))farm.frames.delete(id)
   for(const ws of sockets.clients){
     const user=ws.identity()
     if(!user||ws.bufferedAmount>524288)ws.terminate()

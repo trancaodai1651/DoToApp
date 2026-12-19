@@ -1,3 +1,3 @@
-# CURRENT TASK
+# Trạng thái
 
-Đang chờ kiểm tra tại lab. Chưa xác nhận chạy Node, Docker, Tailscale hoặc Cloudflare. Ưu tiên khôi phục môi trường thực thi.
+Ứng viên 0.1.1-rc.1 chuẩn bị kiểm tra CI. Chưa xác minh bản phát hành và hạ tầng. Không có runner ở xưởng. Chỉ dùng SSH qua Tailscale để triển khai.

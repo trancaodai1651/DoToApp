@@ -13,3 +13,7 @@
 - Phase 8 (PARTIAL) · modules/production, dashboard, database/001.sql. Chi phí và tồn logic đạt. Chưa nghiệm thu giao dịch.
 - Phase 9 (PARTIAL) · modules/agent/index.js, cờ lỗi trên dashboard. Có 13 skill dạng hàm đăng ký. Chưa có host AI.
 - Phase 10 (PARTIAL) · scripts, workflows, tests, docs. Chưa diễn tập phục hồi, reboot, tải, CI và failover.
+
+## 0.1.1-rc.1 · 20/12/2026
+
+Sửa mount JSON của 01 và 02. Đóng dấu SHA image, kiểm tra cặp máy, age camera, Gateway API chỉ dành cho Super Admin. Thêm kiểm tra Compose, CI và xác minh checksum bản thử. Chưa triển khai.

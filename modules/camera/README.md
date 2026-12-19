@@ -15,3 +15,9 @@
 13. Kiểm tra nguồn và kích cỡ khung. Ghép sai luồng có thể lộ ảnh máy khác.
 14. Quay về commit đã kiểm tra. Không đảo schema hoặc xóa trạng thái. Xem docs/14-BACKUP-RESTORE.md.
 15. Đã có mã nguồn. Chưa nghiệm thu trên máy chủ. Xem docs/17-TEST-RESULTS.md để biết phạm vi kiểm tra.
+
+## 0.1.1-rc.1 · Thời điểm khung hình
+
+frames.js chỉ chấp nhận JPEG không quá 2 MiB khi còn yêu cầu xem. Edge chuyển X-Captured-At tính bằng mili giây UTC. Central từ chối ảnh chậm từ 6 giây trở lên, đi trước quá 1 giây, lặp hoặc đến sai thứ tự. Ảnh trả về cũng có X-Captured-At. Sau khi gửi lỗi, edge có thể thử lại nếu ảnh còn mới. Dữ liệu hình ảnh không được ghi vào log.
+
+Dùng tests/gateway.test.js cho quy tắc tuổi ảnh và tests/http.test.js cho luồng có phiên. JPEG trong test chỉ kiểm tra dấu đầu cuối, chưa xác nhận giải mã hay chất lượng hình. Dùng dashboard đã đăng nhập để xác minh camera thật sau khi được phép.

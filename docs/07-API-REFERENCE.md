@@ -16,3 +16,9 @@
 | POST /frame/{id} | Chỉ cổng riêng, Bearer, JPEG | Chỉ nhận ảnh đang được yêu cầu, tối đa 2 MiB |
 
 Lỗi đầu vào trả 400. Đọc cookie chỉ tại server. Kiểm thử ví dụ HTTP trong tests/http.test.js.
+
+## Thay đổi 0.1.1-rc.1
+
+GET /api/system/gateway yêu cầu phiên Super Admin, trả central, edge, connected, aligned, received, pending, registered và reporting. Thiếu dữ liệu được biểu diễn bằng null. /health/ công khai không trả revision.
+
+POST /ingest ở cổng riêng bổ sung X-Farm-Revision và X-Farm-Pending. POST /frame/{id} yêu cầu Content-Type image/jpeg và X-Captured-At theo Unix ms. Ảnh sai điều kiện bị loại. GET /camera/{id} trả X-Captured-At khi thành công. Không ghi bearer, cookie hay ảnh vào kết quả kiểm thử.
