@@ -7,7 +7,8 @@ param(
     [ValidatePattern('^[a-f0-9]{40}$')][string]$Sha = '85e43f4bd0838bfa07903f9e594ebb666db834b4',
     [ValidateRange(1024,65535)][int]$ProxyPort = 8770,
     [ValidateRange(1024,65535)][int]$EdgePort = 8771,
-    [switch]$SchemaCompatible
+    [switch]$SchemaCompatible,
+    [switch]$DashboardOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ if ($Action -in 'Update','Rollback','Install' -and $Server -ne 'All') { throw 'U
 if ($Action -eq 'Update' -and !($PSBoundParameters.ContainsKey('Tag') -and $PSBoundParameters.ContainsKey('Sha'))) { throw 'Specify -Tag and -Sha for a published, tested update' }
 if ($Action -eq 'Rollback' -and (!$SchemaCompatible -or !$PSBoundParameters.ContainsKey('Sha'))) { throw 'Supply previous -Sha and -SchemaCompatible after schema review' }
 if ($Action -like 'Tunnel*' -and $Server -eq '02') { throw 'Tunnel is only allowed on 01' }
+if ($DashboardOnly -and ($Action -notin 'Tunnel','TunnelStatus','Verify' -or $Server -eq '02')) { throw 'DashboardOnly is only allowed for tunnel and verification on 01' }
 function Get-DotoVaultSecret {
     param([string]$VaultPath)
     if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows DPAPI required' }
@@ -125,6 +127,7 @@ function Invoke-DotoFarm {
     param([string]$Role,[string]$Operation,[string]$SecretFile)
     $arguments = $targets[$Role]
     $flags = "--sha $Sha --tag $Tag --proxy $ProxyPort --edge $EdgePort"
+    if ($DashboardOnly -and $Role -eq '01' -and $Operation -eq 'tunnel') { $flags += ' --dashboard-only' }
     if ($SecretFile) {
         if ($Operation -notin 'prepare','verify','verify-public','tunnel' -or $SecretFile -cnotmatch '^/dev/shm/doto-farm-secret\.[a-zA-Z0-9]{8}$') { throw 'Invalid pairing staged input' }
         $flags += " --secret-file $SecretFile"
@@ -154,6 +157,15 @@ function Invoke-DotoWithVaultPassword {
 }
 function Test-DotoAccess {
     Resolve-DnsName '3d.cloud09.id.vn' -ErrorAction Stop | Select-Object Name,Type
+    if ($DashboardOnly) {
+        $expected = [ordered]@{'/'=200; '/health/'=200; '/api/printers'=401; '/camera/check'=401; '/api/system/gateway'=401; '/api/production'=401; '/frame'=404; '/ingest'=404}
+        foreach ($path in $expected.Keys) {
+            $code = & curl.exe -sS --max-time 18 --proto '=https' -o NUL -w '%{http_code}' "https://3d.cloud09.id.vn$path"
+            if ($LASTEXITCODE -ne 0 -or $code -ne [string]$expected[$path]) { throw "Unexpected public Dashboard response for $path" }
+            Write-Host "$path HTTP $code verified. Authorized browser verification still required."
+        }
+        return
+    }
     foreach ($path in @('/','/health/','/api/printers','/camera/check')) {
         $result = & curl.exe -sS --max-time 18 --proto '=https' -o NUL -w '%{http_code} %{redirect_url}' "https://3d.cloud09.id.vn$path"
         if ($LASTEXITCODE -ne 0 -or $result -notmatch '^30[237] https://[a-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/login/') { throw "Check DNS, TLS and Access for $path" }

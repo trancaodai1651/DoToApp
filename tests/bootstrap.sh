@@ -12,7 +12,7 @@ $errors = $null
 $tokens = $null
 [void][System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($argsCase in @(@{Action="Update"},@{Action="Rollback"},@{Action="Install"; Server="02"},@{Action="Tunnel"; Server="02"})) {
+foreach ($argsCase in @(@{Action="Update"},@{Action="Rollback"},@{Action="Install"; Server="02"},@{Action="Tunnel"; Server="02"},@{Action="Install"; DashboardOnly=$true},@{Action="Verify"; Server="02"; DashboardOnly=$true})) {
     try { & $path @argsCase; throw "Did not reject" } catch {
         if ($_.Exception.Message -notmatch "Specify -Tag|Supply previous|paired changes|only allowed") { throw }
     }

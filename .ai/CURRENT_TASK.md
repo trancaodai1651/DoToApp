@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## DashboardOnly — đang chờ CI và phiên SSH tương tác
+
+Đã bổ sung cờ công khai có xác thực dashboard cho công cụ, không đổi SHA container, không bỏ kiểm tra quyền/capability. Chưa chạy Ubuntu/Node 24 trong phiên local; kiểm tra cú pháp Python và PowerShell, guard sai tham số đạt. Cần CI thành công; sau đó backup, xác minh mật khẩu sinh ngẫu nhiên, kiểm tra Access/DNS xung đột, thử TLS và xác thực ngoài mạng. Không sử dụng token đã xuất hiện trong hội thoại; tạo token giới hạn mới và thu hồi token bị lộ theo chủ sở hữu. Chưa thay đổi hạ tầng.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

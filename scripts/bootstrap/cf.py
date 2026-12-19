@@ -77,10 +77,21 @@ def setup_binary():
     helptext=subprocess.check_output(['/usr/bin/cloudflared','tunnel','run','--help'],text=True)
     require('--token-file' in helptext,'Need cloudflared with --token-file')
 
-def publish(root,dest,port):
+def matching_apps(api,apps):
+    for app in api.listing(apps):
+        hosts=[app.get('domain')]+(app.get('self_hosted_domains') or [])+[d.get('uri') for d in app.get('destinations') or []]
+        if any(matches(h) for h in hosts):
+            yield app,hosts
+
+def publish(root,dest,port,dashboard_only=False):
     require(sys.stdin.isatty(),'Interactive terminal required')
-    emails=sorted(set(input('Exact authorized Access emails, comma separated: ').lower().replace(' ','').split(',')))
-    require(all(re.fullmatch(r'[\w.+-]+@[\w.-]+\.[a-z]+',e) for e in emails),'Invalid email')
+    mode='dashboard-only' if dashboard_only else 'access'
+    if dashboard_only:
+        require(input('Public login page without Cloudflare Access. Type DASHBOARD ONLY: ')=='DASHBOARD ONLY','Public login not confirmed')
+        emails=[]
+    else:
+        emails=sorted(set(input('Exact authorized Access emails, comma separated: ').lower().replace(' ','').split(',')))
+        require(all(re.fullmatch(r'[\w.+-]+@[\w.-]+\.[a-z]+',e) for e in emails),'Invalid email')
     api=Client(getpass.getpass('Scoped Cloudflare API token: ').strip())
     zones=api.listing('zones',name=ZONE)
     require(len(zones)==1 and zones[0]['name']==ZONE and zones[0]['status']=='active','Zone missing or ambiguous')
@@ -90,22 +101,21 @@ def publish(root,dest,port):
     dns='zones/'+zone+'/dns_records'
     apps=a+'access/apps'
     tunnels=a+'cfd_tunnel'
-    state=json.loads(STATE.read_text()) if STATE.exists() else dict(account=account,zone=zone)
+    state=json.loads(STATE.read_text()) if STATE.exists() else dict(account=account,zone=zone,mode=mode)
     def remember(**values):
         state.update(values)
         save(STATE,json.dumps(state))
     require((state['account'],state['zone'])==(account,zone),'Account or zone changed')
+    require(state.get('mode','access')==mode,'Publication mode differs from existing receipt; do not switch automatically')
     before=api.listing(dns,name=HOST)
     require(not api.listing(dns,name='*.'+ZONE),'Review wildcard DNS before continuing')
     require(not before or (len(before)==1 and state.get('tunnel') and before[0]['type']=='CNAME' and
             before[0]['content']==state['tunnel']+'.cfargotunnel.com' and before[0]['proxied']),'Existing DNS conflict')
     oldapps=[]
-    for app in api.listing(apps):
-        hosts=[app.get('domain')]+(app.get('self_hosted_domains') or [])+[d.get('uri') for d in app.get('destinations') or []]
-        if any(matches(h) for h in hosts):
-            require(app['id']==state.get('app') and app.get('domain')==HOST and app['type']=='self_hosted'
-                    and all(h==HOST for h in hosts if h),'Access application conflict')
-            oldapps.append(app)
+    for app,hosts in matching_apps(api,apps):
+        require(not dashboard_only and app['id']==state.get('app') and app.get('domain')==HOST and app['type']=='self_hosted'
+                and all(h==HOST for h in hosts if h),'Access application conflict; do not alter existing applications')
+        oldapps.append(app)
     existing=None
     config={}
     for t in api.listing(tunnels,is_deleted='false'):
@@ -135,15 +145,19 @@ def publish(root,dest,port):
             'Inspect interrupted or changed tunnel before publishing')
     save(dest/'cloudflare-before.json',json.dumps(dict(dns=before,apps=oldapps,tunnel=existing,config=config)))
     setup_binary()
-    if not oldapps:
+    if not dashboard_only and not oldapps:
         app=api.call(apps,'POST',dict(name=NAME,type='self_hosted',domain=HOST,session_duration='8h',policies=[]))
         remember(app=app['id'])
-    route=apps+'/'+state['app']
-    policies=route+'/policies'
-    if not api.listing(policies):
-        api.call(policies,'POST',dict(name='Named operators',decision='allow',precedence=1,
-                 include=[dict(email=dict(email=e)) for e in emails],require=[],exclude=[]))
+    if not dashboard_only:
+        route=apps+'/'+state['app']
+        policies=route+'/policies'
+        if not api.listing(policies):
+            api.call(policies,'POST',dict(name='Named operators',decision='allow',precedence=1,
+                     include=[dict(email=dict(email=e)) for e in emails],require=[],exclude=[]))
     def gate():
+        if dashboard_only:
+            require(not state.get('app') and not list(matching_apps(api,apps)), 'Unexpected Access application; no bypass allowed')
+            return
         app=api.call(route)
         require(app.get('domain')==HOST and app['type']=='self_hosted' and not app.get('options_preflight_bypass')
                 and allowed(api.listing(policies),emails),'Access policy is not the expected exact allowlist')
@@ -182,4 +196,4 @@ def publish(root,dest,port):
     remember(dns=records[0]['id'])
     run(['systemctl','is-active',UNIT.name])
     run(['systemctl','is-enabled',UNIT.name])
-    print('Tunnel healthy. Proxied CNAME and Access policy verified.')
+    print('Tunnel healthy. Proxied CNAME and publication mode verified:',mode)

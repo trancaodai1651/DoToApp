@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kiểm tra ứng viên DashboardOnly — 20/12/2026
+
+- Windows: parse Python của farm.py, cf.py và bootstrap.py đạt; parse PowerShell đạt; hai tổ hợp DashboardOnly không hợp lệ bị chặn. `git diff --check` đạt.
+- Node local không phải 24. Chưa chạy `npm test` với Node 24 và TEST_DB trong phiên local. Cần CI Ubuntu chạy toàn bộ `tests/bootstrap.sh`, `npm test` với PostgreSQL thử và test Windows trước khi triển khai. Test mock Cloudflare không dùng dịch vụ thật.
+- Computer Use và đọc workspace đã hoạt động, Tailscale local service từ sandbox trả access denied. Không có bằng chứng mới từ SSH hoặc Cloudflare. Không nghiệm thu website, máy in, phiên thật hoặc HA từ kết quả trên.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

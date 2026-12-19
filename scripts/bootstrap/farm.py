@@ -301,18 +301,46 @@ if(n)process.exit(1)
         finally:
             local_http(port,'/api/logout',payload={},cookie=cookie)
 
+def publication_mode():
+    path=ETC/'cloudflare.json'
+    check(path.is_file() and not path.is_symlink(),'Missing publication receipt')
+    mode=json.loads(path.read_text()).get('mode','access')
+    check(mode in ['access','dashboard-only'],'Unknown publication mode')
+    return mode
+
+def dashboard_only_password(password):
+    check(isinstance(password,str) and re.fullmatch(r'[a-f0-9]{64}',password) and len(set(password))>=12,
+          'Public mode requires the generated 64-hex dashboard credential, not a memorable password')
+    return password
+
 def external():
-    for path in ['/','/health/','/api/printers','/camera/check']:
+    mode=publication_mode()
+    paths={'/':200,'/health/':200,'/api/printers':401,'/camera/check':401,'/api/system/gateway':401,
+           '/api/production':401,'/frame':404,'/ingest':404}
+    if mode=='access': paths={p:paths[p] for p in ['/','/health/','/api/printers','/camera/check']}
+    for path,expected in paths.items():
         c = http.client.HTTPSConnection('3d.cloud09.id.vn',timeout=12)
         try:
             c.request('GET',path)
             r = c.getresponse()
             print(path,r.status)
-            check(r.status in [302,303,307] and re.match(r'https://[A-Za-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/login/',r.getheader('Location','')),
-                  'Expected Cloudflare Access challenge')
+            if mode=='access':
+                check(r.status in [302,303,307] and re.match(r'https://[A-Za-z0-9-]+\.cloudflareaccess\.com/cdn-cgi/access/login/',r.getheader('Location','')),
+                      'Expected Cloudflare Access challenge')
+            else:
+                check(r.status==expected,'Unexpected unauthenticated response; check public authentication boundary')
+                if path=='/': check(b'Print Farm' in r.read(262144),'Unexpected public dashboard')
+                if path=='/health/': check(json.loads(r.read(8192)).get('ok') is True,'Unhealthy public service')
         finally:
             c.close()
-    print('Public Access redirect only. Verify authorized browser session separately.')
+    if mode=='dashboard-only':
+        c=http.client.HTTPSConnection('3d.cloud09.id.vn',timeout=12)
+        try:
+            c.request('POST','/api/command','{}',{'Origin':ORIGIN,'Content-Type':'application/json'})
+            check(c.getresponse().status==401,'Public command endpoint must reject anonymous requests')
+        finally:
+            c.close()
+    print('Public boundary verified:',mode,'; verify authorized browser session separately.')
 
 def activate(root,stage,prior,backup):
     verify(root,stage)
@@ -427,14 +455,40 @@ def deploy(opt):
     if opt.action=='tunnel':
         check(role=='01','Tunnel only on 01')
         root = current()
-        verify(root,envpath,True,password=(opt.secrets or {}).get('dashboard'))
+        password=(opt.secrets or {}).get('dashboard')
+        if opt.dashboard_only:
+            check(root.name==PIN,'Public login mode is reviewed only for the pinned application revision')
+            if password is None: password=getpass.getpass('Generated dashboard admin password: ')
+            dashboard_only_password(password)
+            environment=envfile(envpath)
+            config=json.loads(Path(environment['CONFIG_FILE']).read_text())
+            users=config['users']
+            check(not secrets.compare_digest(password,config['key']),'Dashboard and pairing credentials must be distinct')
+            check(len(users)==1 and users[0]['name']=='admin' and users[0]['role']=='Super Admin' and not users[0]['commands'],
+                  'Review account and capability configuration before public login')
+            port=int(environment['PROXY_PORT'])
+            # Anonymous command submission must never reach printer operations.
+            local_http(port,'/api/command',401,payload={})
+            local_http(port,'/api/production',401)
+        verify(root,envpath,True,password=password)
         dest = snapshot()
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         from cf import publish
-        publish(root,dest,envfile(envpath)['PROXY_PORT'])
-        external()
+        publish(root,dest,envfile(envpath)['PROXY_PORT'],dashboard_only=opt.dashboard_only)
+        if opt.dashboard_only:
+            try:
+                external()
+            except Exception:
+                # Keep the private deployment and remote receipt for a safe retry.
+                # Fail closed on the dedicated origin; never touch other tunnels.
+                run('systemctl','disable','--now',UNIT)
+                raise
+        else:
+            external()
         return
     if opt.action=='rollback':
+        if role=='01' and (ETC/'cloudflare.json').exists() and publication_mode()=='dashboard-only':
+            check(opt.sha==PIN,'Review public login boundary before changing application revision')
         check(opt.schema_compatible,'Verify schema compatibility before rollback')
         prior = current()
         state = Path((HIST/('previous-'+role)).read_text())
@@ -450,6 +504,8 @@ def deploy(opt):
         ops(root,'rollback',str(saved),'--schema-compatible',env=stage)
         activate(root,stage,prior.name,snap)
         return
+    if role=='01' and (ETC/'cloudflare.json').exists() and publication_mode()=='dashboard-only':
+        check(opt.sha==PIN,'Review public login boundary before changing application revision')
     if not LIVE.is_symlink():
         check((opt.tag,opt.sha)==(TAG,PIN),'Initial install is pinned')
     release(opt.tag,opt.sha)
@@ -503,9 +559,11 @@ def main():
     p.add_argument('--edge',type=int,default=8771)
     p.add_argument('--schema-compatible',action='store_true')
     p.add_argument('--public',action='store_true')
+    p.add_argument('--dashboard-only',action='store_true',help='Explicit public dashboard login mode; no Access bypass policy')
     p.add_argument('--secret-file',type=Path,help='One-time mode-0600 input from the authenticated Windows installer')
     opt = p.parse_args()
     role = opt.role
+    check(not opt.dashboard_only or (role=='01' and opt.action=='tunnel'),'Dashboard-only mode is only for publishing on 01')
     envpath = ETC/('server'+role+'.env')
     check(os.geteuid()==0,'Run with sudo')
     check(socket.gethostname().split('.')[0]=='dotoaicloud'+role,'Wrong server for role')

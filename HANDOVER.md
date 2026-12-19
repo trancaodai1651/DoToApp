@@ -1,5 +1,9 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Cập nhật 20/12/2026 — ứng viên truy cập DashboardOnly
+
+Computer Use đã khởi tạo được và đọc được workspace. Phiên terminal sandbox chưa truy cập được dịch vụ Tailscale của Windows; chưa trực tiếp SSH tới máy thật, chưa thay đổi DNS hay cloudflared. Chủ dự án báo hai vai trò đã vượt xác minh nội bộ; kết quả này là bằng chứng do người dùng cung cấp, không suy ra máy in đã đăng ký. Đã bổ sung chế độ chọn rõ `DashboardOnly` giữ nguyên SHA ứng dụng, yêu cầu mật khẩu admin sinh ngẫu nhiên và không sửa policy Access hiện hữu. Mặc định Access vẫn được giữ. Đã parse Python/PowerShell và xác nhận hai tham số sai bị chặn trên Windows. Node local không phải 24; cần CI Ubuntu và DB thử chuyên dụng trước khi dùng bộ cài mới. Xem `docs/deployment/CODEX_REMOTE_DEV.md` và `docs/deployment/CLOUDFLARE_TUNNEL.md`. Không đưa token API vào repo, chỉ nhập tại prompt ẩn.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

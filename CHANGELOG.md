@@ -1,5 +1,10 @@
 # Nhật ký thay đổi
 
+## Unreleased — DashboardOnly bootstrap candidate
+
+- Thêm chế độ chọn rõ trang đăng nhập công khai bằng mật khẩu dashboard sinh ngẫu nhiên; không đổi Access mặc định, không bypass policy, không thay app SHA. Kiểm tra biên nhận, xung đột, quyền API/camera/command và giữ riêng unit khi lỗi xác minh.
+- Thêm hướng dẫn phát triển Codex CLI qua SSH Tailscale và nhánh Git riêng; bổ sung test mock Cloudflare và guard tham số. CI Node 24/TEST_DB và production còn chờ xác minh.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.
