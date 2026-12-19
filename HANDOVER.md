@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Bàn giao triển khai 20/12/2026 · BLOCKED
+
+Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.
+
+Kiểm thử trên GitHub-hosted Ubuntu đạt 24/24 Node 24, không bỏ qua. Đã chạy migration PostgreSQL tạm, kiểm tra Compose, build image hai vai trò, mount secret, Bash, đọc cấu hình thật bằng Node và xác thực mật khẩu thử sinh ngẫu nhiên. PowerShell Core phân tích cú pháp và từ chối bốn tổ hợp tham số không hợp lệ. Đã thử chặn sai SHA, sai vai trò máy, origin không hợp lệ, hai cổng trùng và Access policy quá rộng. Hai lượt đầu phát hiện lỗi ở cách gọi wrapper trong test và cách trả mã sau ngoại lệ đã bắt của PowerShell. Đã sửa và chạy lại. Chưa thử phiên OpenSSH Windows, sudo, API Cloudflare, Tailscale hay nâng cấp và rollback toàn trình trên hạ tầng thật.
+
+Dùng [hướng dẫn Windows](docs/deployment/WINDOWS_DEPLOYMENT.md) hoặc [hai phiên Ubuntu](docs/deployment/PRODUCTION_SETUP.md). Bộ cài ở nhánh riêng, không dùng bản trên main để chạy thay. Audit cả hai máy, xác nhận backup, prepare cả hai, apply 01 trước 02, kiểm tra nội bộ rồi mới cấu hình Access và tunnel. Phần bên dưới ghi nhận các mốc trước đó.
+
 ## Cập nhật 0.1.1-rc.1 · 20/12/2026
 
 Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã phát hành thử [v0.1.1-rc.1](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.1) tại SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`. [CI 13](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232) đạt 24/24 test Node.js, 0 bỏ qua. Migration trên PostgreSQL 17 tạm, kiểm thử SQLite, HTTP, WS, kiểm tra Bash, Compose, build image 01 và 02 cùng kiểm tra quyền đọc cấu hình trong container cô lập đều đạt. Test rollback chạy với Docker giả. Không dùng HEAD của main thay cho SHA bản phát hành. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
