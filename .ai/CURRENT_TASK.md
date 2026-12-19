@@ -1,3 +1,5 @@
-# Trạng thái
+# Trạng thái triển khai
 
-Ứng viên 0.1.1-rc.1 chuẩn bị kiểm tra CI. Chưa xác minh bản phát hành và hạ tầng. Không có runner ở xưởng. Chỉ dùng SSH qua Tailscale để triển khai.
+Đã phát hành thử [v0.1.1-rc.1](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.1) tại SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`. [CI 13](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232) đạt 24/24 test Node.js, 0 bỏ qua. Migration trên PostgreSQL 17 tạm, kiểm thử SQLite, HTTP, WS, kiểm tra Bash, Compose, build image 01 và 02 cùng kiểm tra quyền đọc cấu hình trong container cô lập đều đạt. Test rollback chạy với Docker giả. Không dùng HEAD của main thay cho SHA bản phát hành.
+
+Chưa deploy. Khôi phục Windows có SSH và Tailscale trước khi kiểm tra máy thật. Không cấp runner GitHub kết nối mạng xưởng.

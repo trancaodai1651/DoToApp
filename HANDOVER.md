@@ -2,7 +2,9 @@
 
 ## Cập nhật 0.1.1-rc.1 · 20/12/2026
 
-Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã chạy 20 nhóm logic và kiểm tra cấu hình trên V8. CI 11 đạt 24/24 Node nhưng thất bại khi kiểm tra shell. Đã sửa script và bổ sung mô phỏng rollback. Theo dõi CI mới, chỉ triển khai đúng SHA của bản được phát hành. Chưa xác nhận release, máy chủ hoặc phần cứng. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
+Tiếp quản từ ed478711. Đã sửa mount secret ở hai vai trò, nhãn image, quan sát Gateway, kiểm tra ảnh mới, điều kiện rollback và quy trình phát hành sau CI. Đã phát hành thử [v0.1.1-rc.1](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.1) tại SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`. [CI 13](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232) đạt 24/24 test Node.js, 0 bỏ qua. Migration trên PostgreSQL 17 tạm, kiểm thử SQLite, HTTP, WS, kiểm tra Bash, Compose, build image 01 và 02 cùng kiểm tra quyền đọc cấu hình trong container cô lập đều đạt. Test rollback chạy với Docker giả. Không dùng HEAD của main thay cho SHA bản phát hành. Windows lỗi tạo tiến trình. Chủ dự án chỉ cho phép CI GitHub và môi trường hiện có để test, chỉ SSH qua Tailscale để deploy. Không dùng Vercel hay runner trên LAN. Xem [ghi chú ứng viên](docs/RELEASE-0.1.1-rc.1.md).
+
+[CI 14 · lab cô lập](https://github.com/trancaodai1651/DoToApp/actions/runs/50520790226/job/155885450337) chạy hai container ứng dụng từ SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`, PostgreSQL và máy giả lập Flashforge Creator 5 Pro. Central nhận PRINTING 32%, 1 máy có dữ liệu và 0 bản ghi chờ. Hai phiên dùng chung 1 nguồn MJPEG. JPEG khớp từng byte, thời điểm ảnh tăng, 0 yêu cầu ngoài dự kiến. Đây là bằng chứng mô phỏng. Chưa đo thiết bị, mạng Tailscale hoặc hai máy thật.
 
 ## 1. Tổng quan dự án
 
@@ -58,7 +60,7 @@ A1, Creator 5 và Creator 5 Pro có adapter đọc thử. Không máy nào đã 
 
 ## 14. Tình trạng Cloudflare Tunnel
 
-BLOCKED. Chưa xác thực tài khoản hoặc DNS, chưa chỉnh route hay dịch vụ. Xem [hướng dẫn](docs/deployment/CLOUDFLARE_TUNNEL.md).
+BLOCKED. [Kiểm tra HTTPS](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232/job/155884481075) từ runner GitHub trả HTTP 000, curl 6 cho /, /health/ và /api/printers. Không phân giải được tên miền từ điểm đo. Job thu thập hoàn thành không đồng nghĩa website hoạt động. Chưa kiểm tra được zone, ingress hoặc phiên Cloudflare. Xem [hướng dẫn](docs/deployment/CLOUDFLARE_TUNNEL.md).
 
 ## 15. Tình trạng Tailscale
 
@@ -94,19 +96,19 @@ Không phát lệnh LAN, không dual-primary, ảnh ngắn hạn, không LLM pol
 
 ## 23. Kết quả kiểm thử
 
-[Báo cáo](docs/17-TEST-RESULTS.md) có 20 nhóm logic và cấu hình V8 đạt. 35 ca gồm 12 PASS mô phỏng, 16 BLOCKED và 7 UNVERIFIED. Không có kết quả Node, DB, CI, máy thật hay số đo tải.
+[Báo cáo](docs/17-TEST-RESULTS.md) có 20 nhóm logic và cấu hình V8 đạt. Ma trận 35 ca thuộc mốc đánh giá ban đầu. Các kết quả lab bổ sung được tách riêng. Xem CI 13 về 24 kiểm thử chạy trên Linux. Chưa có xác nhận thiết bị hay số đo tải thực tế.
 
 ## 24. Known Issues
 
-Windows không tạo được tiến trình, GitHub Actions trả danh sách rỗng. [Giới hạn](docs/18-KNOWN-ISSUES.md).
+Windows không tạo được tiến trình PowerShell hoặc trình duyệt. Truy vấn Actions theo danh sách toàn kho và đối chiếu head_sha. [Giới hạn](docs/18-KNOWN-ISSUES.md).
 
 ## 25. Công việc tiếp theo
 
-Khôi phục phiên Windows, kiểm tra hai máy, sao lưu hiện trạng. Chạy CI và lab rồi mới đăng ký thiết bị đọc và mở HTTPS.
+Khôi phục phiên Windows, kiểm tra hai máy, sao lưu hiện trạng. Kiểm tra bản sao lưu trước khi triển khai đúng tag. So SHA image từng máy, heartbeat, quyền đọc, ảnh thật và HTTPS.
 
 ## 26. Git branch và commit gần nhất
 
-main · mốc bàn giao cũ ed478711. Commit chứa bản bàn giao này được tra bằng git log -1 --oneline. Không có tag phát hành.
+main · mốc bàn giao cũ ed478711. Commit chứa bản bàn giao này được tra bằng git log -1 --oneline. Tag v0.1.1-rc.1 giữ nguyên trên 85e43f4. Sau đó, commit 116b94c thêm test lab và workflow. Không chuyển tag sau phát hành.
 
 ## 27. Ngày cập nhật gần nhất
 

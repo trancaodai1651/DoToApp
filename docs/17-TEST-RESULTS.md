@@ -2,7 +2,24 @@
 
 ## Bản ứng viên 0.1.1-rc.1
 
-20 nhóm đạt trong môi trường V8, gồm 15 nhóm cũ, 3 nhóm trong tests/gateway.test.js và 2 kiểm tra cấu hình tests/deployment.test.js. Hai kiểm tra cấu hình đọc nội dung Git qua bộ chuyển đổi trong bộ nhớ. Đã tái hiện lệch đường dẫn ở cả hai vai trò trước khi sửa. Kiểm tra thân 38 tệp JS sau chuyển đổi. [CI 11](https://github.com/trancaodai1651/DoToApp/actions/runs/50520273040) trên 879e15b chạy migration PostgreSQL, Node 24 đạt 24/24 nhưng dừng tại bash -n vì điều kiện kiểm tra tag trong ops.sh bị cắt. Đã sửa nhánh rollback, thêm test Docker giả cho role, điều kiện schema và khôi phục đúng image. Cần kiểm tra lượt mới. Cổng phát hành phụ thuộc CI độc lập. Các con số mới không nâng trạng thái 35 ca thiết bị.
+20 nhóm đạt trong môi trường V8, gồm 15 nhóm cũ, 3 nhóm trong tests/gateway.test.js và 2 kiểm tra cấu hình tests/deployment.test.js. Hai kiểm tra cấu hình đọc nội dung Git qua bộ chuyển đổi trong bộ nhớ. Đã tái hiện lệch đường dẫn ở cả hai vai trò trước khi sửa. Kiểm tra thân 38 tệp JS sau chuyển đổi. [CI 11](https://github.com/trancaodai1651/DoToApp/actions/runs/50520273040) trên 879e15b chạy migration PostgreSQL, Node 24 đạt 24/24 nhưng dừng tại bash -n vì điều kiện kiểm tra tag trong ops.sh bị cắt. Đã sửa nhánh rollback, thêm test Docker giả cho role, điều kiện schema và khôi phục đúng image. CI 12 dừng trước khi tạo job. Đã đưa biểu thức điều kiện vào khối YAML. Đã phát hành thử [v0.1.1-rc.1](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.1) tại SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`. [CI 13](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232) đạt 24/24 test Node.js, 0 bỏ qua. Migration trên PostgreSQL 17 tạm, kiểm thử SQLite, HTTP, WS, kiểm tra Bash, Compose, build image 01 và 02 cùng kiểm tra quyền đọc cấu hình trong container cô lập đều đạt. Test rollback chạy với Docker giả. Không dùng HEAD của main thay cho SHA bản phát hành.
+
+[Kiểm tra HTTPS](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232/job/155884481075) từ runner GitHub trả HTTP 000, curl 6 cho /, /health/ và /api/printers. Không phân giải được tên miền từ điểm đo. Job thu thập hoàn thành không đồng nghĩa website hoạt động. Chưa kiểm tra được zone, ingress hoặc phiên Cloudflare.
+
+Tệp DoToApp-v0.1.1-rc.1.tar.gz trên GitHub có SHA-256 `83adcd12104cd4976f72b9ec41f6fae7cbf9f37286f09a25b0f6bef2740eeaf2`. Job candidate đã tải lại và kiểm tra SHA256SUMS thành công.
+
+ Các con số mới không nâng trạng thái 35 ca thiết bị.
+
+## Liên thông Central và Edge
+
+[CI 14 · lab cô lập](https://github.com/trancaodai1651/DoToApp/actions/runs/50520790226/job/155885450337) chạy hai container ứng dụng từ SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`, PostgreSQL và máy giả lập Flashforge Creator 5 Pro. Central nhận PRINTING 32%, 1 máy có dữ liệu và 0 bản ghi chờ. Hai phiên dùng chung 1 nguồn MJPEG. JPEG khớp từng byte, thời điểm ảnh tăng, 0 yêu cầu ngoài dự kiến. Đây là bằng chứng mô phỏng. Chưa đo thiết bị, mạng Tailscale hoặc hai máy thật.
+
+```text
+2026-12-19T18:02:03.2843824Z PAIR_OK revision=85e43f4bd0838bfa07903f9e594ebb666db834b4 reporting=1 pending=0 state=PRINTING percent=32 source=fixture
+2026-12-19T18:02:09.3043790Z CAMERA_OK viewers=2 upstream=1 JPEG=byte-identical timestamps=advancing unexpected=0
+```
+
+Đây là kiểm thử TCP nội bộ trên Docker network --internal, không mở cổng ra Internet. Bài thử dùng dữ liệu giả để xác minh TC04, TC05, TC06 và TC07 ở mức giao thức, không kiểm tra trình duyệt điện thoại hoặc firmware. Không có thao tác điều khiển. Ở tab Actions, chạy Verify Print Farm từ main với publish tắt để kiểm tra lại. Mã ứng dụng cho bài release-lab được ghim ở SHA nêu trên.
 
 ## Mốc 0.1.0
 

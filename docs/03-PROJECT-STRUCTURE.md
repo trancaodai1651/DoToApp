@@ -145,3 +145,9 @@ CI · Kiểm thử · Runner GitHub. Điểm vào chính và tệp quan trọng 
 Đầu vào gồm Push hoặc chạy tay. Đầu ra gồm Nhật ký CI. Phụ thuộc Actions, Node, PostgreSQL. Giao diện liên quan gồm npm test. Dữ liệu liên quan gồm PostgreSQL dùng một lần.
 
 Kiểm tra verify.yml trước, chạy `node --test tests/http.test.js` để kiểm tra phần liên quan. Không có run thì không được kết luận PASS. Xem tab Actions và quyền workflow. Trước khi thay đổi, so ảnh hưởng tới Nhật ký CI và bên sử dụng npm test.
+
+## Bổ sung cho bản thử 0.1.1-rc.1
+
+- modules/printers/gateway.js xử lý heartbeat, revision và số máy có dữ liệu, chỉ trả qua /api/system/gateway cho Super Admin. modules/camera/frames.js kiểm tra tuổi, thứ tự và giới hạn JPEG. Chạy tests/gateway.test.js khi sửa hai hợp đồng này.
+- scripts/verify-pair.sh đọc nhãn image qua SSH. Không lưu thông tin kết nối vào Git. Nếu mã không khớp, kiểm tra container thực thay vì chỉ xem Git trên host.
+- tests/deployment.test.js và tests/images.sh kiểm tra tên tệp cấu hình và nhãn image. tests/rollback.sh dùng Docker giả. tests/pair.sh, tests/fixture-printer.mjs và tests/pair-probe.mjs phối hợp theo docs/16-TEST-PLAN.md.

@@ -21,3 +21,7 @@
 gateway.js lưu thời điểm chấp nhận lô gần nhất, gồm lô rỗng hợp lệ. X-Farm-Revision là SHA đầy đủ của image, X-Farm-Pending là số bản ghi SQLite trước khi nhận ACK. GET /api/system/gateway chỉ dành cho Super Admin. connected cần tín hiệu trong 20 giây. aligned còn yêu cầu hai mã hợp lệ trùng nhau. So thêm với SHA mục tiêu bằng scripts/verify-pair.sh vì hai máy có thể cùng chạy bản cũ. reporting chỉ đếm máy có mẫu mới 45 giây, trạng thái khác UNKNOWN và OFFLINE.
 
 Kiểm tra bằng tests/gateway.test.js và tests/http.test.js. Số liệu heartbeat mất khi central khởi động lại. Không cấp quyền điều khiển dựa vào heartbeat.
+
+## Bằng chứng kiểm thử bản phát hành
+
+[CI 14 · lab cô lập](https://github.com/trancaodai1651/DoToApp/actions/runs/50520790226/job/155885450337) chạy hai container ứng dụng từ SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`, PostgreSQL và máy giả lập Flashforge Creator 5 Pro. Central nhận PRINTING 32%, 1 máy có dữ liệu và 0 bản ghi chờ. Hai phiên dùng chung 1 nguồn MJPEG. JPEG khớp từng byte, thời điểm ảnh tăng, 0 yêu cầu ngoài dự kiến. Đây là bằng chứng mô phỏng. Chưa đo thiết bị, mạng Tailscale hoặc hai máy thật.

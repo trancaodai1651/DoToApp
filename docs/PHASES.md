@@ -1,5 +1,13 @@
 # Tiến độ từng giai đoạn
 
+## Cập nhật sau mốc 0.1.0
+
+Đã phát hành thử [v0.1.1-rc.1](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.1) tại SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`. [CI 13](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232) đạt 24/24 test Node.js, 0 bỏ qua. Migration trên PostgreSQL 17 tạm, kiểm thử SQLite, HTTP, WS, kiểm tra Bash, Compose, build image 01 và 02 cùng kiểm tra quyền đọc cấu hình trong container cô lập đều đạt. Test rollback chạy với Docker giả. Không dùng HEAD của main thay cho SHA bản phát hành.
+
+[Kiểm tra HTTPS](https://github.com/trancaodai1651/DoToApp/actions/runs/50520468232/job/155884481075) từ runner GitHub trả HTTP 000, curl 6 cho /, /health/ và /api/printers. Không phân giải được tên miền từ điểm đo. Job thu thập hoàn thành không đồng nghĩa website hoạt động. Chưa kiểm tra được zone, ingress hoặc phiên Cloudflare.
+
+## Kết quả ban đầu của 0.1.0
+
 Ngày 20/12/2026. Tất cả giai đoạn chỉ thay đổi mã trong GitHub. Chưa triển khai trên máy chủ nào. CPU/RAM chưa đo do thiếu môi trường chạy. [Chi tiết kiểm thử](17-TEST-RESULTS.md).
 
 ## Phase 0 · BLOCKED
@@ -78,3 +86,7 @@ Ngày 20/12/2026. Tất cả giai đoạn chỉ thay đổi mã trong GitHub. Ch
 - Tiến độ và giới hạn thử nghiệm · Chưa diễn tập phục hồi, reboot, tải, CI và failover.
 - Bước tiếp theo · Dùng lab riêng, giữ quyền ghi duy nhất.
 - Tài liệu liên quan gồm HANDOVER.md và 25-FAILOVER-RECOVERY.md.
+
+## Bằng chứng kiểm thử bản phát hành
+
+[CI 14 · lab cô lập](https://github.com/trancaodai1651/DoToApp/actions/runs/50520790226/job/155885450337) chạy hai container ứng dụng từ SHA `85e43f4bd0838bfa07903f9e594ebb666db834b4`, PostgreSQL và máy giả lập Flashforge Creator 5 Pro. Central nhận PRINTING 32%, 1 máy có dữ liệu và 0 bản ghi chờ. Hai phiên dùng chung 1 nguồn MJPEG. JPEG khớp từng byte, thời điểm ảnh tăng, 0 yêu cầu ngoài dự kiến. Đây là bằng chứng mô phỏng. Chưa đo thiết bị, mạng Tailscale hoặc hai máy thật.
