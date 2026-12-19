@@ -1,0 +1,72 @@
+# Kết quả kiểm thử ngày 20/12/2026
+
+Mã nguồn da240f40ee. **15 nhóm logic đạt trên V8.** Đã ghép các module JavaScript thuần bằng cách bỏ khai báo import/export, chạy callback test với hàm so sánh nghiêm ngặt và kiểm tra ngoại lệ tương đương. Repo giả trong service và nguồn giả trong camera. Kiểm tra cú pháp thân của 34 tệp JS sau khi bỏ import/export và thay import.meta. Không kiểm tra được liên kết ESM, trình duyệt hay TypeScript theo cách này.
+
+**Ma trận 35 ca** gồm 12 PASS trong phạm vi mô phỏng, 16 BLOCKED và 7 UNVERIFIED. Các ca chỉ đạt một phần không tính PASS. Tất cả thao tác phần cứng đều UNVERIFIED. Không có bằng chứng chạy Node, PostgreSQL, SQLite, Docker hoặc GitHub Actions. Không đo CPU/RAM. Đối chiếu [audit](infrastructure/SYSTEM_AUDIT.md).
+
+| Ca | Điều kiện | Bước | Kỳ vọng | Thực tế | Bằng chứng hoặc lý do | Môi trường | Kết quả |
+|---|---|---|---|---|---|---|---|
+| TC01 · Kết nối Bambu A1. | A1 LAN đã cấp CA và quyền đọc | Đăng ký host, SN và mã tại edge. So report với LCD | TLS hợp lệ, đúng máy, không publish | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC02 · Kết nối Flashforge Creator 5. | Creator 5 ở LAN Mode | Gọi collector, so tên máy và bốn đầu in | Nhận /detail của đúng máy, không hiển thị nhiệt buồng giả | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC03 · Kết nối Flashforge Creator 5 Pro. | Creator 5 Pro được đăng ký | So /detail với nhiệt đầu, bàn, buồng | Đúng trạng thái và nhiệt | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC04 · Nhận trạng thái realtime. | Edge có mẫu thời gian mới | Theo dõi WS khi trạng thái đổi | Giao diện cập nhật trong vài giây | Chuẩn hóa và lọc sự kiện đạt. Chưa thử WS | tests/rules.test.js, tests/service.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC05 · Hiển thị thời gian còn lại. | Job đang in | So thời gian trên dashboard với LCD | Quy đổi đơn vị đúng, thời điểm giờ Việt Nam | Mẫu A1 hai phút ra 120 giây. UI chưa chạy | tests/rules.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC06 · Hiển thị camera. | Camera và quyền xem | Mở Camera Wall, thu hồi quyền rồi thử lại | Có JPEG qua gateway và bị chặn sau thu hồi | Kiểm tra quyền ở service đạt. Chưa nhận JPEG | tests/service.test.js | V8 / mô phỏng | BLOCKED |
+| TC07 · Nhiều người cùng xem camera. | Hai phiên được phép | Cùng mở một nguồn rồi ngắt cả hai | Một kết nối nguồn, tự giải phóng | Hub mô phỏng mở một nguồn, dọn sau hạn | tests/camera.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC08 · Pause. | Simulator đang in | Xác nhận pausePrint | Chỉ đổi PAUSED khi có ACK | Đúng trạng thái | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC09 · Resume. | Simulator đã dừng | Xác nhận resumePrint | Quay về PRINTING | Đúng trạng thái | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC10 · Cancel. | Job simulator hợp lệ | Xác nhận cancelPrint | Chuyển CANCELLED một lần | Đúng trạng thái | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC11 · Skip Object. | Ba mẫu đã ghép mã | Chọn một mẫu, thử trùng và bỏ hết | Chỉ bỏ mẫu hợp lệ | Đạt với ID tường minh, chưa thử 3MF | tests/rules.test.js, tests/plate.test.js | V8 / mô phỏng | PASS |
+| TC12 · Máy in mất kết nối. | Mẫu cuối ở giây 0 | Tăng đồng hồ thêm 46 giây | OFFLINE, không báo rảnh | Đạt theo đồng hồ giả lập | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC13 · Máy in kết nối trở lại. | Đầu đọc đã mất kết nối | Tăng epoch rồi cập nhật dữ liệu | Nhận mẫu mới, bỏ lệnh phiên cũ | Đạt trên simulator | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC14 · Server 01 offline. | Hệ thống test hai máy | Ngắt central rồi phục hồi | Không mất sự kiện, không trùng | Bản sao sự kiện được khử trùng trong bộ nhớ. SQLite chưa chạy | tests/service.test.js | V8 / mô phỏng | BLOCKED |
+| TC15 · Server 02 offline. | Đã có telemetry | Dừng edge ở môi trường test | Cảnh báo dữ liệu cũ sau 45 giây | Quy tắc thời gian đạt. Chưa dừng dịch vụ | tests/rules.test.js | V8 / mô phỏng | BLOCKED |
+| TC16 · Mất Internet. | LAN còn hoạt động | Ngắt WAN trên mạng thử nghiệm | Giám sát LAN và ghi cục bộ liên tục | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC17 · Mất Tailscale. | Có nhiều mẫu mới | Chặn kết nối giữa hai nút lab rồi mở lại | Đồng bộ theo UUID, giữ mẫu mới | Đạt thứ tự phát lại ở service, chưa thử mạng | tests/service.test.js | V8 / mô phỏng | BLOCKED |
+| TC18 · AI phát hiện spaghetti. | Có mô hình và bộ ảnh gán nhãn | Đưa ảnh lỗi, đo precision và recall | Đạt ngưỡng do chủ xưởng phê duyệt | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC19 · AI nhận diện nhầm. | Đầu vào độ tin cậy thấp | Thử mất camera và độ tin cậy 0,4 | Không yêu cầu Pause | Đạt trên tín hiệu giả. Chưa đánh giá mô hình | tests/operations.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC20 · Auto Pause thành công. | Simulator và policy đã bật | Đưa ba tín hiệu đạt ngưỡng và xác nhận trong lab | Đề xuất pause và ACK hợp lệ | Đạt khi test chuyển đề xuất sang simulator. Chưa tích hợp tự động | tests/operations.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC21 · Auto Pause không được xác nhận. | Simulator không trả ACK | Gọi pausePrint không ACK | Giữ PRINTING, báo PAUSE_UNCONFIRMED | Đúng cả hai | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC22 · Không gửi trùng lệnh. | Có khóa đã dùng | Gửi lại yêu cầu cùng khóa | Không thực thi lần hai | Bị từ chối trong simulator | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC23 · Slicing file lớn. | Có cấu hình khớp | Thử tệp 300 MB rồi chạy tệp hợp lệ lớn | Từ chối quá cỡ và chạy giới hạn | Từ chối quá cỡ đạt, chưa có CLI | tests/operations.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC24 · Slicing khi RAM thấp. | Worker còn 2048 MiB | Chọn worker cho 200 MB | Không cấp việc nặng | Trả null theo chính sách | tests/operations.test.js | V8 / mô phỏng | PASS |
+| TC25 · Camera reconnect. | Đã có hình thật | Ngắt nguồn hình rồi khôi phục | Bỏ ảnh cũ, tự kết nối lại, không pause | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC26 · Authentication và RBAC. | Viewer và Operator | Kiểm tra mật khẩu, phiên, máy, quyền camera, lệnh | Chặn quyền thiếu và phiên hết hạn | RBAC qua logic. Chưa chạy xác thực HTTP | tests/rules.test.js, tests/service.test.js | V8 / mô phỏng | UNVERIFIED |
+| TC27 · Truy cập 3d.cloud09.id.vn. | DNS và Access đã cấu hình | Mở HTTPS ngoài mạng nội bộ | Chứng chỉ đúng, yêu cầu đăng nhập | Không truy cập được qua công cụ web, chưa xác định nguyên nhân | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC28 · WebSocket qua Cloudflare Tunnel. | Có phiên hợp lệ | Mở /ws/ qua hostname công khai rồi thoát | 101 và đóng phiên đúng | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC29 · Backup và restore. | Volume thử nghiệm và backup | Khôi phục bản sao vào đích mới, so count và hash | Dữ liệu khớp, nguồn nguyên vẹn | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC30 · Rollback deployment. | Đã giữ image cũ | Triển khai bản thử rồi rollback | Trở lại image cũ, schema tương thích | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC31 · Reboot và tự khôi phục service. | Hai nút thử nghiệm riêng | Khởi động lại từng nút khi được phép | Dịch vụ tự lên, không replay lệnh | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC32 · Production statistics. | Cuộn 1 kg giá 200.000 ₫ | Dùng 100 g, phí 4.000 ₫, đạt 8, lỗi 1, skip 1 | 24.000 ₫, 3.000 ₫ mỗi mẫu, bù 2 | Đạt phép tính và kiểm tra tồn. Chưa ghi DB | tests/operations.test.js | V8 / mô phỏng | PASS |
+| TC33 · Mobile responsive. | Trình duyệt desktop, tablet, mobile | Thử rộng 360, 768, 1440, xoay màn hình | Không tràn, lọc, mở chi tiết và camera được | Chưa chạy | SYSTEM_AUDIT.md | Lab hoặc thiết bị thật | BLOCKED |
+| TC34 · Không gửi lệnh cũ sau reconnect. | Có lệnh trước reconnect | Đổi epoch và thử lệnh cũ hoặc hết hạn | Không có thao tác mới | Đạt trong simulator | tests/rules.test.js | V8 / mô phỏng | PASS |
+| TC35 · Không điều khiển nhầm máy hoặc nhầm job. | Có job và plate đang chọn | Đổi máy, job, digest và thứ tự ID | Từ chối sai đích, giữ ID đúng khi đảo thứ tự | Đạt trên dữ liệu kiểm thử | tests/plate.test.js, tests/rules.test.js | V8 / mô phỏng | PASS |
+
+## Nhật ký kiểm tra logic
+
+```text
+tests/rules.test.js
+PASS TC08/09/10 state acknowledgements
+PASS TC11 mapping, duplicates and last object
+PASS TC12/13/15 stale data cannot imply idle
+PASS TC21 unconfirmed pause
+PASS TC22 duplicate key
+PASS TC26 authorization and gating
+PASS TC34/35 old, expired, cross-job and cross-printer commands
+PASS TC04/05 normalized samples and filtered fields
+
+tests/service.test.js
+PASS TC04/14/17/26 restrict telemetry, deduplicate replay and protect camera
+
+tests/plate.test.js
+PASS TC11/35 explicit plate identity, geometry and reversed report order
+
+tests/camera.test.js
+PASS TC07 two viewers reuse one source and idle cleanup
+
+tests/operations.test.js
+PASS TC32 total, loss, replacement, no division by zero, low stock
+PASS TC19/20/21 simulated detection policy, cooldown and pause acknowledgement
+PASS Firmware and inferred telemetry alerts remain distinct
+PASS TC23/24 limits are enforced before scheduling
+```

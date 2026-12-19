@@ -1,0 +1,17 @@
+# Máy in
+
+1. Module máy in thuộc lớp Model, Service, Repository, phạm vi 01 và 02.
+2. Mã đặt tại modules/printers/. Kiểm thử chung nằm trong tests/.
+3. model.js kiểm tra quyền, độ mới và đơn vị. service.js lọc theo người dùng và xử lý phát lại. repository.js truy vấn SQL. outbox.js giữ mẫu chưa ACK. objects.js chỉ ghép khi job, digest, bàn, instance, ID và hình học khớp.
+4. Nhận DTO, UUID, người dùng và metadata bàn, trả Danh sách, quyền và lịch sử. Không tự mở thêm quyền điều khiển.
+5. Giao diện liên quan gồm /api/printers, /ingest, /api/command.
+6. Nơi lưu dữ liệu gồm printers, events, audit, pending, current.
+7. Edge phát mẫu UUID, central trả ACK và phát ảnh trạng thái qua WS.
+8. Cấu hình theo docs/24-ENVIRONMENT-VARIABLES.md. Không đưa bí mật vào tệp nguồn.
+9. Phụ thuộc pg, node:sqlite.
+10. Dùng npm start trên central đã migration và có cấu hình. Phần edge chạy npm run edge.
+11. Kiểm tra model.js trước, chạy `node --test tests/service.test.js` để kiểm tra phần liên quan. So timestamp và id khi dữ liệu cũ. Thay đổi đơn vị ảnh hưởng toàn bộ dashboard.
+12. Khi sửa, giữ hợp đồng /api/printers, /ingest, /api/command và bổ sung kiểm tra đầu vào rỗng, sai quyền và mất kết nối.
+13. So timestamp và id khi dữ liệu cũ. Thay đổi đơn vị ảnh hưởng toàn bộ dashboard.
+14. Quay về commit đã kiểm tra. Không đảo schema hoặc xóa trạng thái. Xem docs/14-BACKUP-RESTORE.md.
+15. Đã có mã nguồn. Chưa nghiệm thu trên máy chủ. Xem docs/17-TEST-RESULTS.md để biết phạm vi kiểm tra.
