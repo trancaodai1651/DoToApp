@@ -1,0 +1,46 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>DoTo · Phòng thử</title>
+<style>body{max-width:520px;margin:5vh auto;padding:16px;font:16px system-ui;color:#15302b}#plate{background:repeating-linear-gradient(#33403c 0 1px,#222f2b 1px 24px);position:relative;aspect-ratio:1;border:8px solid #40524b;border-radius:12px}button{padding:12px;border:0;border-radius:7px;cursor:pointer;margin:3px}button:disabled{cursor:default}#plate button{position:absolute;background:#86dea6;margin:0;font-weight:700}#plate .pick{background:#ffcf48}#plate .skip{background:#fb7868;color:black}pre{white-space:pre-wrap}</style>
+<strong>PHÒNG THỬ · Không kết nối máy thật</strong><h1>Chọn mẫu trên bàn in</h1>
+<div id="plate"></div><p id="info"></p><div id="actions"></div><pre id="log"></pre>
+<script type="module">
+import {Simulator} from './simulator.js'
+import {mapPlate} from '../modules/printers/objects.js'
+const sim=new Simulator(Date.now()),p=sim.p
+const actor={role:'Operator',name:'lab',printers:['lab'],commands:['pausePrint','resumePrint','cancelPrint','skipObjects']}
+const report={job:p.job,plate:'P1',digest:'lab-model',objects:[{instance:'C',id:'obj-32'},{instance:'A',id:'obj-17'},{instance:'B',id:'obj-8'}]}
+const layout=mapPlate({job:p.job,id:'P1',digest:'lab-model',objects:[
+ {instance:'A',firmwareId:'obj-17',x:.08,y:.08,w:.39,h:.39},
+ {instance:'B',firmwareId:'obj-8',x:.53,y:.08,w:.39,h:.39},
+ {instance:'C',firmwareId:'obj-32',x:.08,y:.53,w:.84,h:.39}
+]},report)
+const picked=new Set(), $=id=>document.getElementById(id)
+function render(){
+ $('plate').replaceChildren()
+ for(const o of layout){
+   const button=document.createElement('button')
+   button.textContent=o.id
+   button.disabled=p.skipped.includes(o.id)||p.state!=='PRINTING'
+   button.className=p.skipped.includes(o.id)?'skip':picked.has(o.id)?'pick':''
+   for(const [field,v] of Object.entries({left:o.x,top:o.y,width:o.w,height:o.h}))button.style[field]=(v*100)+'%'
+   button.onclick=()=>{if(picked.has(o.id))picked.delete(o.id);else picked.add(o.id);render()}
+   $('plate').append(button)
+ }
+ $('info').textContent=p.id+' · '+p.job+' · '+p.state+' · Còn '+(layout.length-p.skipped.length)+' mẫu'
+ $('actions').replaceChildren()
+ for(const [action,label] of [['pausePrint','Tạm dừng'],['resumePrint','Tiếp tục'],['cancelPrint','Hủy'],['skipObjects','Bỏ qua ('+picked.size+')']]){
+   const b=document.createElement('button');b.textContent=label
+   b.disabled=p.state==='CANCELLED'||(action==='resumePrint'?p.state!=='PAUSED':action==='cancelPrint'?false:p.state!=='PRINTING')||(action==='skipObjects'&&(!picked.size||picked.size+p.skipped.length>=layout.length))
+   b.onclick=()=>{
+     const now=Date.now(),objects=action==='skipObjects'?[...picked]:[]
+     const c={action,id:p.id,job:p.job,epoch:p.epoch,key:crypto.randomUUID(),expires:now+15000,objects}
+     if(!confirm([label,p.id,p.job,objects.join(', ')].join(' · ')))return
+     try{sim.execute(actor,{...c,confirmed:true},Date.now());picked.clear();$('log').textContent=JSON.stringify(sim.log,null,2)}
+     catch(e){alert(e.message)}
+     render()
+   }
+   $('actions').append(b)
+ }
+}
+setInterval(()=>{p.at=Date.now()},5000)
+render()
+</script></html>

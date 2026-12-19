@@ -21,10 +21,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Check JavaScript syntax
+        run: find apps dashboard modules connectors tests scripts packages database -name '*.js' -print0 | xargs -0 -n1 node --check
       - run: npm install --ignore-scripts
       - run: npm test
         env:
           TEST_DB: postgres://postgres@127.0.0.1/postgres
       - run: |
           for script in scripts/*.sh; do bash -n "$script"; done
-        if: hashFiles('scripts/*.sh') != ''
+      - name: Check role-specific Compose configuration
+        run: |
+          export RELEASE=ci DB_PASSWORD=$(openssl rand -hex 32) CONFIG_FILE=/tmp/farm.json CERT_DIR=/tmp TAIL_IP=127.0.0.1
+          touch "$CONFIG_FILE"
+          cd infrastructure/docker
+          for role in 01 02; do
+            docker compose -f compose.common.yml -f compose.server$role.yml -f compose.production.yml config -q
+          done

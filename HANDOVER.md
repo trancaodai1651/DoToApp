@@ -11,3 +11,5 @@ Phase 3–4 · API và dashboard chỉ đọc, ảnh camera theo nhu cầu và m
 Phase 5 · Đã viết Docker Compose hai vai trò, scripts và unit tunnel riêng. Chưa deploy. Xem docs/deployment/CLOUDFLARE_TUNNEL.md. Không thay đổi DNS, dịch vụ hoặc DB hiện có.
 
 Phase 6–10 · Monitor tại edge, policy Vision, bộ lọc worker, form sản xuất và API, cổng đăng ký agent. Chưa có mô hình, slicer đã xác minh, AI Manager hoặc failover thực tế.
+
+Bổ sung sơ đồ 2D cho simulator biệt lập. PASS trên V8 khi đảo thứ tự mẫu và từ chối mapping lệch. Chưa đọc file 3MF thật. Scripts audit-pair và archive chỉ đọc dữ liệu nguồn.
