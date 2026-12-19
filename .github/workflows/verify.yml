@@ -54,6 +54,13 @@ jobs:
           for role in 01 02; do
             docker compose -f compose.common.yml -f compose.server$role.yml -f compose.production.yml config -q
           done
+      - name: Enroll a printer in an isolated dual-server lab
+        env:
+          LAB_SHA: ${{ github.sha }}
+          LAB_ENROLLMENT: 'true'
+        run: |
+          git worktree add --detach .lab-release "$LAB_SHA"
+          bash tests/pair.sh
       - name: Test secret mounts and image labels without LAN access
         env:
           FARM_REVISION: ${{ github.sha }}

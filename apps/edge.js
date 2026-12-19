@@ -2,6 +2,7 @@ import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
+import {enrollmentMetadata} from '../modules/printers/model.js'
 import {Bambu,Flashforge} from '../connectors/lan.js'
 import {CameraHub} from '../modules/camera/hub.js'
 import {mjpeg} from '../modules/camera/mjpeg.js'
@@ -10,20 +11,37 @@ const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
 const cameras=new CameraHub((id,signal)=>mjpeg(cfg.devices.find(d=>d.id===id),signal))
 const monitor=new Monitor()
 const last=new Map()
-const devices=cfg.devices.map(d=>new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
-  const old=last.get(d.id)
-  if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 || JSON.stringify(p.errors)!==JSON.stringify(old.errors)){
-    p.flags=monitor.inspect(p)
-    box.add(p)
-    last.set(d.id,p)
-  }
-}))
-for(const d of devices) await d.connect()
+const staged=cfg.devices.filter(d=>d.enrollFromDashboard===true)
+const inventory=staged.map(enrollmentMetadata)
+const connected=new Map()
+async function connect(d){
+  if(connected.has(d.id))return
+  const connector=new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
+    const old=last.get(d.id)
+    if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 || JSON.stringify(p.errors)!==JSON.stringify(old.errors)){
+      p.flags=monitor.inspect(p)
+      box.add(p)
+      last.set(d.id,p)
+    }
+  })
+  await connector.connect()
+  connected.set(d.id,connector)
+}
+for(const d of cfg.devices)if(d.enrollFromDashboard!==true)await connect(d)
 async function post(path,data,type='application/json',extra={}){
   const r=await fetch(new URL(path,cfg.central),{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
     headers:{authorization:'Bearer '+cfg.key,'Content-Type':type,...extra},body:data})
   if(!r.ok)throw Error('Central unavailable')
   return r.json()
+}
+async function syncEnrollment(){
+  try{
+    const {active}=await post('/printer-inventory',JSON.stringify(inventory))
+    for(const d of staged)if(active.includes(d.id)){
+      try{await connect(d)}catch{console.warn('Staged printer could not start')}
+    }
+  }catch{console.warn('Printer enrollment sync delayed')}
+  setTimeout(syncEnrollment,5000)
 }
 async function sync(){
   let delay=2000
@@ -37,7 +55,8 @@ async function sync(){
     box.ack(result.ids.filter(id=>sent.has(id)))
     if(batch.length===100) delay=200
     for(const id of result.wanted){
-      if(!cfg.devices.some(d=>d.id===id&&d.camera&&d.model!=='A1'))continue
+      const device=connected.get(id)?.config
+      if(!device?.camera||device.model==='A1')continue
       const slot=cameras.watch(id)
       if(slot.jpeg&&Date.now()-slot.at<4500&&!slot.busy&&slot.last!==slot.at) {
         slot.busy=true
@@ -52,6 +71,7 @@ async function sync(){
 }
 setInterval(()=>cameras.prune(),2000)
 void sync()
+if(staged.length)void syncEnrollment()
 
 const beat=()=>writeFileSync('/data/beat',String(Date.now()))
 beat()

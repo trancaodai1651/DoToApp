@@ -44,8 +44,9 @@ import {hash} from './.lab-release/modules/access/session.js'
 const root=process.argv[2],key=randomBytes(32).toString('hex')
 const d={id:'fixture',name:'Fixture',model:'Creator 5 Pro',camera:true}
 const u={name:'lab',hash:await hash(process.env.LAB_PASSWORD),role:'Super Admin',printers:[],groups:[],commands:[],camera:true}
-writeFileSync(root+'/central.json',JSON.stringify({key,devices:[d],users:[u],origin:'https://lab.invalid'}))
-writeFileSync(root+'/edge.json',JSON.stringify({key,central:'http://central.lab.ts.net:8771',devices:[{...d,host:process.env.LAB_HOST,serial:'LABFIXTURE',code:process.env.LAB_CODE}]}))
+const enroll=process.env.LAB_ENROLLMENT==='true'
+writeFileSync(root+'/central.json',JSON.stringify({key,devices:enroll?[]:[d],users:[u],origin:'https://lab.invalid'}))
+writeFileSync(root+'/edge.json',JSON.stringify({key,central:'http://central.lab.ts.net:8771',devices:[{...d,host:process.env.LAB_HOST,serial:'LABFIXTURE',code:process.env.LAB_CODE,enrollFromDashboard:enroll}]}))
 JS
 chmod 644 "$work/"*.json
 for i in {1..45}; do
@@ -55,4 +56,4 @@ done
 docker run --rm --network "$network" -e DATABASE_URL "$image" node database/migrate.js
 docker run -d --name "$prefix-central" --network "$network" --network-alias central --network-alias central.lab.ts.net -e DATABASE_URL -e BIND_HOST=0.0.0.0 -v "$work/central.json:/run/secrets/farm.json:ro" "$image" >/dev/null
 docker run -d --name "$prefix-edge" --network "$network" --tmpfs /data:uid=1000,gid=1000,mode=0700 -v "$work/edge.json:/run/secrets/farm.json:ro" "$image" node apps/edge.js >/dev/null
-docker run --rm --network "$network" -e LAB_PASSWORD -v "$work/fixture.jpg:/fixture.jpg:ro" -v "$PWD/tests/pair-probe.mjs:/probe.mjs:ro" "$image" node /probe.mjs
+docker run --rm --network "$network" -e LAB_PASSWORD -e LAB_ENROLLMENT -v "$work/fixture.jpg:/fixture.jpg:ro" -v "$PWD/tests/pair-probe.mjs:/probe.mjs:ro" "$image" node /probe.mjs

@@ -29,6 +29,7 @@ const privateServer=createServer(safe(async(req,res)=>{
     gateway.accept(req.headers)
     return send(res,200,result)
   }
+  if(req.url==='/printer-inventory')return send(res,200,farm.inventory(await body(req,131072)))
   const id=/^\/frame\/([a-z0-9_-]+)$/.exec(req.url)?.[1]
   if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{})
   send(res,404,{})
@@ -58,6 +59,14 @@ const app=createServer(safe(async(req,res)=>{
     auth.tokens.delete(auth.key(req))
     res.setHeader('Set-Cookie','__Host-farm='+cookie+'0')
     return send(res,200,{ok:true})
+  }
+  if(get&&path==='/api/session')return send(res,200,{name:user.name,role:user.role,canAddPrinters:user.role==='Super Admin'})
+  if(path==='/api/printer-enrollment'){
+    if(user.role!=='Super Admin')return send(res,403,{})
+    if(get)return send(res,200,farm.enrollmentOptions())
+    const {id}=await body(req)
+    if(typeof id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(id))return send(res,400,{})
+    return await farm.enroll(id,user.name)?send(res,200,{ok:true}):send(res,409,{error:'PRINTER_UNAVAILABLE'})
   }
   if(get&&path==='/api/system/gateway'){
     if(user.role!=='Super Admin')return send(res,403,{})

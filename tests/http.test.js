@@ -21,10 +21,23 @@ test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!proces
  try{
   for(let i=0;i<60;i++){if(await fetch(url+'/health/').then(r=>r.ok).catch(()=>false))break;await delay(150)}
   assert.equal((await fetch(url+'/api/printers')).status,401)
+  assert.equal((await fetch(url+'/api/session')).status,401)
+  assert.equal((await fetch(url+'/api/printer-enrollment')).status,401)
+  const post=(endpoint,headers,data)=>fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
+  const inventory='http://127.0.0.1:19771/printer-inventory'
+  const enroll=url+'/api/printer-enrollment'
+  const staged={id:'staged-'+id,name:'Staged fixture',model:'Creator 5',group:'Lab',camera:true}
+  assert.equal((await post(inventory,{},[staged])).status,403)
+  assert.equal((await post(url+'/printer-inventory',{origin,authorization:'Bearer '+key},[staged])).status,401)
+  const offer=()=>post(inventory,{authorization:'Bearer '+key},[{...staged,code:'fixture-secret'}]).then(r=>r.json())
+  assert.deepEqual(await offer(),{active:[]})
   const headers={origin,'Content-Type':'application/json'}
   const login=await fetch(url+'/api/login',{method:'POST',headers,body:JSON.stringify({name:'operator',password})})
   assert.equal(login.status,200)
   headers.cookie=login.headers.get('set-cookie').split(';')[0]
+  assert.deepEqual(await (await fetch(url+'/api/session',{headers})).json(),{name:'operator',role:'Viewer',canAddPrinters:false})
+  assert.equal((await fetch(enroll,{headers})).status,403)
+  assert.equal((await post(enroll,headers,{id:staged.id})).status,403)
   const reply=await fetch('http://127.0.0.1:19771/ingest',{method:'POST',headers:{authorization:'Bearer '+key,'X-Farm-Revision':sha,'X-Farm-Pending':'1'},body:JSON.stringify([{uuid:randomUUID(),point:{id,state:'PRINTING',at:Date.now()}}])})
   assert.equal(reply.status,200)
   assert.equal((await (await fetch(url+'/api/printers',{headers})).json())[0].state,'PRINTING')
@@ -33,6 +46,17 @@ test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!proces
   assert.equal((await fetch(url+'/camera/'+cameraId,{headers})).status,403)
   const admin=await fetch(url+'/api/login',{method:'POST',headers,body:JSON.stringify({name:'super',password})})
   const privileged={...headers,cookie:admin.headers.get('set-cookie').split(';')[0]}
+  assert.deepEqual(await (await fetch(url+'/api/session',{headers:privileged})).json(),{name:'super',role:'Super Admin',canAddPrinters:true})
+  assert.deepEqual(await (await fetch(enroll,{headers:privileged})).json(),{gatewayReady:true,devices:[staged]})
+  assert.equal((await post(enroll,{...privileged,origin:'https://wrong.invalid'},{id:staged.id})).status,403)
+  assert.equal((await post(enroll,privileged,{id:'unoffered'})).status,409)
+  const additions=await Promise.all([post(enroll,privileged,{id:staged.id}),post(enroll,privileged,{id:staged.id})])
+  assert.deepEqual(additions.map(r=>r.status),[200,200])
+  assert.deepEqual(await offer(),{active:[staged.id]})
+  const printers=await (await fetch(url+'/api/printers',{headers:privileged})).json()
+  assert.equal(printers.find(p=>p.id===staged.id).state,'UNKNOWN')
+  assert.equal(printers.find(p=>p.id===staged.id).capabilities.startPrint,'unverified')
+  assert.equal((await (await fetch(url+'/api/printers',{headers})).json()).some(p=>p.id===staged.id),false)
   const status=await (await fetch(url+'/api/system/gateway',{headers:privileged})).json()
   assert.equal(status.aligned,true)
   assert.equal(status.reporting,1)
@@ -50,6 +74,7 @@ test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!proces
   assert.equal(JSON.parse((await once(socket,'message'))[0].toString())[0].id,id)
   await fetch(url+'/api/logout',{method:'POST',headers,body:'{}'})
   assert.equal((await fetch(url+'/api/printers',{headers})).status,401)
+  assert.equal((await fetch(url+'/api/session',{headers})).status,401)
  }finally{
   socket?.terminate()
   proc.kill()

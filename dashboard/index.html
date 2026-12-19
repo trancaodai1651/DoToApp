@@ -1,12 +1,27 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#104738"><title>DoTo · Print Farm</title><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"></head>
-<body><header><img src="/icon.svg" width="38" alt=""><strong>DoTo <span>Print Farm</span></strong><div class="space"></div><button id="language">EN</button><button id="theme" aria-label="Giao diện">◐</button><button id="production" hidden data-t="production"></button><button id="out" hidden data-t="logout"></button></header>
+<body><header><img src="/icon.svg" width="38" alt=""><strong>DoTo <span>Print Farm</span></strong><div class="space"></div><button id="language">EN</button><button id="theme" aria-label="Giao diện">◐</button><button id="production" hidden data-t="production"></button><button id="account" hidden data-t="account"></button></header>
 <main><form id="login" hidden><h1 data-t="login"></h1><label><span data-t="account"></span><input name="name" autocomplete="username" required></label><label><span data-t="password"></span><input type="password" name="password" autocomplete="current-password" required></label><button class="primary" data-t="login"></button><aside role="alert"></aside></form>
 <section id="workspace" hidden>
-<div class="line"><h1 data-t="title"></h1><span id="connection" role="status"></span></div>
+<div class="line workspace-heading"><h1 data-t="title"></h1><span id="connection" role="status"></span><button id="add-printer" class="primary" hidden data-t="addPrinter"></button></div>
 <div id="stats"></div>
 <div class="line controls"><input type="search" id="search"><select id="brand" aria-label="Model"></select><select id="state" aria-label="Status"></select><button id="layout"></button><button id="wall">Camera</button><select id="size" aria-label="Camera layout" hidden><option>1</option><option>2</option><option selected>4</option><option>6</option><option>9</option><option>12</option><option>16</option></select><button id="next" hidden>→</button><button id="full" aria-label="Fullscreen">⛶</button></div>
 <div id="cards"></div><p id="empty"></p></section>
+<dialog id="account-dialog" aria-labelledby="account-heading">
+<div class="line dialog-heading"><h2 id="account-heading" data-t="account"></h2><button id="account-close" data-t="close"></button></div>
+<p id="active-account"></p>
+<div class="line"><button id="switch-account" class="primary" data-t="switchAccount"></button><button id="out" data-t="logout"></button></div>
+<p id="account-status" role="status"></p>
+</dialog>
+<dialog id="enrollment" aria-labelledby="enrollment-heading">
+<div class="line dialog-heading"><h2 id="enrollment-heading" data-t="addPrinter"></h2><button id="enrollment-close" data-t="close"></button></div>
+<p data-t="enrollmentHelp"></p>
+<form id="enrollment-form">
+<label><span data-t="gatewayPrinter"></span><select id="enrollment-device" required></select></label>
+<div class="line"><button id="enrollment-submit" class="primary" data-t="addPrinter" disabled></button><button id="enrollment-refresh" type="button" data-t="refresh"></button></div>
+</form>
+<p id="enrollment-status" role="status"></p>
+</dialog>
 <dialog id="details"><button id="close">×</button><h2></h2><div id="info"></div><h3 data-t="history"></h3><div id="records"></div></dialog>
 <dialog id="ops"><button id="opclose">×</button><h2 data-t="production"></h2><div id="opbody"></div></dialog></main><script type="module" src="/app.js"></script></body></html>

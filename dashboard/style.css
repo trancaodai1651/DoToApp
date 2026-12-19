@@ -4,3 +4,10 @@ header,.line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{padd
 @media(max-width:800px){#stats{grid-template-columns:repeat(3,1fr)}.list article{display:block}.controls input{width:100%}header{gap:6px}header button{padding:7px}header strong{font-size:16px}#connection{margin:0 0 12px}main{margin:16px auto}article,#stats{padding:15px}}
 [hidden]{display:none!important}
 #opclose{float:right}#ops form{margin:12px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:none;padding:12px}#ops label{margin:0;min-width:0}#ops input,#ops select{margin:4px 0;width:100%}
+.workspace-heading h1{margin:0}.workspace-heading{margin:8px 0 18px}.workspace-heading #connection{margin-bottom:0}
+.dialog-heading{justify-content:space-between}
+#enrollment-form{border:0;padding:0;margin:0;max-width:none}
+#enrollment-form select{display:block;width:100%;margin-top:6px}
+#enrollment-form button{width:auto;margin:0}
+#enrollment-status:empty,#account-status:empty{display:none}
+button:disabled{cursor:default;opacity:.55}

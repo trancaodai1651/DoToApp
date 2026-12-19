@@ -1,4 +1,5 @@
 export const states = 'UNKNOWN OFFLINE IDLE PREPARING HEATING CALIBRATING PRINTING PAUSED FAILED CANCELLED COMPLETED MAINTENANCE'.split(' ')
+export const models = ['A1','Creator 5','Creator 5 Pro']
 export const actions = ['startPrint','pausePrint','resumePrint','cancelPrint','skipObjects','setLight','setPrintSpeed','uploadFile']
 export function capabilities(sim = false) {
   return Object.fromEntries(actions.map(k=>[k,sim && ['pausePrint','resumePrint','cancelPrint','skipObjects'].includes(k)?'supported':'unverified']))
@@ -31,6 +32,11 @@ export function check(user,p,c,now) {
 }
 export function clean(value) {
   return typeof value==='string' ? value.replace(/[\x00-\x1f]/g,'').slice(0,120) : ''
+}
+export function enrollmentMetadata(device) {
+  const name=clean(device?.name).trim()
+  if(typeof device?.id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(device.id)||!models.includes(device.model)||!name)throw Error('Invalid enrollment metadata')
+  return {id:device.id,name,model:device.model,group:clean(device.group).trim(),camera:device.camera===true&&device.model!=='A1'}
 }
 export function number(value) {
   return typeof value==='number' && Number.isFinite(value) ? value : null

@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 0.1.1-rc.2 · Tài khoản và thêm máy in
+
+Dashboard hiển thị tên, vai trò và nút **Đổi tài khoản**. **Thêm máy in** dành cho Super Admin và nhận máy đã chuẩn bị trong cấu hình Gateway. Chi tiết tại [Cấu hình ngoài kho mã](docs/24-ENVIRONMENT-VARIABLES.md#thêm-máy-qua-dashboard).
+
+Node 24.24.0 trên Windows với PostgreSQL 17 thử riêng đạt 25/25. Microsoft Edge ở kích thước 390 px đã kiểm tra đổi tài khoản, quyền Viewer, thêm máy và cập nhật qua WebSocket trong môi trường cô lập. Phiên này chưa xác minh SHA đang chạy trên IGAM3 và M1 vì chưa đối chiếu được tên máy với Tailscale.
+
 ## Bàn giao triển khai 20/12/2026 · BLOCKED
 
 Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.
