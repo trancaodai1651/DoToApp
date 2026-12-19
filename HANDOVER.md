@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Kết quả CI DashboardOnly — 20/12/2026
+
+[CI 50529998653](https://github.com/trancaodai1651/DoToApp/actions/runs/50529998653) đạt trên SHA công cụ `76f9746a99ee90598d7048078e0926f7c5f333f2`: Node v24.24.0, 24/24 test, 0 lỗi, 0 bỏ qua với DB PostgreSQL thử chuyên dụng; bootstrap Ubuntu/pwsh, Cloudflare mock, PowerShell 5.1, Compose/image và phục hồi đều đạt. Chưa dùng hạ tầng thật; chưa xác minh public DNS/TLS/login. Dùng đúng SHA công cụ đã kiểm thử và giữ SHA ứng dụng.
+
+## Cập nhật 20/12/2026 — ứng viên truy cập DashboardOnly
+
+Computer Use đã khởi tạo được và đọc được workspace. Phiên terminal sandbox chưa truy cập được dịch vụ Tailscale của Windows; chưa trực tiếp SSH tới máy thật, chưa thay đổi DNS hay cloudflared. Chủ dự án báo hai vai trò đã vượt xác minh nội bộ; kết quả này là bằng chứng do người dùng cung cấp, không suy ra máy in đã đăng ký. Đã bổ sung chế độ chọn rõ `DashboardOnly` giữ nguyên SHA ứng dụng, yêu cầu mật khẩu admin sinh ngẫu nhiên và không sửa policy Access hiện hữu. Mặc định Access vẫn được giữ. Đã parse Python/PowerShell và xác nhận hai tham số sai bị chặn trên Windows. Node local không phải 24; cần CI Ubuntu và DB thử chuyên dụng trước khi dùng bộ cài mới. Xem `docs/deployment/CODEX_REMOTE_DEV.md` và `docs/deployment/CLOUDFLARE_TUNNEL.md`. Không đưa token API vào repo, chỉ nhập tại prompt ẩn.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

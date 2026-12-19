@@ -27,6 +27,62 @@ assert cf.allowed([rule],emails)
 assert cf.matches('*.cloud09.id.vn/path') and not cf.matches('elsewhere.cloud09.id.vn')
 for policies in [[],[rule,rule],[dict(rule,decision='bypass')],[dict(rule,include=[dict(everyone={})])],[dict(rule,include=[])]]:
     assert not cf.allowed(policies,emails)
+assert farm.dashboard_only_password(secrets.token_hex(32))
+for password in ['short','a'*64,'0123456789'*6+'0123',None]:
+    refused(lambda:farm.dashboard_only_password(password))
+
+# Password-only mode is separate from Access; no existing Access application is modified or bypassed.
+class FakeCloudflare:
+    def __init__(self,apps=None):
+        self.apps=apps or []
+        self.tunnels=[]
+        self.dns=[]
+        self.routes=[]
+        self.writes=[]
+    def listing(self,path,**params):
+        if path=='zones': return [dict(name=cf.ZONE,status='active',id='zone',account={'id':'acct'})]
+        if path.endswith('/dns_records'): return self.dns if params['name']==cf.HOST else []
+        if path.endswith('/access/apps'): return self.apps
+        if path.endswith('/cfd_tunnel'): return self.tunnels
+        raise AssertionError('Unexpected listing '+path)
+    def call(self,path,method='GET',body=None):
+        if method!='GET': self.writes.append((path,method))
+        assert '/access/' not in path, 'No Access bypass or mutation is allowed in dashboard-only mode'
+        if path.endswith('/cfd_tunnel') and method=='POST':
+            record=dict(id='tunnel',name=cf.NAME,remote_config=True,status='healthy')
+            self.tunnels.append(record)
+            return record
+        if path.endswith('/configurations'):
+            if method=='PUT': self.routes=body['config']['ingress']
+            return {'config':{'ingress':self.routes}}
+        if path.endswith('/token'): return 'fixture-tunnel-token-'+'a'*40
+        if path.endswith('/tunnel'): return self.tunnels[0]
+        if path.endswith('/dns_records') and method=='POST':
+            self.dns.append(dict(body,id='dns'))
+            return self.dns[0]
+        raise AssertionError('Unexpected request '+path)
+
+with TemporaryDirectory() as d:
+    temp=Path(d)
+    with patch.object(cf,'ETC',temp),patch.object(cf,'STATE',temp/'cloudflare.json'),patch.object(cf,'UNIT',temp/'fixture.service'), \
+         patch.object(cf.sys.stdin,'isatty',return_value=True),patch('builtins.input',return_value='DASHBOARD ONLY'), \
+         patch.object(cf.getpass,'getpass',return_value='fixture-api-token'),patch.object(cf,'setup_binary'), \
+         patch.object(cf.subprocess,'check_call',return_value=0):
+        # The unit file is fixture-only; publish will never install a real service.
+        fixture=temp/'infrastructure/cloudflare'
+        fixture.mkdir(parents=True)
+        (fixture/'fixture.service').write_text('[Service]\n')
+        blocked=FakeCloudflare([dict(domain='*.cloud09.id.vn',type='self_hosted',id='other')])
+        with patch.object(cf,'Client',return_value=blocked):
+            refused(lambda:cf.publish(temp,temp,'18770',dashboard_only=True))
+            assert not blocked.writes and not cf.STATE.exists()
+        api=FakeCloudflare()
+        with patch.object(cf,'Client',return_value=api):
+            cf.publish(temp,temp,'18770',dashboard_only=True)
+        receipt=json.loads(cf.STATE.read_text())
+        assert receipt['mode']=='dashboard-only' and 'app' not in receipt and 'fixture-api-token' not in cf.STATE.read_text()
+        assert len(api.writes)==3 and api.routes[0]['service']=='http://127.0.0.1:18770'
+        assert not any('/access/' in path for path,_ in api.writes)
 
 with TemporaryDirectory() as d:
     farm.ETC=Path(d)

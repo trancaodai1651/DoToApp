@@ -1,5 +1,15 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kết quả CI DashboardOnly — 20/12/2026
+
+[CI 50529998653](https://github.com/trancaodai1651/DoToApp/actions/runs/50529998653) đạt trên SHA công cụ `76f9746a99ee90598d7048078e0926f7c5f333f2`: Node v24.24.0, 24/24 test, 0 lỗi, 0 bỏ qua với DB PostgreSQL thử chuyên dụng; bootstrap Ubuntu/pwsh, Cloudflare mock, PowerShell 5.1, Compose/image và phục hồi đều đạt. Chưa dùng hạ tầng thật; chưa xác minh public DNS/TLS/login. Dùng đúng SHA công cụ đã kiểm thử và giữ SHA ứng dụng.
+
+## Kiểm tra ứng viên DashboardOnly — 20/12/2026
+
+- Windows: parse Python của farm.py, cf.py và bootstrap.py đạt; parse PowerShell đạt; hai tổ hợp DashboardOnly không hợp lệ bị chặn. `git diff --check` đạt.
+- Node local không phải 24. Chưa chạy `npm test` với Node 24 và TEST_DB trong phiên local. Cần CI Ubuntu chạy toàn bộ `tests/bootstrap.sh`, `npm test` với PostgreSQL thử và test Windows trước khi triển khai. Test mock Cloudflare không dùng dịch vụ thật.
+- Computer Use và đọc workspace đã hoạt động, Tailscale local service từ sandbox trả access denied. Không có bằng chứng mới từ SSH hoặc Cloudflare. Không nghiệm thu website, máy in, phiên thật hoặc HA từ kết quả trên.
+
 ## Interrupted initial deployment recovery
 
 Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.

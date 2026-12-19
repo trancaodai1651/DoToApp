@@ -1,5 +1,17 @@
 # Triển khai tunnel riêng
 
+## Chế độ DashboardOnly (ứng viên, chưa nghiệm thu production)
+
+Mặc định vẫn sử dụng Access và email cụ thể. Chủ dự án có thể chọn chế độ công khai **trang đăng nhập** (không phải dữ liệu công khai) bằng `-Action Tunnel -DashboardOnly`. Bộ cài từ chối nếu hostname đã có ứng dụng Access hay tuyến/DNS xung đột, không tạo policy bypass và không đổi chế độ của biên nhận có sẵn. Chỉ hỗ trợ ứng dụng ghim v0.1.1-rc.1 sau kiểm tra CI; cần đúng thông tin đăng nhập admin sinh ngẫu nhiên 64 hex, tài khoản admin duy nhất không có command, bất đồng thông tin ghép nối bị từ chối. Không dùng mật khẩu dễ đoán. Token cần quyền đọc Zone, sửa DNS giới hạn đúng zone, sửa Tunnel của đúng tài khoản và đọc Access Apps and Policies (chế độ mặc định vẫn cần Edit cho Access). Không lưu token API, chỉ lưu token connector riêng ở 01. Tạo bản sao trước thay đổi. Tiếp tục khi nhập chính xác `DASHBOARD ONLY` tại prompt; truy cập không xác thực phải bị từ chối ở API/camera/command, /ingest và /frame vẫn 404. Nếu probe công khai sau publish thất bại, tắt riêng unit vừa publish, giữ biên nhận để kiểm tra và chạy lại; không ảnh hưởng tunnel khác. Không tự chuyển giữa hai chế độ.
+
+```powershell
+.\scripts\windows\DEPLOY-DOTO.ps1 -Action Tunnel -DashboardOnly -ProxyPort <proxy-port> -EdgePort <edge-port>
+.\scripts\windows\DEPLOY-DOTO.ps1 -Action TunnelStatus -DashboardOnly -ProxyPort <proxy-port> -EdgePort <edge-port>
+.\scripts\windows\DEPLOY-DOTO.ps1 -Action Verify -DashboardOnly -ProxyPort <proxy-port> -EdgePort <edge-port>
+```
+
+Điểm hạn chế: trang đăng nhập và health endpoint nhìn được trên Internet; giới hạn đăng nhập hiện tại là toàn ứng dụng, có nguy cơ bị lạm dụng làm gián đoạn đăng nhập. Không chia sẻ tài khoản admin cho công chúng. Access vẫn là lựa chọn khuyến nghị khi không cần truy cập công khai. Chỉ đánh dấu hoàn thành sau CI, probe TLS và kiểm tra trình duyệt đăng nhập/đăng xuất, WS và quyền API. Xem [phát triển qua Codex SSH](CODEX_REMOTE_DEV.md).
+
 ## Thực thi tại 01 sau khi xác minh nội bộ
 
 Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.
