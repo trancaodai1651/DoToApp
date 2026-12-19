@@ -1,0 +1,24 @@
+[Unit]
+Description=DoTo Print Farm private origin tunnel
+Wants=network-online.target
+After=network-online.target docker.service
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/doto-farm/tunnel.env
+DynamicUser=yes
+LoadCredential=tunnel:/etc/doto-farm/tunnel.token
+ExecStartPre=/usr/bin/curl -fsS http://127.0.0.1:${PROXY_PORT}/health/
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate run --token-file ${CREDENTIALS_DIRECTORY}/tunnel
+Restart=on-failure
+RestartSec=15s
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
     "start": "node apps/central.js",
     "edge": "node apps/edge.js",
     "migrate": "node database/migrate.js",

@@ -1,0 +1,57 @@
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+  security_opt: [no-new-privileges:true]
+services:
+  db:
+    <<: *runtime
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: farm
+      POSTGRES_DB: farm
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: [store:/var/lib/postgresql/data]
+    cpus: 1.0
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U farm -d farm"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  central:
+    <<: *runtime
+    image: doto-farm-central:${RELEASE:?set RELEASE}
+    build: {context: ../.., dockerfile: infrastructure/docker/Dockerfile}
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgres://farm:${DB_PASSWORD}@db:5432/farm
+      BIND_HOST: 0.0.0.0
+    secrets: [farm]
+    read_only: true
+    cpus: 1.0
+    mem_limit: 512m
+    ports:
+      - "${TAIL_IP:?set TAIL_IP}:${EDGE_PORT:-8771}:8771"
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8770/health/').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  proxy:
+    <<: *runtime
+    image: nginxinc/nginx-unprivileged:stable-alpine
+    depends_on:
+      central: {condition: service_healthy}
+    ports:
+      - "127.0.0.1:${PROXY_PORT:-8770}:8080"
+    volumes: ["./farm.conf:/etc/nginx/conf.d/default.conf:ro"]
+    mem_limit: 128m
+    cpus: 0.5
+volumes:
+  store:
+secrets:
+  farm:
+    file: ${CONFIG_FILE:?set CONFIG_FILE}

@@ -1,0 +1,9 @@
+services:
+  simulator:
+    build: {context: ../.., dockerfile: infrastructure/docker/Dockerfile}
+    command: ["node","tests/lab.js"]
+    volumes: ["../../tests:/app/tests:ro"]
+    network_mode: none
+    tty: true
+    stdin_open: true
+    mem_limit: 128m

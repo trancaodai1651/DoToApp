@@ -1,0 +1,29 @@
+services:
+  edge:
+    image: doto-farm-edge:${RELEASE:?set RELEASE}
+    build: {context: ../.., dockerfile: infrastructure/docker/Dockerfile}
+    command: ["node","apps/edge.js"]
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    secrets: [farm]
+    volumes:
+      - outbox:/data
+      - "${CERT_DIR:?set CERT_DIR}:/certs:ro"
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    cpus: 1.0
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD","node","-e","const f=require('node:fs');process.exit(Date.now()-f.statSync('/data/beat').mtimeMs<30000?0:1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+volumes:
+  outbox:
+secrets:
+  farm:
+    file: ${CONFIG_FILE:?set CONFIG_FILE}

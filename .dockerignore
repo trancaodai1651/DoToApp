@@ -1,0 +1,11 @@
+**
+!package.json
+!apps/**
+!dashboard/**
+!modules/**
+!packages/**
+!database/**
+!connectors/**
+**/*.local.json
+**/*.pem
+**/*.key

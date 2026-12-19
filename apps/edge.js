@@ -1,3 +1,4 @@
+import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
 import {Bambu,Flashforge} from '../connectors/lan.js'
@@ -43,3 +44,7 @@ async function sync(){
 }
 setInterval(()=>cameras.prune(),2000)
 void sync()
+
+const beat=()=>writeFileSync('/data/beat',String(Date.now()))
+beat()
+setInterval(beat,10000)

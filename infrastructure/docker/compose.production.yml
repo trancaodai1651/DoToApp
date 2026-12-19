@@ -1,0 +1,7 @@
+# Mạng bridge cục bộ cho DB và proxy. Edge dùng mạng host.
+networks:
+  default:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.host_binding_ipv4: "127.0.0.1"
+services: {}
