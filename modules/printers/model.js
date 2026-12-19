@@ -11,7 +11,7 @@ export const isSnapmaker = model => SNAPMAKER_MODELS.includes(model)
 export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName','cameraUrl']
 export const actions = [
   'startPrint','pausePrint','resumePrint','cancelPrint','skipObjects',
-  'setTemp','setPrintSpeed','setFan','setFlow','switchTool',
+  'setTemp','setPrintSpeed','setFan','setFlow','switchTool','setSpool',
   'filamentAction','jog','home','setLight','bedLevel','listFiles','uploadFile'
 ]
 
@@ -164,6 +164,84 @@ export function number(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+export function normalizeHexColor(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 0xffffff) {
+    return '#' + Math.round(raw).toString(16).padStart(6, '0').toUpperCase()
+  }
+  if (typeof raw !== 'string') return ''
+  const s = raw.trim().replace(/^#/, '')
+  if (/^[0-9a-fA-F]{6}$/.test(s)) return '#' + s.toUpperCase()
+  if (/^[0-9a-fA-F]{8}$/.test(s)) return '#' + s.slice(0, 6).toUpperCase()
+  return ''
+}
+
+export function normalizeNozzleDiameter(raw) {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0.1 && raw <= 2.0) return Math.round(raw * 100) / 100
+  if (typeof raw === 'string') {
+    const m = /(\d+(?:\.\d+)?)/.exec(raw)
+    if (m) {
+      const v = Number(m[1])
+      if (Number.isFinite(v) && v >= 0.1 && v <= 2.0) return Math.round(v * 100) / 100
+    }
+  }
+  return null
+}
+
+function snapmakerSlots(data, nozzleDiameters) {
+  const rawInfo = data.filament_detect?.info
+  const entries = []
+  if (Array.isArray(rawInfo)) {
+    rawInfo.forEach((item, idx) => entries.push([idx, item]))
+  } else if (rawInfo && typeof rawInfo === 'object') {
+    for (const [k, v] of Object.entries(rawInfo)) {
+      const m = /(\d+)/.exec(k)
+      const idx = m ? Number(m[1]) : entries.length
+      entries.push([idx, v])
+    }
+    entries.sort((a, b) => a[0] - b[0])
+  }
+
+  const out = []
+  const maxTools = Math.max(entries.length, nozzleDiameters.length, 0)
+  for (let i = 0; i < Math.min(maxTools, 16); i++) {
+    const entry = entries.find(([idx]) => idx === i)?.[1] || null
+    const rawType = clean(String(entry?.MAIN_TYPE ?? entry?.main_type ?? entry?.material ?? '')).trim()
+    const material = /^(none|empty|unknown|-)$/i.test(rawType) ? '' : rawType
+    const subType = clean(String(entry?.SUB_TYPE ?? entry?.sub_type ?? '')).trim()
+    const vendor = clean(String(entry?.VENDOR ?? entry?.vendor ?? '')).trim()
+    const color = normalizeHexColor(entry?.RGB_1 ?? entry?.rgb_1 ?? entry?.COLOR ?? entry?.color ?? '')
+    const nozzle = nozzleDiameters[i] ?? normalizeNozzleDiameter(entry?.nozzle_diameter) ?? null
+    out.push({
+      id: 'T' + i,
+      tool: i,
+      material,
+      subType,
+      vendor,
+      color,
+      nozzle,
+      loaded: Boolean(material)
+    })
+  }
+  if (!out.length && data._fileMeta) {
+    const types = String(data._fileMeta.filament_type || '').split(';').map(s => clean(s).trim()).filter(Boolean)
+    const colors = Array.isArray(data._fileMeta.filament_colors) ? data._fileMeta.filament_colors : String(data._fileMeta.filament_colors || '').split(',')
+    const diam = normalizeNozzleDiameter(data._fileMeta.nozzle_diameter)
+    for (let i = 0; i < Math.min(types.length, 8); i++) {
+      out.push({
+        id: 'T' + i,
+        tool: i,
+        material: types[i],
+        subType: '',
+        vendor: '',
+        color: normalizeHexColor(colors[i] || ''),
+        nozzle: nozzleDiameters[i] ?? diam ?? null,
+        loaded: true
+      })
+    }
+  }
+  return out
+}
+
 function normalizeObjects(rawList, skippedIds = []) {
   const skipSet = new Set(Array.isArray(skippedIds) ? skippedIds.map(x => clean(String(x))) : [])
   if (!Array.isArray(rawList)) return []
@@ -224,16 +302,26 @@ export function normalize(config, data, at) {
     const remaining = number(data.remaining) ?? (totalEst != null && elapsed != null ? Math.max(0, totalEst - Math.round(elapsed)) : null)
     const nozzles = []
     const targets = []
-    for (const k of ['extruder','extruder1','extruder2','extruder3']) {
+    const nozzleDiameters = []
+    const cfgSettings = data._configSettings || data.configfile?.settings || {}
+    for (const [idx, k] of ['extruder','extruder1','extruder2','extruder3'].entries()) {
       if (data[k] && typeof data[k] === 'object') {
         nozzles.push(number(data[k].temperature))
         targets.push(number(data[k].target))
+        const d = normalizeNozzleDiameter(
+          data._nozzleDiameters?.[idx] ??
+          cfgSettings[k]?.nozzle_diameter ??
+          data[k].nozzle_diameter
+        )
+        nozzleDiameters.push(d)
       }
     }
     if (!nozzles.length && number(data.nozzleTemperature) != null) {
       nozzles.push(number(data.nozzleTemperature))
       targets.push(number(data.nozzleTargetTemperature))
+      nozzleDiameters.push(normalizeNozzleDiameter(data.nozzleDiameter))
     }
+    const smSlots = snapmakerSlots(data, nozzleDiameters)
     const bed = number(data.heater_bed?.temperature ?? data.heatedBedTemperature)
     const bedTarget = number(data.heater_bed?.target ?? data.heatedBedTargetTemperature)
     const fanSpeed = number(data.fan?.speed)
@@ -270,9 +358,9 @@ export function normalize(config, data, at) {
       remaining,
       elapsed: elapsed != null && elapsed >= 0 ? Math.round(elapsed) : null,
       layer, layers,
-      nozzle: nozzles, targets,
+      nozzle: nozzles, targets, nozzleDiameters,
       bed, bedTarget,
-      slots: [],
+      slots: smSlots,
       speed, fan, flow, light, activeTool,
       pos: normalizePos(data.toolhead?.position ?? data.pos),
       chamber: number(data['temperature_sensor chamber']?.temperature ?? data.chamber),
@@ -328,6 +416,12 @@ export function normalize(config, data, at) {
     ? [number(data.nozzle_target_temper)]
     : (Array.isArray(data.nozzleTargetTemps) ? values(data.nozzleTargetTemps) : (number(data.leftTargetTemp) != null ? [number(data.leftTargetTemp), ...(number(data.rightTargetTemp) != null ? [number(data.rightTargetTemp)] : [])] : []))
 
+  const nozzleDiameters = b
+    ? [normalizeNozzleDiameter(data.nozzle_diameter)]
+    : (Array.isArray(data.nozzleDiameters)
+        ? data.nozzleDiameters.slice(0, 4).map(normalizeNozzleDiameter)
+        : [normalizeNozzleDiameter(data.nozzleModel ?? data.nozzleSize ?? data.nozzleDiameter)])
+
   return {
     id: config.id, at, state: states.includes(state) ? state : 'UNKNOWN',
     job: clean(b ? data.subtask_name : data.printFileName) || null,
@@ -338,9 +432,10 @@ export function normalize(config, data, at) {
     layers: number(b ? data.total_layer_num : data.targetPrintLayer),
     nozzle: nozzleArr,
     targets: targetArr,
+    nozzleDiameters,
     bed: number(b ? data.bed_temper : data.platTemp),
     bedTarget: number(b ? data.bed_target_temper : data.platTargetTemp),
-    slots: slots(data, b),
+    slots: slots(data, b, nozzleDiameters),
     speed: number(b ? data.spd_mag : data.currentPrintSpeed),
     fan,
     flow: number(data.flow ?? null),
@@ -356,13 +451,86 @@ export function normalize(config, data, at) {
   }
 }
 
-function slots(data, bambu) {
-  const group = bambu ? data.ams?.ams : data.matlStationInfo?.slotInfos
-  if (!Array.isArray(group)) return []
-  const list = bambu ? group.flatMap(u => Array.isArray(u?.tray) ? u.tray : []) : group
-  return list.slice(0, 16).filter(Boolean).map(t => ({
-    id: clean(String((bambu ? t.id : t.slotId) ?? '')),
-    material: clean(bambu ? t.tray_type : t.materialName),
-    color: clean(bambu ? t.tray_color : t.materialColor)
-  }))
+function slots(data, bambu, nozzleDiameters = []) {
+  const defaultNozzle = nozzleDiameters[0] ?? null
+  if (bambu) {
+    const out = []
+    const units = Array.isArray(data.ams?.ams) ? data.ams.ams : []
+    for (const u of units) {
+      const unitId = Number(u?.id ?? 0)
+      const trays = Array.isArray(u?.tray) ? u.tray : []
+      for (const t of trays) {
+        if (!t) continue
+        const tid = clean(String(t.id ?? ''))
+        const material = clean(t.tray_type || '').trim()
+        out.push({
+          id: units.length > 1 ? `AMS${unitId + 1}-${Number(tid) + 1}` : `AMS-${Number(tid) + 1}`,
+          tool: Number.isInteger(Number(tid)) ? Number(tid) : null,
+          material,
+          subType: clean(t.tray_sub_brands || '').trim(),
+          vendor: '',
+          color: normalizeHexColor(t.tray_color || ''),
+          nozzle: defaultNozzle,
+          loaded: Boolean(material)
+        })
+      }
+    }
+    if (data.vt_tray && typeof data.vt_tray === 'object') {
+      const material = clean(data.vt_tray.tray_type || '').trim()
+      if (material || !out.length) {
+        out.push({
+          id: 'T0',
+          tool: 0,
+          material,
+          subType: clean(data.vt_tray.tray_sub_brands || '').trim(),
+          vendor: '',
+          color: normalizeHexColor(data.vt_tray.tray_color || ''),
+          nozzle: defaultNozzle,
+          loaded: Boolean(material)
+        })
+      }
+    }
+    return out.slice(0, 16)
+  }
+
+  const group = data.matlStationInfo?.slotInfos
+  if (Array.isArray(group) && group.length) {
+    return group.slice(0, 16).filter(Boolean).map((t, idx) => {
+      const rawId = clean(String(t.slotId ?? idx))
+      const material = clean(t.materialName || '').trim()
+      return {
+        id: /^T\d+$/i.test(rawId) ? rawId.toUpperCase() : rawId,
+        tool: idx,
+        material,
+        subType: '',
+        vendor: '',
+        color: normalizeHexColor(t.materialColor || ''),
+        nozzle: nozzleDiameters[idx] ?? defaultNozzle,
+        loaded: Boolean(material)
+      }
+    })
+  }
+
+  // Fallback for Flashforge single/dual/quad extruder fields outside matlStationInfo
+  const direct = [
+    data.leftFilamentType ?? data.filamentType ?? null,
+    data.rightFilamentType ?? null
+  ]
+  const out = []
+  direct.forEach((mat, idx) => {
+    const material = clean(String(mat || '')).trim()
+    if (material) {
+      out.push({
+        id: 'T' + idx,
+        tool: idx,
+        material,
+        subType: '',
+        vendor: '',
+        color: '',
+        nozzle: nozzleDiameters[idx] ?? defaultNozzle,
+        loaded: true
+      })
+    }
+  })
+  return out
 }

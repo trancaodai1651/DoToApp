@@ -77,6 +77,15 @@ export function validateCommand(printer, action, rawParams = {}) {
     if (!Number.isInteger(tool) || tool < 0 || tool > 3) throw Error('INVALID_TOOL')
     return {tool}
   }
+  if (action === 'setSpool') {
+    const slotId = clean(String(params.slotId || 'T0')).trim()
+    const material = clean(String(params.material || '')).trim()
+    const profile = clean(String(params.profile || 'Basic')).trim()
+    const rawHex = String(params.colorHex || '#FFFFFF').trim()
+    const colorHex = rawHex.startsWith('#') ? rawHex.toUpperCase() : '#' + rawHex.toUpperCase()
+    if (!slotId || !material || !/^#[0-9A-F]{6}$/.test(colorHex)) throw Error('INVALID_SPOOL')
+    return {slotId, material, profile, colorHex}
+  }
   if (action === 'filamentAction') {
     const step = clean(String(params.step || '')).toLowerCase()
     if (!VALID_FILAMENT_STEPS.includes(step)) throw Error('INVALID_STEP')

@@ -1,5 +1,17 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Video Camera MJPEG trực tiếp thời gian thực & Đọc chính xác thông số từng đầu in
+
+- **Luồng video camera mượt mà không lag (`modules/camera/hub.js`, `modules/camera/mjpeg.js`, `modules/printers/service.js`, `apps/edge.js`, `apps/central.js`, `infrastructure/docker/farm.conf`, `dashboard/app.js`):**
+  - Bỏ cơ chế lấy từng ảnh cách nhau 6 giây trên trình duyệt và 2 giây trên Edge; chuyển sang đẩy khung hình tức thì ngay khi camera trả về (tối đa ~30 FPS, tự bỏ khung trung gian nếu đường truyền bận để giữ độ trễ thấp) và phát trực tiếp qua `GET /camera/:id/stream` (`multipart/x-mixed-replace; boundary=dotoframe`, `proxy_read_timeout 300s`, `proxy_buffering off`).
+  - Bổ sung keepalive WebSocket `camera.start_monitor` tới Moonraker `:7125` cho **Snapmaker U1** firmware gốc để luồng camera không bị tự ngủ.
+  - Chuyển cập nhật WebSocket trên trình duyệt sang vá DOM tại chỗ (`patchOverviewLive`, `patchCamerasLive`, `patchPrinterDetailLive`) nên luồng `<img src="/camera/:id/stream">` chạy liên tục không bao giờ bị nháy hay tải lại mỗi 2 giây.
+- **Đọc chính xác nhựa, màu và cỡ đầu phun thực trên từng đầu in (`modules/printers/model.js`, `connectors/lan.js`, `dashboard/app.js`):**
+  - **Snapmaker U1/J1:** Đọc `filament_detect` (`MAIN_TYPE`, `SUB_TYPE`, `VENDOR`, `RGB_1` -> `#RRGGBB`), `configfile.settings.extruder*.nozzle_diameter` và dự phòng `/server/files/metadata`; hỗ trợ ghi ngược thay đổi cuộn nhựa từ Trang 18 qua `/printer/filament_detect/set`.
+  - **Bambu Lab:** Đọc đầy đủ `ams.ams[].tray[]`, `vt_tray` (cuộn ngoài) và `nozzle_diameter`; hỗ trợ `ams_filament_setting` khi cập nhật từ Trang 18.
+  - **Flashforge:** Đọc `matlStationInfo.slotInfos`, `leftFilamentType`/`rightFilamentType` và `nozzleModel`/`nozzleDiameters`.
+  - Xóa toàn bộ giá trị nhựa/màu/cỡ béc giả mặc định trên Trang 14, 17, 18; hiển thị chấm màu `#HEX` chính xác bằng `<svg>` an toàn CSP và ghi rõ `Trống / Chưa đọc từ máy` khi khe nhựa trống.
+
 ## 20/12/2026 · Quyền đầy đủ Super Admin, Camera 3 hãng, Bàn in 16+ vật thể & Toàn bộ 27 màn hình điều khiển (migration `006.sql`)
 
 - **Phân quyền đầy đủ cho `Super Admin` (`admin`) mà vẫn giữ chặt kiểm tra RBAC & capability:**

@@ -28,7 +28,8 @@
 | GET, POST /api/printers/{id}/rules | Quyền đọc / Operator+ | Đọc và lưu quy tắc tự động tạm dừng khi có lỗi (`farm.printer_rules`: `filamentRunout`, `aiDetachment`, `cameraLost`, `printerOffline`) |
 | GET, POST /api/printers/{id}/spools | Quyền đọc / Operator+ | Đọc và lưu thông tin loại nhựa, hồ sơ và màu sắc `#HEX` cho từng khe/đầu in (`farm.printer_spools`) |
 | GET /api/printers/{id}/files | Quyền `listFiles` + capability | Đọc danh sách tệp trên thẻ nhớ / bộ nhớ máy qua `dotoaicloud02` (Bambu FTPS `:990`, Flashforge `:8898/gcodeList`, Snapmaker Moonraker `:7125`) |
-| GET /camera/{id} | Quyền máy và camera (Super Admin mặc định có quyền trừ khi `camera: false`) | JPEG trực tiếp (Flashforge MJPEG `:8080`, Bambu Lab TLS `:6000`, Snapmaker Webcam/URL nội bộ), 202 chờ ảnh hoặc 403 |
+| GET /camera/{id}/stream | Quyền máy và camera (Super Admin mặc định có quyền trừ khi `camera: false`) | Luồng video trực tiếp `multipart/x-mixed-replace; boundary=dotoframe` (đẩy khung hình ngay khi `dotoaicloud02` nhận được, tối đa ~30 FPS, tự loại bỏ khung cũ nếu mạng chậm, tự ngắt khi phiên hết hạn hoặc đóng tab) |
+| GET /camera/{id} | Quyền máy và camera (Super Admin mặc định có quyền trừ khi `camera: false`) | Ảnh JPEG đơn (snapshot), 202 chờ ảnh hoặc 403 |
 | GET /ws/ | Upgrade, phiên, Origin | JSON danh sách (kèm telemetry nhiệt độ/quạt/tốc độ/lưu lượng/tọa độ/danh sách `objects` & `capabilities`), chỉ chiều server đến client |
 | POST /api/command | `id`, `action`, `params` + RBAC + capability `'supported'` + kiểm tra biên an toàn | Thiếu quyền trả `403 DENIED`, máy chưa xác minh trả `409 UNVERIFIED`, sai trạng thái trả `409 BAD_STATE`; khi đạt đầy đủ gửi tới `dotoaicloud02` qua `CommandBroker` và ghi `farm.audit` |
 | GET /api/production | Super Admin (trừ khi `production: false`) | spools, products, tasks |

@@ -67,11 +67,11 @@ const privateServer=createServer(safe(async(req,res)=>{
   if(req.url==='/probe-result')return send(res,200,{ok:probes.complete(await body(req,8192))})
   if(req.url==='/command-tasks'){
     commands.markPoll()
-    return send(res,200,{tasks:commands.take()})
+    return send(res,200,{tasks:commands.take(),wanted:farm.wantedIds()})
   }
   if(req.url==='/command-result')return send(res,200,{ok:commands.complete(await body(req,262144))})
   const id=/^\/frame\/([a-z0-9_-]+)$/.exec(req.url)?.[1]
-  if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{})
+  if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{wanted:farm.wantedIds()})
   send(res,404,{})
 }))
 
@@ -398,8 +398,14 @@ const app=createServer(safe(async(req,res)=>{
     if(!device||!allowed(user,device,'read'))return send(res,403,{})
     if(get)return send(res,200,{items:await controls.listSpools(device.id)})
     if(!canOperate(user))return send(res,403,{})
-    try{return send(res,200,await controls.saveSpool(device.id,await body(req,4096),user.name))}
-    catch(err){return send(res,400,{error:safeErr(err,'INVALID_SPOOL')})}
+    try{
+      const saved=await controls.saveSpool(device.id,await body(req,4096),user.name)
+      const p=farm.list(user).find(x=>x.id===device.id)
+      if(p&&p.capabilities?.setSpool==='supported'&&allowed(user,p,'setSpool')&&commands.isOnline()){
+        void commands.request({printerId:device.id,action:'setSpool',params:saved.spool},{timeoutMs:6000}).catch(()=>{})
+      }
+      return send(res,200,saved)
+    }catch(err){return send(res,400,{error:safeErr(err,'INVALID_SPOOL')})}
   }
   const filesMatch=/^\/api\/printers\/([a-z0-9_-]+)\/files$/.exec(path)
   if(get&&filesMatch){
@@ -420,6 +426,57 @@ const app=createServer(safe(async(req,res)=>{
       ...(result.error?{error:result.error}:{}),
       ...(result.latencyMs!=null?{latencyMs:result.latencyMs}:{})
     })
+  }
+
+  // Live multipart MJPEG video stream (Flashforge, Bambu Lab, Snapmaker)
+  const camStream=/^\/camera\/([a-z0-9_-]+)\/stream$/.exec(path)
+  if(get&&camStream){
+    const camId=camStream[1]
+    let closed=false
+    let headersSent=false
+    const onFrame=(bytes)=>{
+      if(!headersSent||closed||res.writableEnded||res.destroyed)return
+      if(res.writableLength>524288)return // Drop frame for slow client so video stays real-time
+      try{
+        res.write('--dotoframe\r\nContent-Type: image/jpeg\r\nContent-Length: '+bytes.length+'\r\n\r\n')
+        res.write(bytes)
+        res.write('\r\n')
+      }catch{}
+    }
+    const unsub=farm.subscribeCamera(user,camId,onFrame)
+    if(!unsub)return send(res,403,{})
+    res.writeHead(200,{
+      'Content-Type':'multipart/x-mixed-replace; boundary=dotoframe',
+      'Cache-Control':'no-store, no-cache, must-revalidate, private',
+      Pragma:'no-cache',
+      'X-Accel-Buffering':'no',
+      'X-Content-Type-Options':'nosniff',
+      'Referrer-Policy':'no-referrer'
+    })
+    headersSent=true
+    const cached=farm.frames.get(camId)
+    if(cached&&currentFrame(cached,Date.now()))onFrame(cached.bytes)
+    const keepalive=setInterval(()=>{
+      if(closed)return
+      const freshUser=auth.get(req)
+      const dev=farm.devices.get(camId)
+      if(!freshUser||!dev?.camera||!allowed(freshUser,dev,'camera')){
+        cleanup()
+        try{res.end()}catch{}
+        return
+      }
+      farm.wanted.set(camId,Date.now()+12000)
+    },4000)
+    const cleanup=()=>{
+      if(closed)return
+      closed=true
+      clearInterval(keepalive)
+      unsub()
+    }
+    req.once('close',cleanup)
+    res.once('close',cleanup)
+    res.once('error',cleanup)
+    return
   }
 
   // Camera snapshot (Flashforge, Bambu Lab, Snapmaker)

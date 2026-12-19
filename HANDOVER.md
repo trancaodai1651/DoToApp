@@ -1,5 +1,9 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Video Camera trực tiếp MJPEG (~30 FPS) & Đồng bộ chính xác nhựa / màu / cỡ béc từng đầu in
+
+Đã nâng cấp luồng camera từ chế độ lấy từng ảnh chậm sang **phát video trực tiếp `multipart/x-mixed-replace`** (`GET /camera/:id/stream`), đẩy khung hình tức thì từ `dotoaicloud02` (`CameraHub` `onFrame`, lên tới ~30 FPS, đồng bộ danh sách camera cần xem mỗi 500ms, thêm keepalive `camera.start_monitor` cho Snapmaker U1) và vá DOM tại chỗ khi có WebSocket telemetry để video không bao giờ bị nháy hay tải lại. Đồng thời bổ sung đọc thông số nhựa/màu/cỡ đầu phun thực của từng đầu in (`filament_detect` + `configfile.nozzle_diameter` cho Snapmaker U1, `ams`/`vt_tray`/`nozzle_diameter` cho Bambu Lab, `matlStationInfo` cho Flashforge), hỗ trợ đồng bộ ngược từ Trang 18 (`setSpool`) và xóa bỏ toàn bộ giá trị mặc định giả trên UI. Kiểm thử cục bộ Node `v24.16.0` đạt 36/36 unit test (38/38 trên CI Ubuntu `TEST_DB`), `.\tests\windows-commands.ps1` đạt và kiểm thử trình duyệt thực trên `http://127.0.0.1:19880/` xác nhận luồng video ổn định không reload, hiển thị đúng 4 đầu in thực tế với 0 lỗi console và 0 vi phạm CSP.
+
 ## Hoàn thiện 27 màn hình UX/UI, quyền đầy đủ Super Admin, Camera 3 hãng & Điều khiển LAN thực (migration `006.sql`)
 
 Đã hoàn tất nâng cấp toàn diện theo phiên bản 27 trang của đặc tả UX/UI và xử lý triệt để các vấn đề thực tế trên `https://3d.cloud09.id.vn/`:

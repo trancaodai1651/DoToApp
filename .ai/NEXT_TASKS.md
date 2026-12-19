@@ -1,5 +1,10 @@
 # Tiếp theo
 
+## Nghiệm thu Video Camera trực tiếp & Thông số đầu in thực trên `https://3d.cloud09.id.vn/`
+
+1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 38/38 test Node 24 + `TEST_DB` PostgreSQL 17, `tests/bootstrap.sh`, Compose và lab hai máy.
+2. Sau khi CI xanh, hai máy `dotoaicloud01` và `dotoaicloud02` tự kéo bản cập nhật mới; kiểm tra thực tế độ mượt video camera trên Flashforge / Snapmaker U1 / Bambu Lab và đối chiếu màu/loại nhựa/cỡ béc của `T0..T3` trên Trang 17 & Trang 18 với màn hình máy in.
+
 ## Xác minh CI và nghiệm thu thực tế bản 27 màn hình + camera 3 hãng + điều khiển LAN (`006.sql`)
 
 1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 37/37 test Node 24 + `TEST_DB` PostgreSQL 17 (`001..006.sql`), `tests/bootstrap.sh`, Compose và lab hai máy.

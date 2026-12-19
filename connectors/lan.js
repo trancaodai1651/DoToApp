@@ -7,7 +7,7 @@ import {fetchBambuPlateManifest,listBambuFiles} from '../modules/printers/bambu-
 
 const BAMBU_CAPS = capabilities(false, [
   'pausePrint','resumePrint','cancelPrint','skipObjects',
-  'setTemp','setPrintSpeed','setFan','setFlow',
+  'setTemp','setPrintSpeed','setFan','setFlow','setSpool',
   'filamentAction','jog','home','setLight','bedLevel','listFiles','startPrint'
 ])
 const FLASHFORGE_CAPS = capabilities(false, [
@@ -17,7 +17,7 @@ const FLASHFORGE_CAPS = capabilities(false, [
 ])
 const SNAPMAKER_CAPS = capabilities(false, [
   'pausePrint','resumePrint','cancelPrint','skipObjects',
-  'setTemp','setPrintSpeed','setFan','setFlow','switchTool',
+  'setTemp','setPrintSpeed','setFan','setFlow','switchTool','setSpool',
   'filamentAction','jog','home','setLight','bedLevel','listFiles','startPrint'
 ])
 
@@ -199,6 +199,21 @@ export class Bambu extends Connector {
       if (params.step === 'continue') payload = {print: {sequence_id: seq, command: 'resume'}}
       else if (params.step === 'unload') payload = {print: {sequence_id: seq, command: 'gcode_line', param: `M104 S${params.temp || 220}\nG91\nG1 E-40 F300\nG90\n`}}
       else payload = {print: {sequence_id: seq, command: 'gcode_line', param: `M104 S${params.temp || 220}\nG91\nG1 E30 F240\nG90\n`}}
+    } else if (action === 'setSpool') {
+      const slot = Number(String(params.slotId || '0').replace(/\D/g, '')) || 0
+      const hex = String(params.colorHex || '#FFFFFF').replace(/^#/, '').toUpperCase().padEnd(6, '0').slice(0, 6) + 'FF'
+      payload = {
+        print: {
+          sequence_id: seq,
+          command: 'ams_filament_setting',
+          ams_id: Math.floor(slot / 4),
+          tray_id: slot % 4,
+          tray_color: hex,
+          tray_type: clean(params.material || 'PLA'),
+          nozzle_temp_min: 190,
+          nozzle_temp_max: 240
+        }
+      }
     } else if (action === 'startPrint') {
       const file = params.file.replace(/^\/+/, '')
       payload = {
@@ -375,17 +390,55 @@ export class Snapmaker extends Connector {
   async connect() {
     const c = this.config
     this.active = true
-    const objectsQuery = 'print_stats&virtual_sdcard&display_status&extruder&extruder1&extruder2&extruder3&heater_bed&fan&gcode_move&toolhead&exclude_object&output_pin%20caselight'
+    this.configSettings = null
+    this.fileMeta = null
+    this.fileMetaName = null
+    const objectsQuery = 'print_stats&virtual_sdcard&display_status&extruder&extruder1&extruder2&extruder3&heater_bed&fan&gcode_move&toolhead&exclude_object&filament_detect&output_pin%20caselight'
+
+    const loadConfigOnce = async () => {
+      if (this.configSettings) return
+      try {
+        const r = await fetch(`http://${c.host}:7125/printer/objects/query?configfile`, {
+          redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(4500)
+        })
+        if (r.ok) {
+          const body = await r.json()
+          if (body?.result?.status?.configfile?.settings) {
+            this.configSettings = body.result.status.configfile.settings
+          }
+        }
+      } catch {}
+    }
+
+    const loadFileMeta = async filename => {
+      if (!filename || this.fileMetaName === filename) return
+      this.fileMetaName = filename
+      try {
+        const r = await fetch(`http://${c.host}:7125/server/files/metadata?filename=${encodeURIComponent(filename)}`, {
+          redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(4000)
+        })
+        if (r.ok) {
+          const body = await r.json()
+          this.fileMeta = body?.result || null
+        }
+      } catch {}
+    }
+
     const poll = async () => {
       let point = null
       try {
+        if (!this.configSettings) await loadConfigOnce()
         const response = await fetch(`http://${c.host}:7125/printer/objects/query?${objectsQuery}`, {
           redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(4500)
         })
         if (response.ok) {
           const reply = await response.json()
-          if (reply?.result?.status) {
-            point = normalize(c, reply.result.status, Date.now())
+          const st = reply?.result?.status
+          if (st) {
+            if (st.print_stats?.filename && st.print_stats.filename !== this.fileMetaName) {
+              void loadFileMeta(st.print_stats.filename)
+            }
+            point = normalize(c, {...st, _configSettings: this.configSettings, _fileMeta: this.fileMeta}, Date.now())
             point.capabilities = SNAPMAKER_CAPS
           }
         }
@@ -405,8 +458,8 @@ export class Snapmaker extends Connector {
       }
       if (!this.active) return
       if (point) this.update(point)
-      else this.offline()
-      this.timer = setTimeout(poll, point ? 4000 : 12000)
+      else { this.configSettings = null; this.offline() }
+      this.timer = setTimeout(poll, point ? 3000 : 10000)
     }
     void poll()
   }
@@ -497,6 +550,25 @@ export class Snapmaker extends Connector {
     if (action === 'setLight') {
       await this.moonrakerGcode(`SET_PIN PIN=caselight VALUE=${params.on ? 1 : 0}`)
       return {ok: true, latencyMs: Date.now() - started}
+    }
+    if (action === 'setSpool') {
+      const channel = Number(String(params.slotId || '0').replace(/\D/g, '')) || 0
+      const hex = String(params.colorHex || '#FFFFFF').replace(/^#/, '')
+      const rgb = /^[0-9a-fA-F]{6}$/.test(hex) ? parseInt(hex, 16) : 0xFFFFFF
+      const r = await fetch(`${base}/printer/filament_detect/set`, {
+        method: 'POST', redirect: 'error',
+        headers: {'Content-Type': 'application/json', ...this.headers()},
+        body: JSON.stringify({
+          channel,
+          info: {
+            MAIN_TYPE: clean(params.material || 'PLA'),
+            SUB_TYPE: clean(params.profile || 'Basic'),
+            RGB_1: rgb
+          }
+        }),
+        signal: AbortSignal.timeout(5000)
+      })
+      return {ok: r.ok, error: r.ok ? undefined : 'HTTP_' + r.status, latencyMs: Date.now() - started}
     }
     if (action === 'filamentAction') {
       if (params.step === 'continue') return this.execute('resumePrint', {})

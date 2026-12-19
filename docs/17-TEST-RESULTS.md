@@ -1,5 +1,17 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Luồng video camera trực tiếp MJPEG (~30 FPS) & Đồng bộ đầu in / nhựa thực theo máy
+
+- **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**
+  - `node --check dashboard/app.js`: **Đạt 100%**.
+  - `npm test`: **36/36** unit test đạt (0 lỗi), bổ sung kiểm thử cho `CameraHub` đẩy khung hình tức thì với timestamp tăng đơn điệu (`tests/camera.test.js`), `Farm.subscribeCamera()` đẩy trực tiếp tới luồng viewer & kiểm tra RBAC (`tests/service.test.js`), chuẩn hóa `filament_detect` (`MAIN_TYPE`, `SUB_TYPE`, `VENDOR`, `RGB_1` int -> `#RRGGBB`) + `configfile.settings.extruder*.nozzle_diameter` cho Snapmaker U1 và `ams.ams[].tray[]` + `nozzle_diameter` cho Bambu Lab (`tests/workflow.test.js`), và kiểm thử tích hợp `GET /camera/:id/stream` `multipart/x-mixed-replace` (`tests/http.test.js`, chạy đầy đủ 38/38 trên CI Ubuntu `TEST_DB`).
+  - `.\tests\windows-commands.ps1`: **Đạt 100%**.
+- **Kiểm thử trình duyệt trực quan trên máy chủ xem trước cô lập (`http://127.0.0.1:19880/`, desktop `1280×800`):**
+  - Xác minh toàn bộ 4 thẻ Tổng quan, Tường Camera và Chi tiết máy in phát luồng video `multipart/x-mixed-replace` thực (`/camera/:id/stream`) kèm nhãn xanh `● Trực tiếp`.
+  - Chờ 3,6 giây xuyên qua nhịp cập nhật WebSocket 2 giây: **0** yêu cầu `/camera/:id/stream` mới bị tạo lại (`beforeReqs: 3 -> afterReqs: 3`), xác nhận cập nhật telemetry tại chỗ không làm nháy hay tải lại video.
+  - Xác minh Trang 17 (`Chọn đầu in chuyển đổi`) và Trang 18 (`Màu & Nhựa`) trên `Snapmaker U1 01` hiển thị đúng thông số nhựa, màu SVG `#HEX` và cỡ béc thực từ máy (`T0: PLA Matte Đỏ 0.4mm`, `T1: PETG HF Xanh lá 0.6mm`, `T2: TPU 95A Cam 0.4mm`, `T3: Trống 0.4mm`) — không còn dữ liệu mặc định giả; **0 lỗi console**, **0 vi phạm CSP**.
+- **Giới hạn:** Bằng chứng xem trước dùng khung hình JPEG & dữ liệu `filament_detect` mô phỏng; tốc độ FPS thực tế ngoài hiện trường còn phụ thuộc băng thông LAN/Tailscale và giới hạn phần cứng từng dòng máy (Bambu Lab A1/P1 phần cứng xuất ~0.5–2 FPS qua TLS `:6000`, còn Flashforge/Snapmaker xuất MJPEG mượt 15–30 FPS).
+
 ## Mở rộng 27 màn hình UX/UI, điều khiển LAN đầy đủ, camera 3 hãng & bàn in 16+ vật thể (migration `006.sql`)
 
 - **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**

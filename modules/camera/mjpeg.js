@@ -1,3 +1,4 @@
+import {WebSocket} from 'ws'
 import {isBambu,isFlashforge,isPrivateIPv4,isSnapmaker} from '../printers/model.js'
 import {bambuCamera} from './bambu.js'
 
@@ -10,6 +11,56 @@ function assertSafeLocalUrl(rawUrl) {
   const u = new URL(rawUrl)
   if (u.protocol !== 'http:' || !isPrivateIPv4(u.hostname)) throw Error('UNSAFE_CAMERA_URL')
   return u.toString()
+}
+
+// Keep Snapmaker U1 stock firmware camera awake while streaming via Moonraker WebSocket JSON-RPC
+function startSnapmakerCameraMonitor(device, signal) {
+  if (!isSnapmaker(device?.model) || !isPrivateIPv4(device.host)) return () => {}
+  let ws = null
+  let timer = null
+  let stopped = false
+  let reqId = 1
+
+  const ping = () => {
+    if (stopped || !ws || ws.readyState !== 1) return
+    try {
+      ws.send(JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'camera.start_monitor',
+        params: {domain: 'lan', interval: 0},
+        id: reqId++
+      }))
+    } catch {}
+  }
+
+  const connectWs = () => {
+    if (stopped || signal?.aborted) return
+    try {
+      const tokenQ = device.code ? `?token=${encodeURIComponent(device.code)}` : ''
+      ws = new WebSocket(`ws://${device.host}:7125/websocket${tokenQ}`, {handshakeTimeout: 3000})
+      ws.on('open', () => {
+        ping()
+        clearInterval(timer)
+        timer = setInterval(ping, 8000)
+      })
+      ws.on('error', () => {})
+      ws.on('close', () => {
+        clearInterval(timer)
+        timer = null
+      })
+    } catch {}
+  }
+
+  connectWs()
+  const stop = () => {
+    stopped = true
+    clearInterval(timer)
+    timer = null
+    try { ws?.terminate() } catch {}
+    ws = null
+  }
+  signal?.addEventListener('abort', stop, {once: true})
+  return stop
 }
 
 async function* streamOrSnapshotHttp(url, signal) {
@@ -34,7 +85,7 @@ async function* streamOrSnapshotHttp(url, signal) {
         throw Error('Invalid JPEG snapshot')
       }
       while (!signal.aborted) {
-        await new Promise(resolve => setTimeout(resolve, 1200))
+        await new Promise(resolve => setTimeout(resolve, 250))
         if (signal.aborted) break
         const nextAbort = new AbortController()
         const t = setTimeout(() => nextAbort.abort(), 5000)
@@ -82,6 +133,7 @@ export function candidateCameraUrls(device) {
       `http://${device.host}/webcam/stream.mjpg`,
       `http://${device.host}:8080/?action=stream`,
       `http://${device.host}/webcam/?action=stream`,
+      `http://${device.host}:8080/stream.mjpg`,
       `http://${device.host}/webcam/snapshot.jpg`,
       `http://${device.host}:8080/?action=snapshot`
     )
@@ -106,29 +158,34 @@ export async function* mjpeg(device, signal) {
   const urls = candidateCameraUrls(device)
   if (!urls.length) throw Error('UNVERIFIED')
 
-  const cached = workingUrlCache.get(device.id)
-  const ordered = cached && urls.includes(cached)
-    ? [cached, ...urls.filter(u => u !== cached)]
-    : urls
+  const stopMonitor = startSnapmakerCameraMonitor(device, signal)
+  try {
+    const cached = workingUrlCache.get(device.id)
+    const ordered = cached && urls.includes(cached)
+      ? [cached, ...urls.filter(u => u !== cached)]
+      : urls
 
-  let lastErr = Error('Camera unavailable')
-  for (const url of ordered) {
-    if (signal?.aborted) return
-    let yielded = false
-    try {
-      for await (const frame of streamOrSnapshotHttp(url, signal)) {
-        if (!yielded) {
-          yielded = true
-          if (device.id) workingUrlCache.set(device.id, url)
+    let lastErr = Error('Camera unavailable')
+    for (const url of ordered) {
+      if (signal?.aborted) return
+      let yielded = false
+      try {
+        for await (const frame of streamOrSnapshotHttp(url, signal)) {
+          if (!yielded) {
+            yielded = true
+            if (device.id) workingUrlCache.set(device.id, url)
+          }
+          yield frame
         }
-        yield frame
+        if (yielded) return
+      } catch (err) {
+        lastErr = err
+        if (workingUrlCache.get(device.id) === url) workingUrlCache.delete(device.id)
+        if (yielded) throw err
       }
-      if (yielded) return
-    } catch (err) {
-      lastErr = err
-      if (workingUrlCache.get(device.id) === url) workingUrlCache.delete(device.id)
-      if (yielded) throw err
     }
+    throw lastErr
+  } finally {
+    stopMonitor()
   }
-  throw lastErr
 }

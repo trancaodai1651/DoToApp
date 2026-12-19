@@ -526,6 +526,9 @@ progress.bar-lg { height: 11px; }
 .swatch-brown { background: #92400E; }
 .swatch-cyan { background: #0891B2; }
 .swatch-dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); display: inline-block; vertical-align: middle; flex-shrink: 0; }
+.swatch-svg { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; flex-shrink: 0; }
+.cam-time-badge.live { background: rgba(17, 122, 75, 0.92); color: #FFFFFF; }
+.toolhead-meta-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 /* Page 19 Filament Change 4 Steps */
 .step-list { display: flex; flex-direction: column; gap: 10px; }

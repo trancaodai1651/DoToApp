@@ -31,9 +31,19 @@ function sanitizeCaps(raw){
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
   const row={id:p.id,state:p.state,at:p.at,job:clean(p.job)||null,nozzle:numbers(p.nozzle),targets:numbers(p.targets),
+    nozzleDiameters:numbers(p.nozzleDiameters),
     flags:Array.isArray(p.flags)?p.flags.filter(v=>v==="POSSIBLE_STALL"||v==="FIRMWARE_ERROR").slice(0,2):[],
     errors:Array.isArray(p.errors)?p.errors.slice(0,32).map(clean):[],
-    slots:Array.isArray(p.slots)?p.slots.slice(0,16).map(t=>({id:clean(t.id),material:clean(t.material),color:clean(t.color)})):[],
+    slots:Array.isArray(p.slots)?p.slots.slice(0,16).filter(Boolean).map(t=>({
+      id:clean(t.id),
+      tool:Number.isInteger(t.tool)?t.tool:null,
+      material:clean(t.material),
+      subType:clean(t.subType||''),
+      vendor:clean(t.vendor||''),
+      color:clean(t.color),
+      nozzle:number(t.nozzle),
+      loaded:t.loaded===true||Boolean(clean(t.material))
+    })):[],
     objects:sanitizeObjects(p.objects),
     skippedObjects:Array.isArray(p.skippedObjects)?p.skippedObjects.slice(0,128).map(v=>clean(String(v))).filter(Boolean):[],
     mappingVerified:p.mappingVerified===true,
@@ -53,6 +63,7 @@ export class Farm {
     this.samples=new Map()
     this.wanted=new Map()
     this.frames=new Map()
+    this.streamListeners=new Map()
     this.enrolled=new Set()
     this.lanConfigs=new Map()
     this.lanBlobs=new Map()
@@ -188,7 +199,7 @@ export class Farm {
       this.lanConfigs.delete(id)
       this.lanBlobs.delete(id)
     }
-    if(!device.camera){this.wanted.delete(id);this.frames.delete(id)}
+    if(!device.camera){this.wanted.delete(id);this.frames.delete(id);this.streamListeners.delete(id)}
     return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null,lanCameraUrl:nextLan?.cameraUrl||null}}
   }
   async remove(id,actor) {
@@ -204,6 +215,7 @@ export class Farm {
     this.samples.delete(id)
     this.wanted.delete(id)
     this.frames.delete(id)
+    this.streamListeners.delete(id)
     return {ok:true}
   }
   list(user,now=Date.now()){
@@ -222,6 +234,12 @@ export class Farm {
     }
     return rows
   }
+  wantedIds(now=Date.now()){
+    const ids=new Set()
+    for(const [id,t] of this.wanted)if(t>now)ids.add(id)
+    for(const [id,set] of this.streamListeners)if(set.size>0)ids.add(id)
+    return [...ids]
+  }
   async ingest(batch,onSample=null){
     if(!Array.isArray(batch)||batch.length>100)throw Error('BAD_BATCH')
     const ids=[]
@@ -233,11 +251,16 @@ export class Farm {
       if(saved && typeof onSample==='function'){try{await onSample(p)}catch{}}
       ids.push(uuid)
     }
-    return {ids,wanted:[...this.wanted].filter(([,t])=>t>Date.now()).map(([id])=>id)}
+    return {ids,wanted:this.wantedIds()}
   }
   frame(id,bytes,at,now=Date.now()){
+    if(this.streamListeners.get(id)?.size)this.wanted.set(id,now+12000)
     if(!acceptFrame(this.wanted.get(id),this.frames.get(id),bytes,at,now))return false
     this.frames.set(id,{bytes,at})
+    const listeners=this.streamListeners.get(id)
+    if(listeners&&listeners.size){
+      for(const fn of listeners){try{fn(bytes,at)}catch{}}
+    }
     return true
   }
   snapshot(user,id) {
@@ -246,5 +269,19 @@ export class Farm {
     this.wanted.set(id,Date.now()+9000)
     const f=this.frames.get(id)
     return currentFrame(f,Date.now())?f.bytes:undefined
+  }
+  subscribeCamera(user,id,onFrame) {
+    const d=this.devices.get(id)
+    if(!d?.camera||!allowed(user,d,'camera'))return null
+    this.wanted.set(id,Date.now()+12000)
+    let set=this.streamListeners.get(id)
+    if(!set){set=new Set();this.streamListeners.set(id,set)}
+    set.add(onFrame)
+    return ()=>{
+      const cur=this.streamListeners.get(id)
+      if(!cur)return
+      cur.delete(onFrame)
+      if(!cur.size)this.streamListeners.delete(id)
+    }
   }
 }

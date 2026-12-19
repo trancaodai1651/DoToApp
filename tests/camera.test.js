@@ -15,6 +15,24 @@ test('TC07 two viewers reuse one source and idle cleanup',()=>{
   assert.equal(hub.active.size,0)
 })
 
+test('CameraHub pushes live frames immediately with strictly monotonic timestamps',async()=>{
+  const seen=[]
+  const frames=[Buffer.from([0xff,0xd8,1,0xff,0xd9]),Buffer.from([0xff,0xd8,2,0xff,0xd9]),Buffer.from([0xff,0xd8,3,0xff,0xd9])]
+  let yielded=false
+  const hub=new CameraHub(async function*(){
+    if(yielded)return
+    yielded=true
+    for(const f of frames)yield f
+    await new Promise(()=>{})
+  },()=>new AbortController(),(id,jpeg,at)=>seen.push({id,len:jpeg.length,at}))
+  hub.watch('cam1',Date.now())
+  await new Promise(r=>setTimeout(r,30))
+  assert.equal(seen.length,3)
+  assert.ok(seen[1].at>seen[0].at)
+  assert.ok(seen[2].at>seen[1].at)
+  hub.prune(Date.now()+20000)
+})
+
 test('Bambu Lab TLS :6000 camera auth packet and binary JPEG frame parser',()=>{
   const auth=buildBambuAuthPacket('12345678')
   assert.equal(auth.length,80)

@@ -132,6 +132,52 @@ const swatchClassForHex=hex=>{
   const up=String(hex||'').toUpperCase()
   return SWATCHES.find(s=>s.hex===up)?.cls||'swatch-gray'
 }
+function validHexColor(raw){
+  const s=String(raw||'').trim().replace(/^#/,'')
+  if(/^[0-9a-fA-F]{6}$/.test(s))return '#'+s.toUpperCase()
+  if(/^[0-9a-fA-F]{8}$/.test(s))return '#'+s.slice(0,6).toUpperCase()
+  return ''
+}
+function colorNameForHex(hex){
+  const h=validHexColor(hex)
+  if(!h)return ''
+  const exact=SWATCHES.find(s=>s.hex===h)
+  if(exact)return exact.name
+  const r=parseInt(h.slice(1,3),16), g=parseInt(h.slice(3,5),16), b=parseInt(h.slice(5,7),16)
+  let best=null, bestDist=Infinity
+  for(const sw of SWATCHES){
+    const sr=parseInt(sw.hex.slice(1,3),16), sg=parseInt(sw.hex.slice(3,5),16), sb=parseInt(sw.hex.slice(5,7),16)
+    const d=(r-sr)**2+(g-sg)**2+(b-sb)**2
+    if(d<bestDist){bestDist=d;best=sw}
+  }
+  return bestDist<4200?best.name:h
+}
+function colorDotSvg(hex){
+  const h=validHexColor(hex)||'#CBD5E1'
+  return `<svg class="swatch-svg" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="${h}" stroke="#94A3B8" stroke-width="1.2"/></svg>`
+}
+function resolveToolheads(p){
+  const fwSlots=Array.isArray(p?.slots)?p.slots:[]
+  const dbSpools=Array.isArray(state.printerSpools)?state.printerSpools:[]
+  const tSlotCount=fwSlots.filter(s=>/^T\d+$/i.test(String(s.id||''))||Number.isInteger(s.tool)).length
+  const count=Math.max(1,(p?.nozzle||[]).length,(p?.nozzleDiameters||[]).length,tSlotCount)
+  return Array.from({length:count},(_,i)=>{
+    const slotId='T'+i
+    const fw=fwSlots.find(s=>String(s.id||'').toUpperCase()===slotId)||fwSlots.find(s=>s.tool===i)||fwSlots[i]||null
+    const db=dbSpools.find(s=>String(s.slotId||'').toUpperCase()===slotId)||null
+    const fwHasData=Boolean(fw&&(fw.material||fw.color||fw.subType))
+    const material=fwHasData?(fw.material||''):(db?.material||'')
+    const subType=fwHasData?(fw.subType||fw.vendor||''):(db?.profile||'')
+    const colorHex=validHexColor(fwHasData?(fw.color||''):(db?.colorHex||''))
+    const colorName=fwHasData?(colorNameForHex(colorHex)||''):(db?.colorName||colorNameForHex(colorHex)||'')
+    const nozzleMm=fw?.nozzle??p?.nozzleDiameters?.[i]??null
+    const tempVal=p?.nozzle?.[i]
+    const targetVal=p?.targets?.[i]
+    const temp=tempVal!=null?`${Math.round(tempVal)}°${targetVal>0?' / '+Math.round(targetVal)+'°C':'C'}`:'Sẵn sàng'
+    const source=fwHasData?'firmware':(db?'manual':'empty')
+    return {idx:i,id:slotId,material,subType,colorHex,colorName,nozzleMm,temp,source,loaded:Boolean(material)}
+  })
+}
 
 const state={
   lang:localStorage.getItem(LANG_KEY)==='en'?'en':'vi',
@@ -185,7 +231,10 @@ const state={
   camFrames:new Map(),
   ws:null,
   wsStatus:'offline',
-  lastUpdatedAt:Date.now()
+  lastUpdatedAt:Date.now(),
+  renderedOverviewKey:'',
+  renderedCameraKey:'',
+  renderedDetailId:''
 }
 
 const $=id=>document.getElementById(id)
@@ -338,6 +387,142 @@ function updateAlertBadges(){
   if(mb){mb.hidden=n===0}
 }
 
+function cameraStreamUrl(printerId,bust=false){
+  return '/camera/'+encodeURIComponent(printerId)+'/stream'+(bust?'?r='+Date.now():'')
+}
+
+function releaseStreamsIn(root){
+  if(!root)return
+  for(const img of root.querySelectorAll('img[data-cam-stream]')){
+    if(img._retryTimer){clearTimeout(img._retryTimer);img._retryTimer=null}
+    img.removeAttribute('src')
+  }
+}
+
+function bindStreamImages(root){
+  if(!root)return
+  for(const img of root.querySelectorAll('img[data-cam-stream]')){
+    if(img.dataset.bound==='1')continue
+    img.dataset.bound='1'
+    const id=img.dataset.camStream
+    img.addEventListener('load',()=>{
+      img.hidden=false
+      const ph=img.parentElement?.querySelector('.thumb-placeholder')
+      if(ph)ph.hidden=true
+      for(const badge of root.querySelectorAll(`[data-cam-time="${CSS.escape(id)}"]`)){
+        badge.textContent='● Trực tiếp'
+        badge.classList.add('live')
+      }
+    })
+    img.addEventListener('error',()=>{
+      if(!img.isConnected)return
+      const sec=img.closest('.view-section')
+      if(sec&&sec.hidden)return
+      if(img._retryTimer)clearTimeout(img._retryTimer)
+      img._retryTimer=setTimeout(()=>{
+        img._retryTimer=null
+        if(!img.isConnected)return
+        const s=img.closest('.view-section')
+        if(s&&s.hidden)return
+        img.src=cameraStreamUrl(id,true)
+      },2500)
+    })
+  }
+}
+
+function patchOverviewLive(){
+  const host=$('view-overview')
+  const list=state.printers
+  const filtered=list.filter(p=>{
+    if(state.overviewFilter==='printing')return p.state==='PRINTING'
+    if(state.overviewFilter==='ready')return ['IDLE','COMPLETED'].includes(p.state)
+    if(state.overviewFilter==='attention')return Boolean(printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state))
+    return true
+  })
+  const key=state.overviewFilter+'|'+filtered.map(p=>p.id+':'+(p.camera?'1':'0')).join(',')
+  if(key!==state.renderedOverviewKey){renderOverview();return}
+  const sub=host.querySelector('[data-live-shift]')
+  if(sub)sub.textContent=fmtDayShift()
+  const counts={
+    all:list.length,
+    printing:list.filter(p=>p.state==='PRINTING').length,
+    ready:list.filter(p=>['IDLE','COMPLETED'].includes(p.state)).length,
+    attention:list.filter(p=>printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state)).length
+  }
+  for(const [k,v] of Object.entries(counts)){
+    const el=host.querySelector(`[data-kpi-val="${k}"]`)
+    if(el)el.textContent=String(v)
+  }
+  for(const p of filtered){
+    const card=host.querySelector(`[data-printer-card="${CSS.escape(p.id)}"]`)
+    if(!card)continue
+    const st=statusMeta(p)
+    const pct=p.percent??0
+    const tempLabel=(p.nozzle?.[0]!=null?`${Math.round(p.nozzle[0])}°`:'')+(p.bed!=null?` / ${Math.round(p.bed)}°`:'')
+    const tChip=card.querySelector('[data-live-temp]')
+    if(tChip){tChip.textContent=tempLabel;tChip.hidden=!tempLabel}
+    const pill=card.querySelector('[data-live-pill]')
+    if(pill){pill.className='pill '+st.cls;pill.innerHTML=`<span class="pill-dot"></span>${esc(st.label)}`}
+    const layerEl=card.querySelector('[data-live-layer]')
+    if(layerEl)layerEl.textContent=p.layer!=null&&p.layers!=null?`Lớp ${p.layer}/${p.layers}`:(p.group||p.model)
+    const jobEl=card.querySelector('[data-live-job]')
+    if(jobEl)jobEl.textContent=p.job||'Chưa có bản in đang chạy'
+    const pctEl=card.querySelector('[data-live-pct]')
+    if(pctEl)pctEl.textContent=p.percent!=null?p.percent+'%':'—'
+    const bar=card.querySelector('progress.bar')
+    if(bar){bar.className='bar '+st.bar;bar.value=pct}
+  }
+}
+
+function patchCamerasLive(){
+  const host=$('view-cameras')
+  const cams=state.printers.filter(p=>p.camera)
+  const perPage=state.cameraLayout==='grid3'?9:(state.cameraLayout==='grid2'?4:3)
+  const slice=cams.slice(state.cameraPage*perPage,(state.cameraPage+1)*perPage)
+  const key=state.cameraLayout+'|'+state.cameraPage+'|'+slice.map(p=>p.id).join(',')
+  if(key!==state.renderedCameraKey){renderCameras();return}
+  for(const p of slice){
+    const pill=host.querySelector(`[data-cam-status="${CSS.escape(p.id)}"]`)
+    if(pill){const st=statusMeta(p);pill.className='pill '+st.cls;pill.textContent=st.label}
+  }
+}
+
+function patchPrinterDetailLive(){
+  const host=$('view-printer-detail')
+  const p=state.printers.find(x=>x.id===state.selectedPrinterId)
+  if(!p||state.renderedDetailId!==p.id){renderPrinterDetail();return}
+  const st=statusMeta(p)
+  const activeTool=p.activeTool||'T0'
+  const toolIdx=Number(String(activeTool).replace(/\D/g,''))||0
+  const heads=resolveToolheads(p)
+  const curHead=heads[toolIdx]||heads[0]
+  const curNoz=p.nozzle?.[toolIdx]??p.nozzle?.[0]
+  const tarNoz=p.targets?.[toolIdx]??p.targets?.[0]
+  const nozzleStr=curNoz!=null?`${Math.round(curNoz)}°${tarNoz!=null?' / '+Math.round(tarNoz)+'°C':'C'}`:'—'
+  const bedStr=p.bed!=null?`${Math.round(p.bed)}°${p.bedTarget!=null?' / '+Math.round(p.bedTarget)+'°C':'C'}`:'—'
+  const speedStr=p.speed!=null?`${Math.round(p.speed)}%`:'100%'
+  const fanStr=p.fan!=null?`${Math.round(p.fan)}%`:'—'
+  const flowStr=p.flow!=null?`${Math.round(p.flow)}%`:'100%'
+  const filamentStr=curHead?.material
+    ? `${curHead.material}${curHead.subType?' '+curHead.subType:''}${curHead.colorName?' · '+curHead.colorName:''}`
+    : 'Chưa đọc được từ máy'
+
+  const set=(sel,text)=>{const el=host.querySelector(sel);if(el)el.textContent=text}
+  const pill=host.querySelector('[data-detail-pill]')
+  if(pill){pill.className='pill '+st.cls;pill.innerHTML=`<span class="pill-dot"></span>${esc(st.label)}`}
+  set('[data-detail-eta]',p.remaining!=null?'Xong lúc '+fmtEtaClock(p.remaining):'Cập nhật '+fmtTime(p.at))
+  set('[data-detail-pct]',p.percent!=null?p.percent+'%':'—')
+  set('[data-detail-layer]',p.layer!=null&&p.layers!=null?`Lớp ${p.layer} / ${p.layers}`:(p.remaining!=null?'Còn '+fmtDuration(p.remaining):'Chưa có dữ liệu lớp'))
+  const bar=host.querySelector('[data-detail-bar]')
+  if(bar){bar.className='bar bar-lg '+st.bar;bar.value=p.percent??0}
+  set('[data-detail-nozzle]',nozzleStr+' ›')
+  set('[data-detail-bed]',bedStr+' ›')
+  set('[data-detail-speed]',speedStr+' ›')
+  set('[data-detail-fan]',fanStr+' ›')
+  set('[data-detail-fansub]',`Quạt mẫu ${fanStr} · Lưu lượng ${flowStr}`)
+  set('[data-detail-filament]',filamentStr+' ›')
+}
+
 function connectWs(){
   if(state.ws){try{state.ws.close()}catch{} state.ws=null}
   if(!state.session)return
@@ -352,7 +537,10 @@ function connectWs(){
         if(Array.isArray(rows)){
           state.printers=rows
           state.lastUpdatedAt=Date.now()
-          if(['overview','printer-detail','cameras','printers'].includes(state.view))renderCurrentView()
+          if(state.view==='overview')patchOverviewLive()
+          else if(state.view==='cameras')patchCamerasLive()
+          else if(state.view==='printer-detail')patchPrinterDetailLive()
+          else if(state.view==='printers'&&!state.printerFormMode)renderPrinters()
         }
       }catch{}
     }
@@ -366,46 +554,7 @@ function connectWs(){
   }catch{setLiveStatus('offline')}
 }
 
-async function fetchCameraFrame(printerId){
-  const p=state.printers.find(x=>x.id===printerId)
-  if(!p||!p.camera)return
-  try{
-    const res=await fetch('/camera/'+encodeURIComponent(printerId),{credentials:'same-origin',cache:'no-store'})
-    if(res.status===200){
-      const blob=await res.blob()
-      const prev=state.camFrames.get(printerId)
-      if(prev?.url)URL.revokeObjectURL(prev.url)
-      const url=URL.createObjectURL(blob)
-      const capturedAt=Number(res.headers.get('X-Captured-At'))||Date.now()
-      state.camFrames.set(printerId,{url,capturedAt,status:'ok'})
-      for(const img of document.querySelectorAll(`img[data-cam-id="${CSS.escape(printerId)}"]`)){
-        img.src=url
-        img.hidden=false
-        const ph=img.parentElement?.querySelector('.thumb-placeholder')
-        if(ph)ph.hidden=true
-      }
-      for(const badge of document.querySelectorAll(`[data-cam-time="${CSS.escape(printerId)}"]`)){
-        badge.textContent='Ảnh cuối lúc '+fmtTime(capturedAt)
-      }
-    }else if(res.status===202){
-      if(!state.camFrames.has(printerId))state.camFrames.set(printerId,{url:null,capturedAt:null,status:'waiting'})
-    }
-  }catch{}
-}
-
-function pollVisibleCameras(){
-  if(!state.session)return
-  const ids=new Set()
-  if(state.view==='overview'||state.view==='cameras'){
-    for(const p of state.printers)if(p.camera)ids.add(p.id)
-  }else if((state.view==='printer-detail'||state.view==='printer-control')&&state.selectedPrinterId){
-    ids.add(state.selectedPrinterId)
-  }else if(state.view==='alerts'){
-    const a=getSelectedAlert()
-    if(a?.printerId)ids.add(a.printerId)
-  }
-  for(const id of ids)void fetchCameraFrame(id)
-}
+function pollVisibleCameras(){}
 
 async function refreshAllData(){
   if(!state.session)return
@@ -438,8 +587,10 @@ function syncDefaultSpool(){
 function showLogin(){
   state.session=null
   if(state.ws){try{state.ws.close()}catch{} state.ws=null}
-  for(const f of state.camFrames.values())if(f?.url)URL.revokeObjectURL(f.url)
-  state.camFrames.clear()
+  releaseStreamsIn(document)
+  state.renderedOverviewKey=''
+  state.renderedCameraKey=''
+  state.renderedDetailId=''
   $('app-shell').hidden=true
   $('login-screen').hidden=false
   $('login-error').hidden=true
@@ -473,7 +624,13 @@ function setView(view,opts={}){
     state.skipShowResult=Boolean(opts.showResult)
   }
   if(opts.controlTab)state.controlTab=opts.controlTab
-  for(const sec of document.querySelectorAll('.view-section'))sec.hidden=true
+  for(const sec of document.querySelectorAll('.view-section')){
+    if(sec.id!=='view-'+view)releaseStreamsIn(sec)
+    sec.hidden=true
+  }
+  if(view!=='overview')state.renderedOverviewKey=''
+  if(view!=='cameras')state.renderedCameraKey=''
+  if(view!=='printer-detail')state.renderedDetailId=''
   const target=$('view-'+view)
   if(target)target.hidden=false
 
@@ -516,17 +673,30 @@ function setView(view,opts={}){
 async function loadPrinterHistory(id){
   try{
     state.printerHistory=await api('/api/printers/'+encodeURIComponent(id)+'/history')
-    if(state.view==='printer-detail'&&state.selectedPrinterId===id)renderPrinterDetail()
+    if(state.view==='printer-detail'&&state.selectedPrinterId===id){
+      const list=$('view-printer-detail')?.querySelector('[data-detail-history]')
+      if(list){
+        list.innerHTML=state.printerHistory.length
+          ? state.printerHistory.slice(0,8).map(h=>`<div class="history-row"><strong>${esc(h.state)}</strong><span class="muted">${esc(h.job||'—')}</span><span>${h.percent!=null?h.percent+'%':'—'}</span><span class="small muted">${fmtTime(h.at)}</span></div>`).join('')
+          : '<p class="muted small">Chưa có lịch sử telemetry cho máy in này.</p>'
+      }
+    }
   }catch{state.printerHistory=[]}
 }
 
 async function loadPrinterControlMeta(id){
+  const p=state.printers.find(x=>x.id===id)
   const jobs=[
     api('/api/printers/'+encodeURIComponent(id)+'/spools').then(r=>{
       state.printerSpools=r.items||[]
-      const first=state.printerSpools.find(s=>s.slotId===state.spoolDraft.slotId)||state.printerSpools[0]
-      if(first){
-        state.spoolDraft={slotId:first.slotId,material:first.material,profile:first.profile,colorName:first.colorName,colorHex:first.colorHex}
+      const slotKey=state.spoolDraft.slotId||'T0'
+      const fw=(p?.slots||[]).find(s=>String(s.id||'').toUpperCase()===slotKey.toUpperCase())
+      const db=state.printerSpools.find(s=>s.slotId===slotKey)||state.printerSpools[0]
+      if(fw&&(fw.material||fw.color)){
+        const hex=validHexColor(fw.color)||'#E5E7EB'
+        state.spoolDraft={slotId:fw.id,material:fw.material||'PLA',profile:fw.subType||fw.vendor||'Basic',colorName:colorNameForHex(hex)||hex,colorHex:hex}
+      }else if(db){
+        state.spoolDraft={slotId:db.slotId,material:db.material,profile:db.profile,colorName:db.colorName,colorHex:db.colorHex}
       }
     }).catch(()=>{state.printerSpools=[]}),
     api('/api/printers/'+encodeURIComponent(id)+'/rules').then(r=>{
@@ -544,7 +714,7 @@ async function loadPrinterControlMeta(id){
   ]
   await Promise.all(jobs)
   if(state.selectedPrinterId===id){
-    if(state.view==='printer-detail')renderPrinterDetail()
+    if(state.view==='printer-detail')patchPrinterDetailLive()
     if(state.view==='printer-control')renderPrinterControl()
   }
 }
@@ -631,18 +801,16 @@ function printerVisualSvg(model){
 }
 
 function camThumbHtml(p){
-  const f=state.camFrames.get(p.id)
-  const hasImg=p.camera&&f?.url
   const tempLabel=(p.nozzle?.[0]!=null?`${Math.round(p.nozzle[0])}°`:'')+(p.bed!=null?` / ${Math.round(p.bed)}°`:'')
   return `<div class="printer-thumb" data-open-printer="${esc(p.id)}">
-    ${p.camera?`<img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>`:''}
-    <div class="thumb-placeholder" ${hasImg?'hidden':''}>
+    ${p.camera?`<img data-cam-stream="${esc(p.id)}" src="${esc(cameraStreamUrl(p.id))}" alt="${esc(p.name)}" hidden>`:''}
+    <div class="thumb-placeholder">
       ${printerVisualSvg(p.model)}
-      <span class="small muted">${p.camera?'Đang chờ ảnh từ dotoaicloud02…':'Chưa bật camera'}</span>
+      <span class="small muted">${p.camera?'Đang kết nối luồng video từ dotoaicloud02…':'Chưa bật camera'}</span>
     </div>
     <div class="thumb-overlay-top">
       <span class="thumb-chip">${esc(p.model)}</span>
-      ${tempLabel?`<span class="thumb-chip">${esc(tempLabel)}</span>`:''}
+      <span class="thumb-chip" data-live-temp="1" ${tempLabel?'':'hidden'}>${esc(tempLabel)}</span>
     </div>
   </div>`
 }
@@ -664,12 +832,13 @@ function renderOverview(){
     if(state.overviewFilter==='attention')return Boolean(printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state))
     return true
   })
+  state.renderedOverviewKey=state.overviewFilter+'|'+filtered.map(p=>p.id+':'+(p.camera?'1':'0')).join(',')
 
   host.innerHTML=`
     <div class="page-head">
       <div>
         <h1 class="page-title">${esc(t('overviewTitle'))}</h1>
-        <p class="page-subtitle">${esc(fmtDayShift())}</p>
+        <p class="page-subtitle" data-live-shift="1">${esc(fmtDayShift())}</p>
       </div>
       <div class="page-actions">
         ${isSuper()?`<button type="button" class="btn btn-primary" data-go-add-printer="1">${esc(t('addPrinter'))}</button>`:''}
@@ -679,19 +848,19 @@ function renderOverview(){
     <div class="kpi-grid">
       <button type="button" class="kpi-card ${state.overviewFilter==='all'?'active':''}" data-kpi-filter="all">
         <span class="kpi-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="14" rx="3"/><path d="M8 21h8M12 18v3"/></svg></span>
-        <div><div class="kpi-value">${total}</div><div class="kpi-label">${esc(t('kpiTotal'))}</div></div>
+        <div><div class="kpi-value" data-kpi-val="all">${total}</div><div class="kpi-label">${esc(t('kpiTotal'))}</div></div>
       </button>
       <button type="button" class="kpi-card ${state.overviewFilter==='printing'?'active':''}" data-kpi-filter="printing">
         <span class="kpi-icon ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="6 4 20 12 6 20 6 4"/></svg></span>
-        <div><div class="kpi-value">${printing}</div><div class="kpi-label">${esc(t('kpiPrinting'))}</div></div>
+        <div><div class="kpi-value" data-kpi-val="printing">${printing}</div><div class="kpi-label">${esc(t('kpiPrinting'))}</div></div>
       </button>
       <button type="button" class="kpi-card ${state.overviewFilter==='ready'?'active':''}" data-kpi-filter="ready">
         <span class="kpi-icon neutral"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 6 9 17l-5-5"/></svg></span>
-        <div><div class="kpi-value">${ready}</div><div class="kpi-label">${esc(t('kpiReady'))}</div></div>
+        <div><div class="kpi-value" data-kpi-val="ready">${ready}</div><div class="kpi-label">${esc(t('kpiReady'))}</div></div>
       </button>
       <button type="button" class="kpi-card ${state.overviewFilter==='attention'?'active':''}" data-kpi-filter="attention">
         <span class="kpi-icon warn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="m12 3 9 16H3L12 3Z"/><path d="M12 9v4M12 16.5h.01"/></svg></span>
-        <div><div class="kpi-value">${attention}</div><div class="kpi-label">${esc(t('kpiAttention'))}</div></div>
+        <div><div class="kpi-value" data-kpi-val="attention">${attention}</div><div class="kpi-label">${esc(t('kpiAttention'))}</div></div>
       </button>
     </div>
 
@@ -701,20 +870,20 @@ function renderOverview(){
         const alert=printerHasAlert(p)
         const pct=p.percent??0
         const layerText=p.layer!=null&&p.layers!=null?`Lớp ${p.layer}/${p.layers}`:(p.group||p.model)
-        return `<article class="printer-card ${alert?'has-alert':''}">
+        return `<article class="printer-card ${alert?'has-alert':''}" data-printer-card="${esc(p.id)}">
           ${camThumbHtml(p)}
           <div class="printer-card-body">
             <div class="printer-card-head">
               <div>
                 <h2 class="printer-card-title">${esc(p.name)}</h2>
-                <div class="printer-card-sub">${esc(layerText)}</div>
+                <div class="printer-card-sub" data-live-layer="1">${esc(layerText)}</div>
               </div>
-              <span class="pill ${st.cls}"><span class="pill-dot"></span>${esc(st.label)}</span>
+              <span class="pill ${st.cls}" data-live-pill="1"><span class="pill-dot"></span>${esc(st.label)}</span>
             </div>
 
             <div class="job-row">
-              <span class="job-name" title="${esc(p.job||'')}">${esc(p.job||'Chưa có bản in đang chạy')}</span>
-              <span class="job-pct">${p.percent!=null?p.percent+'%':'—'}</span>
+              <span class="job-name" data-live-job="1" title="${esc(p.job||'')}">${esc(p.job||'Chưa có bản in đang chạy')}</span>
+              <span class="job-pct" data-live-pct="1">${p.percent!=null?p.percent+'%':'—'}</span>
             </div>
 
             <progress class="bar ${st.bar}" value="${pct}" max="100"></progress>
@@ -735,6 +904,7 @@ function renderOverview(){
       ${isSuper()?`<button type="button" class="btn btn-primary" data-go-add-printer="1">${esc(t('addPrinter'))}</button>`:''}
     </div>`}
   `
+  bindStreamImages(host)
 }
 
 /* ============================================================
@@ -1053,13 +1223,14 @@ function renderPrinterDetail(){
   const host=$('view-printer-detail')
   const p=state.printers.find(x=>x.id===state.selectedPrinterId)
   if(!p){setView('overview');return}
+  state.renderedDetailId=p.id
   const st=statusMeta(p)
   const alert=printerHasAlert(p)
-  const f=state.camFrames.get(p.id)
-  const hasImg=p.camera&&f?.url
   const matchedBatch=state.queue.find(q=>q.printerId===p.id&&q.status==='PRINTING')||state.queue.find(q=>q.printerId===p.id)
   const activeTool=p.activeTool||'T0'
   const toolIdx=Number(String(activeTool).replace(/\D/g,''))||0
+  const heads=resolveToolheads(p)
+  const curHead=heads[toolIdx]||heads[0]
   const curNoz=p.nozzle?.[toolIdx]??p.nozzle?.[0]
   const tarNoz=p.targets?.[toolIdx]??p.targets?.[0]
   const nozzleStr=curNoz!=null?`${Math.round(curNoz)}°${tarNoz!=null?' / '+Math.round(tarNoz)+'°C':'C'}`:'—'
@@ -1067,10 +1238,9 @@ function renderPrinterDetail(){
   const speedStr=p.speed!=null?`${Math.round(p.speed)}%`:'100%'
   const fanStr=p.fan!=null?`${Math.round(p.fan)}%`:'—'
   const flowStr=p.flow!=null?`${Math.round(p.flow)}%`:'100%'
-  const savedSpool=state.printerSpools.find(s=>s.slotId===activeTool)||state.printerSpools[0]
-  const filamentStr=savedSpool
-    ? `${savedSpool.material} · ${savedSpool.colorName}`
-    : ((p.slots||[]).map(s=>s.material).filter(Boolean).join(', ')||(matchedBatch?.material||'Chưa cấu hình'))
+  const filamentStr=curHead?.material
+    ? `${curHead.material}${curHead.subType?' '+curHead.subType:''}${curHead.colorName?' · '+curHead.colorName:''}`
+    : ((p.slots||[]).map(s=>s.material).filter(Boolean).join(', ')||'Chưa đọc được từ máy')
   const isPaused=p.state==='PAUSED'
   const realCount=(p.objects&&p.objects.length)?p.objects.length:(p.objectCount||null)
 
@@ -1084,7 +1254,7 @@ function renderPrinterDetail(){
         </p>
       </div>
       <div class="page-actions">
-        <span class="pill ${st.cls}"><span class="pill-dot"></span>${esc(st.label)}</span>
+        <span class="pill ${st.cls}" data-detail-pill="1"><span class="pill-dot"></span>${esc(st.label)}</span>
         ${realCount?`<span class="pill pill-primary">${realCount} mẫu trên bàn</span>`:''}
         ${isSuper()&&p.managed?`<button type="button" class="btn btn-ghost btn-sm" data-edit-printer="${esc(p.id)}">Sửa cấu hình</button>`:''}
       </div>
@@ -1094,13 +1264,13 @@ function renderPrinterDetail(){
       <div class="stack-form">
         <div class="card">
           <div class="detail-camera">
-            ${p.camera?`<img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>`:''}
-            <div class="thumb-placeholder" ${hasImg?'hidden':''}>
+            ${p.camera?`<img data-cam-stream="${esc(p.id)}" src="${esc(cameraStreamUrl(p.id))}" alt="${esc(p.name)}" hidden>`:''}
+            <div class="thumb-placeholder">
               ${printerVisualSvg(p.model)}
-              <span class="small muted">${p.camera?'Đang tải khung hình trực tiếp từ dotoaicloud02…':'Máy chưa bật camera (nhấn Sửa cấu hình để bật)'}</span>
+              <span class="small muted">${p.camera?'Đang mở luồng video trực tiếp từ dotoaicloud02…':'Máy chưa bật camera (nhấn Sửa cấu hình để bật)'}</span>
             </div>
             <div class="cam-overlay-bl">
-              <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):(p.camera?'Đang kết nối camera LAN…':'Chưa bật camera')}</span>
+              <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${p.camera?'Đang kết nối luồng video…':'Chưa bật camera'}</span>
             </div>
             ${p.camera?`<div class="cam-overlay-br">
               <button type="button" class="cam-expand-btn" data-expand-cam="${esc(p.id)}" aria-label="Phóng to camera">⛶</button>
@@ -1125,14 +1295,14 @@ function renderPrinterDetail(){
             <span>Lịch sử telemetry gần đây</span>
             <button type="button" class="btn btn-ghost btn-sm" data-open-control="audit" data-control-printer="${esc(p.id)}">Nhật ký điều khiển ›</button>
           </div>
-          ${state.printerHistory.length?`<div class="history-list">
-            ${state.printerHistory.slice(0,8).map(h=>`<div class="history-row">
+          <div class="history-list" data-detail-history="1">
+          ${state.printerHistory.length?state.printerHistory.slice(0,8).map(h=>`<div class="history-row">
               <strong>${esc(h.state)}</strong>
               <span class="muted">${esc(h.job||'—')}</span>
               <span>${h.percent!=null?h.percent+'%':'—'}</span>
               <span class="small muted">${fmtTime(h.at)}</span>
-            </div>`).join('')}
-          </div>`:'<p class="muted small">Chưa có lịch sử telemetry cho máy in này.</p>'}
+            </div>`).join(''):'<p class="muted small">Chưa có lịch sử telemetry cho máy in này.</p>'}
+          </div>
         </div>
       </div>
 
@@ -1140,13 +1310,13 @@ function renderPrinterDetail(){
         <div class="card">
           <h2 class="card-title">
             <span>Tiến độ in</span>
-            <span class="small muted">${p.remaining!=null?'Xong lúc '+fmtEtaClock(p.remaining):'Cập nhật '+fmtTime(p.at)}</span>
+            <span class="small muted" data-detail-eta="1">${p.remaining!=null?'Xong lúc '+fmtEtaClock(p.remaining):'Cập nhật '+fmtTime(p.at)}</span>
           </h2>
           <div class="big-pct-row">
-            <span class="big-pct">${p.percent!=null?p.percent+'%':'—'}</span>
-            <span class="muted">${p.layer!=null&&p.layers!=null?`Lớp ${p.layer} / ${p.layers}`:(p.remaining!=null?'Còn '+fmtDuration(p.remaining):'Chưa có dữ liệu lớp')}</span>
+            <span class="big-pct" data-detail-pct="1">${p.percent!=null?p.percent+'%':'—'}</span>
+            <span class="muted" data-detail-layer="1">${p.layer!=null&&p.layers!=null?`Lớp ${p.layer} / ${p.layers}`:(p.remaining!=null?'Còn '+fmtDuration(p.remaining):'Chưa có dữ liệu lớp')}</span>
           </div>
-          <progress class="bar bar-lg ${st.bar}" value="${p.percent??0}" max="100"></progress>
+          <progress class="bar bar-lg ${st.bar}" data-detail-bar="1" value="${p.percent??0}" max="100"></progress>
 
           ${alert?`<div class="mt-16">
             <button type="button" class="btn btn-soft-danger btn-block" data-open-alert="${esc(alert.id||'')}" data-alert-printer="${esc(p.id)}">
@@ -1163,23 +1333,23 @@ function renderPrinterDetail(){
           <div class="param-list">
             <button type="button" class="param-row" data-open-control="temp" data-control-printer="${esc(p.id)}">
               <div><div class="param-row-label">Đầu in ${esc(activeTool)}</div><div class="param-row-sub">Chạm để chỉnh nhiệt độ đầu phun</div></div>
-              <span class="param-row-right">${esc(nozzleStr)} ›</span>
+              <span class="param-row-right" data-detail-nozzle="1">${esc(nozzleStr)} ›</span>
             </button>
             <button type="button" class="param-row" data-open-control="temp" data-control-printer="${esc(p.id)}">
               <div><div class="param-row-label">Bàn in</div><div class="param-row-sub">Chạm để đặt nhiệt độ bàn gia nhiệt</div></div>
-              <span class="param-row-right">${esc(bedStr)} ›</span>
+              <span class="param-row-right" data-detail-bed="1">${esc(bedStr)} ›</span>
             </button>
             <button type="button" class="param-row" data-open-control="tuning" data-control-printer="${esc(p.id)}">
               <div><div class="param-row-label">Tốc độ in</div><div class="param-row-sub">Chế độ yên tĩnh / tiêu chuẩn / thể thao</div></div>
-              <span class="param-row-right">${esc(speedStr)} ›</span>
+              <span class="param-row-right" data-detail-speed="1">${esc(speedStr)} ›</span>
             </button>
             <button type="button" class="param-row" data-open-control="tuning" data-control-printer="${esc(p.id)}">
-              <div><div class="param-row-label">Quạt làm mát &amp; Lưu lượng</div><div class="param-row-sub">Quạt mẫu ${esc(fanStr)} · Lưu lượng ${esc(flowStr)}</div></div>
-              <span class="param-row-right">${esc(fanStr)} ›</span>
+              <div><div class="param-row-label">Quạt làm mát &amp; Lưu lượng</div><div class="param-row-sub" data-detail-fansub="1">Quạt mẫu ${esc(fanStr)} · Lưu lượng ${esc(flowStr)}</div></div>
+              <span class="param-row-right" data-detail-fan="1">${esc(fanStr)} ›</span>
             </button>
             <button type="button" class="param-row" data-open-control="filament-meta" data-control-printer="${esc(p.id)}">
-              <div><div class="param-row-label">Vật liệu đang nạp</div><div class="param-row-sub">Cập nhật loại nhựa, màu sắc &amp; thay cuộn</div></div>
-              <span class="param-row-right">${esc(filamentStr)} ›</span>
+              <div><div class="param-row-label">Vật liệu đang nạp (${esc(activeTool)})</div><div class="param-row-sub">Cập nhật loại nhựa, màu sắc &amp; thay cuộn</div></div>
+              <span class="param-row-right" data-detail-filament="1">${curHead?.colorHex?colorDotSvg(curHead.colorHex)+' ':''}${esc(filamentStr)} ›</span>
             </button>
           </div>
 
@@ -1195,6 +1365,7 @@ function renderPrinterDetail(){
       </aside>
     </div>
   `
+  bindStreamImages(host)
 }
 
 /* ============================================================
@@ -1607,34 +1778,31 @@ function renderPrinterControl(){
     `
   }
 
-  // PAGE 17: SWITCH TOOLHEAD MID-BATCH
+  // PAGE 17: SWITCH TOOLHEAD MID-BATCH (REAL FIRMWARE TOOLHEAD DATA)
   else if(state.controlTab==='toolhead'){
     const curToolIdx=Number(String(p.activeTool||'T0').replace(/\D/g,''))||0
-    const count=Math.max(2,(p.nozzle||[]).length,isSnapmakerModel(p.model)?4:2)
-    const heads=Array.from({length:count},(_,i)=>{
-      const slotId='T'+i
-      const sp=state.printerSpools.find(s=>s.slotId===slotId)
-      return {
-        idx:i,id:slotId,
-        material:sp?.material||(i===0?'PETG':'PLA'),
-        colorName:sp?.colorName||(i===0?'Xanh dương':'Trắng'),
-        colorHex:sp?.colorHex||(i===0?'#2563EB':'#F8FAFC'),
-        temp:p.nozzle?.[i]!=null?Math.round(p.nozzle[i])+'°C':'Sẵn sàng'
-      }
-    })
+    const heads=resolveToolheads(p)
     const target=heads.find(h=>h.idx===state.toolDraft.targetTool)||heads[0]
+    const headMaterialText=h=>h.material
+      ? `${h.material}${h.subType?' '+h.subType:''}${h.colorName?' · '+h.colorName:(h.colorHex?' · '+h.colorHex:'')}`
+      : 'Trống / Chưa đọc từ máy'
+    const headNozzleText=h=>h.nozzleMm!=null?`Đầu phun ${h.nozzleMm} mm`:'Chưa rõ cỡ béc'
+    const srcTag=h=>h.source==='firmware'?'Đồng bộ từ máy':(h.source==='manual'?'Nhập thủ công':'Chưa nạp')
     body=`
       <div class="split-2">
         <div class="card">
-          <h2 class="card-title">Chọn đầu in chuyển đổi</h2>
+          <div class="card-title">
+            <span>Chọn đầu in chuyển đổi</span>
+            <span class="pill ${heads.some(h=>h.source==='firmware')?'pill-ok':'pill-neutral'}">${heads.some(h=>h.source==='firmware')?'Đồng bộ trực tiếp từ máy':'Chưa có dữ liệu RFID/khay'}</span>
+          </div>
           <div class="toolhead-grid">
             ${heads.map(h=>`<button type="button" class="toolhead-card ${state.toolDraft.targetTool===h.idx?'selected':''}" data-pick-tool="${h.idx}">
               <div class="printer-card-head">
                 <span class="toolhead-title">${esc(h.id)}</span>
                 <span class="pill ${curToolIdx===h.idx?'pill-ok':'pill-neutral'}">${curToolIdx===h.idx?'Đang dùng':'Dự phòng'}</span>
               </div>
-              <div class="small"><span class="swatch-dot ${swatchClassForHex(h.colorHex)}"></span> ${esc(h.material)} · ${esc(h.colorName)}</div>
-              <div class="small muted">Đầu phun 0.4 mm · ${esc(h.temp)}</div>
+              <div class="small toolhead-meta-row">${h.colorHex?colorDotSvg(h.colorHex):''}<span>${esc(headMaterialText(h))}</span></div>
+              <div class="small muted">${esc(headNozzleText(h))} · ${esc(h.temp)} · ${esc(srcTag(h))}</div>
             </button>`).join('')}
           </div>
         </div>
@@ -1644,14 +1812,16 @@ function renderPrinterControl(){
           <div class="kv-list">
             <div class="kv-row"><span class="kv-key">Đầu in hiện tại</span><span class="kv-val">T${curToolIdx}</span></div>
             <div class="kv-row"><span class="kv-key">Chuyển sang</span><span class="kv-val"><span class="diff-arrow">${esc(target.id)}</span></span></div>
-            <div class="kv-row"><span class="kv-key">Đường kính đầu phun</span><span class="kv-val">0.4 mm</span></div>
-            <div class="kv-row"><span class="kv-key">Vật liệu</span><span class="kv-val">${esc(target.material)} · ${esc(target.colorName)}</span></div>
+            <div class="kv-row"><span class="kv-key">Đường kính đầu phun</span><span class="kv-val">${target.nozzleMm!=null?target.nozzleMm+' mm':'Chưa đọc từ máy'}</span></div>
+            <div class="kv-row"><span class="kv-key">Vật liệu</span><span class="kv-val">${target.colorHex?colorDotSvg(target.colorHex)+' ':''}${esc(headMaterialText(target))}</span></div>
+            <div class="kv-row"><span class="kv-key">Nguồn thông số</span><span class="kv-val">${esc(srcTag(target))}</span></div>
             <div class="kv-row"><span class="kv-key">Điểm chuyển</span><span class="kv-val">Ngay lập tức / sau lớp hiện tại</span></div>
           </div>
           <div class="stack-form mt-20">
             <button type="button" class="btn btn-primary btn-lg btn-block" data-exec-switch-tool="${esc(p.id)}" ${curToolIdx===target.idx?'disabled':''}>
               Yêu cầu đổi sang ${esc(target.id)}
             </button>
+            <button type="button" class="btn btn-soft btn-block" data-open-control="filament-meta" data-control-printer="${esc(p.id)}">Cập nhật nhựa &amp; màu từng đầu in</button>
             <button type="button" class="btn btn-ghost btn-block" data-open-printer="${esc(p.id)}">Giữ T${curToolIdx}</button>
           </div>
         </aside>
@@ -1662,7 +1832,8 @@ function renderPrinterControl(){
   // PAGE 18: FILAMENT TYPE & COLOR METADATA
   else if(state.controlTab==='filament-meta'){
     const d=state.spoolDraft
-    const slots=['T0','T1','T2','T3','AMS-1','AMS-2','AMS-3','AMS-4']
+    const fwSlots=Array.isArray(p.slots)?p.slots:[]
+    const slots=[...new Set([...fwSlots.map(s=>s.id).filter(Boolean),'T0','T1','T2','T3','AMS-1','AMS-2','AMS-3','AMS-4'])]
     body=`
       <div class="split-2">
         <form id="printer-spool-form" class="card stack-form" data-spool-printer="${esc(p.id)}">
@@ -1671,20 +1842,20 @@ function renderPrinterControl(){
             <div class="field">
               <label for="sp-slot">Đầu in / Khe AMS</label>
               <select id="sp-slot" name="slotId">
-                ${slots.map(s=>`<option value="${s}" ${d.slotId===s?'selected':''}>${s}</option>`).join('')}
+                ${slots.map(s=>`<option value="${esc(s)}" ${d.slotId===s?'selected':''}>${esc(s)}</option>`).join('')}
               </select>
             </div>
             <div class="field">
               <label for="sp-material">Loại nhựa</label>
               <select id="sp-material" name="material">
-                ${['PLA','PLA+','PETG','ABS','ASA','TPU','PA-CF','PETG-CF'].map(m=>`<option value="${m}" ${d.material===m?'selected':''}>${m}</option>`).join('')}
+                ${['PLA','PLA+','PETG','ABS','ASA','TPU','PVA','PA-CF','PETG-CF'].map(m=>`<option value="${m}" ${d.material===m?'selected':''}>${m}</option>`).join('')}
               </select>
             </div>
           </div>
 
           <div class="field">
             <label for="sp-profile">Hồ sơ vật liệu</label>
-            <input id="sp-profile" name="profile" value="${esc(d.profile)}" placeholder="VD: PETG Tiêu chuẩn 235°C">
+            <input id="sp-profile" name="profile" value="${esc(d.profile)}" placeholder="VD: Basic / Matte / PETG HF">
           </div>
 
           <div class="field">
@@ -1707,19 +1878,31 @@ function renderPrinterControl(){
 
           <div class="modal-actions">
             <button type="button" class="btn btn-ghost" data-open-printer="${esc(p.id)}">Quay lại</button>
-            <button type="submit" class="btn btn-primary">Lưu thông tin cuộn</button>
+            <button type="submit" class="btn btn-primary">Lưu &amp; đồng bộ tới máy</button>
           </div>
         </form>
 
-        <aside class="card">
-          <h2 class="card-title">Các khe nhựa đã lưu (${state.printerSpools.length})</h2>
-          ${state.printerSpools.length?`<div class="kv-list">
+        <aside class="card stack-form">
+          <h2 class="card-title">Đọc trực tiếp từ máy in (${fwSlots.length})</h2>
+          ${fwSlots.length?`<div class="kv-list">
+            ${fwSlots.map(s=>{
+              const h=validHexColor(s.color)
+              const mat=s.material?(s.material+(s.subType?' '+s.subType:'')):'Trống'
+              return `<div class="kv-row">
+                <span class="kv-key"><strong>${esc(s.id)}</strong> · ${h?colorDotSvg(h):''} ${esc(h?colorNameForHex(h):'—')}</span>
+                <span class="kv-val">${esc(mat)}${s.nozzle!=null?` · ${s.nozzle} mm`:''}</span>
+              </div>`
+            }).join('')}
+          </div>`:'<p class="muted small">Máy chưa gửi thông tin RFID/khay nhựa. Bạn có thể lưu cấu hình bên trái để đồng bộ.</p>'}
+
+          ${state.printerSpools.length?`<h3 class="section-mini-title mt-12">Đã lưu tùy chỉnh (${state.printerSpools.length})</h3>
+          <div class="kv-list">
             ${state.printerSpools.map(s=>`<div class="kv-row">
-              <span class="kv-key"><strong>${esc(s.slotId)}</strong> · <span class="swatch-dot ${swatchClassForHex(s.colorHex)}"></span> ${esc(s.colorName)}</span>
+              <span class="kv-key"><strong>${esc(s.slotId)}</strong> · ${colorDotSvg(s.colorHex)} ${esc(s.colorName)}</span>
               <span class="kv-val">${esc(s.material)} · ${esc(s.profile)}</span>
             </div>`).join('')}
-          </div>`:'<p class="muted small">Chưa lưu thông tin cuộn nhựa riêng cho máy in này.</p>'}
-          <div class="mt-20">
+          </div>`:''}
+          <div class="mt-12">
             <button type="button" class="btn btn-soft btn-block" data-open-control="filament-change" data-control-printer="${esc(p.id)}">Chuyển sang quy trình Thay nhựa ›</button>
           </div>
         </aside>
@@ -2076,23 +2259,22 @@ function renderCameras(){
   const totalPages=Math.max(1,Math.ceil(cams.length/perPage))
   if(state.cameraPage>=totalPages)state.cameraPage=0
   const slice=cams.slice(state.cameraPage*perPage,(state.cameraPage+1)*perPage)
+  state.renderedCameraKey=state.cameraLayout+'|'+state.cameraPage+'|'+slice.map(p=>p.id).join(',')
 
   const tileHtml=(p,featured=false)=>{
-    const f=state.camFrames.get(p.id)
-    const hasImg=Boolean(f?.url)
     const st=statusMeta(p)
     return `<div class="cam-tile ${featured?'featured':''}">
-      <img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>
-      <div class="thumb-placeholder" ${hasImg?'hidden':''}>
+      <img data-cam-stream="${esc(p.id)}" src="${esc(cameraStreamUrl(p.id))}" alt="${esc(p.name)}" hidden>
+      <div class="thumb-placeholder">
         ${printerVisualSvg(p.model)}
-        <span class="small muted">Đang lấy khung hình trực tiếp từ dotoaicloud02…</span>
+        <span class="small muted">Đang mở luồng video trực tiếp từ dotoaicloud02…</span>
       </div>
       <div class="cam-overlay-tl">
         <span class="cam-name-badge">${esc(p.name)}</span>
-        <span class="pill ${st.cls}">${esc(st.label)}</span>
+        <span class="pill ${st.cls}" data-cam-status="${esc(p.id)}">${esc(st.label)}</span>
       </div>
       <div class="cam-overlay-bl">
-        <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):'Đang chờ khung hình'}</span>
+        <span class="cam-time-badge" data-cam-time="${esc(p.id)}">Đang kết nối video…</span>
       </div>
       <div class="cam-overlay-br">
         <button type="button" class="cam-expand-btn" data-open-printer="${esc(p.id)}" title="Điều khiển máy">i</button>
@@ -2105,7 +2287,7 @@ function renderCameras(){
   if(!slice.length){
     bodyHtml=`<div class="empty-state">
       <h3>Chưa có camera nào được bật</h3>
-      <p class="muted">Hệ thống hỗ trợ camera Flashforge (MJPEG :8080), Bambu Lab (TLS :6000) và Snapmaker (Webcam / Moonraker). Vào mục Máy in → Sửa để bật camera cho từng máy.</p>
+      <p class="muted">Hệ thống hỗ trợ luồng video trực tiếp cho Flashforge (MJPEG :8080), Bambu Lab (TLS :6000) và Snapmaker (Webcam / Moonraker). Vào mục Máy in → Sửa để bật camera cho từng máy.</p>
       <button type="button" class="btn btn-primary btn-sm" data-nav-view="printers">Mở danh sách Máy in</button>
     </div>`
   }else if(state.cameraLayout==='bento'&&slice.length>=2){
@@ -2125,7 +2307,7 @@ function renderCameras(){
       <div>
         <h1 class="page-title">Camera xưởng in</h1>
         <p class="page-subtitle">
-          Đang theo dõi ${cams.length} camera trực tiếp qua dotoaicloud02 (Flashforge · Bambu Lab · Snapmaker).
+          Đang phát trực tiếp ${cams.length} luồng video qua dotoaicloud02 (Flashforge · Bambu Lab · Snapmaker).
         </p>
       </div>
       <div class="page-actions">
@@ -2146,26 +2328,28 @@ function renderCameras(){
       <button type="button" class="btn btn-ghost btn-sm" data-cam-page="${state.cameraPage+1}" ${state.cameraPage>=totalPages-1?'disabled':''}>Trang sau →</button>
     </div>`:''}
   `
+  bindStreamImages(host)
 }
 
 function openCameraModal(printerId){
   const p=state.printers.find(x=>x.id===printerId)
   if(!p)return
-  const f=state.camFrames.get(printerId)
+  const dlg=$('entity-dialog')
+  const bodyEl=$('entity-dialog-body')
   $('entity-dialog-title').textContent=p.name
-  $('entity-dialog-sub').textContent=`${p.model} · ${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):'Đang cập nhật'}`
-  $('entity-dialog-body').innerHTML=`
+  $('entity-dialog-sub').textContent=`${p.model} · Luồng video trực tiếp qua dotoaicloud02`
+  bodyEl.innerHTML=`
     <div class="detail-camera">
-      <img data-cam-id="${esc(p.id)}" src="${f?.url?esc(f.url):''}" alt="${esc(p.name)}" ${f?.url?'':'hidden'}>
-      <div class="thumb-placeholder" ${f?.url?'hidden':''}>${printerVisualSvg(p.model)}</div>
+      <img data-cam-stream="${esc(p.id)}" src="${esc(cameraStreamUrl(p.id))}" alt="${esc(p.name)}" hidden>
+      <div class="thumb-placeholder">${printerVisualSvg(p.model)}<span class="small muted">Đang mở luồng video…</span></div>
     </div>
     <div class="modal-actions">
       <button type="button" class="btn btn-ghost" data-close="entity-dialog">Đóng</button>
       <button type="button" class="btn btn-primary" data-close="entity-dialog" data-open-printer="${esc(p.id)}">Xem chi tiết máy</button>
     </div>
   `
-  $('entity-dialog').showModal()
-  void fetchCameraFrame(printerId)
+  dlg.showModal()
+  bindStreamImages(bodyEl)
 }
 
 /* ============================================================
@@ -2182,8 +2366,6 @@ function renderAlerts(){
   const items=state.alerts.items||[]
   const sel=getSelectedAlert()
   const printer=sel?state.printers.find(p=>p.id===sel.printerId):null
-  const frame=sel?state.camFrames.get(sel.printerId):null
-  const hasImg=Boolean(printer?.camera&&frame?.url)
 
   host.innerHTML=`
     <div class="page-head">
@@ -2205,16 +2387,16 @@ function renderAlerts(){
       <div class="stack-form">
         ${sel?`<div class="card">
           <div class="detail-camera">
-            ${printer?.camera?`<img data-cam-id="${esc(sel.printerId)}" src="${hasImg?esc(frame.url):''}" alt="${esc(printer?.name||sel.printerId)}" ${hasImg?'':'hidden'}>`:''}
-            <div class="thumb-placeholder" ${hasImg?'hidden':''}>
+            ${printer?.camera?`<img data-cam-stream="${esc(sel.printerId)}" src="${esc(cameraStreamUrl(sel.printerId))}" alt="${esc(printer?.name||sel.printerId)}" hidden>`:''}
+            <div class="thumb-placeholder">
               ${printerVisualSvg(printer?.model||'Creator 5 Pro')}
-              <span class="small muted">${printer?.camera?'Đang tải ảnh gần nhất của máy in…':'Máy không có camera trực tiếp'}</span>
+              <span class="small muted">${printer?.camera?'Đang mở luồng video trực tiếp của máy in…':'Máy không có camera trực tiếp'}</span>
             </div>
             <div class="cam-overlay-tl">
               <span class="cam-name-badge">${esc(printer?.name||sel.printerId)}</span>
             </div>
             <div class="cam-overlay-bl">
-              <span class="cam-time-badge" data-cam-time="${esc(sel.printerId)}">${frame?.capturedAt?'Ảnh gần nhất lúc '+fmtTime(frame.capturedAt):'Phát hiện lúc '+fmtTime(sel.createdAt)}</span>
+              <span class="cam-time-badge" data-cam-time="${esc(sel.printerId)}">Phát hiện lúc ${fmtTime(sel.createdAt)}</span>
             </div>
           </div>
         </div>`:''}
@@ -2265,6 +2447,7 @@ function renderAlerts(){
       </aside>`:''}
     </div>`}
   `
+  bindStreamImages(host)
 }
 
 /* ============================================================
@@ -3514,10 +3697,17 @@ document.addEventListener('change',ev=>{
   }
   if(tEl.id==='sp-slot'){
     const slot=tEl.value
+    const p=state.printers.find(x=>x.id===state.selectedPrinterId)
+    const fw=(p?.slots||[]).find(s=>String(s.id||'').toUpperCase()===slot.toUpperCase())
     const found=state.printerSpools.find(s=>s.slotId===slot)
-    state.spoolDraft=found
-      ? {slotId:found.slotId,material:found.material,profile:found.profile,colorName:found.colorName,colorHex:found.colorHex}
-      : {...state.spoolDraft,slotId:slot}
+    if(fw&&(fw.material||fw.color)){
+      const hex=validHexColor(fw.color)||'#E5E7EB'
+      state.spoolDraft={slotId:slot,material:fw.material||'PLA',profile:fw.subType||fw.vendor||'Basic',colorName:colorNameForHex(hex)||hex,colorHex:hex}
+    }else if(found){
+      state.spoolDraft={slotId:found.slotId,material:found.material,profile:found.profile,colorName:found.colorName,colorHex:found.colorHex}
+    }else{
+      state.spoolDraft={...state.spoolDraft,slotId:slot}
+    }
     renderPrinterControl()
     return
   }
@@ -3819,12 +4009,13 @@ $('login-pass-toggle').addEventListener('click',()=>{
   inp.type=inp.type==='password'?'text':'password'
 })
 
-setInterval(()=>{
+  $('entity-dialog').addEventListener('close',()=>releaseStreamsIn($('entity-dialog')))
+
+  setInterval(()=>{
   if(state.session){
-    pollVisibleCameras()
     api('/api/alerts').then(r=>{state.alerts=r;updateAlertBadges()}).catch(()=>{})
   }
-},6000)
+},8000)
 
 async function boot(){
   applyTheme()

@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Nâng cấp Video Camera MJPEG trực tiếp (~30 FPS) & Thông số đầu in thực
+
+Đã hoàn thiện luồng video trực tiếp `GET /camera/:id/stream` (push-on-frame từ Edge + `camera.start_monitor` cho Snapmaker U1 + cập nhật DOM tại chỗ không nháy trên Dashboard) và đọc dữ liệu thực cho từng đầu in (`filament_detect` + `configfile.nozzle_diameter`, `ams`/`vt_tray`, `matlStationInfo`, bỏ toàn bộ giá trị nhựa/màu giả). Đạt 36/36 unit test cục bộ Node 24, Windows checks và kiểm thử trình duyệt trực quan (0 lỗi console, 0 vi phạm CSP). Chuẩn bị đẩy lên `main` xác minh CI Ubuntu (38/38 test).
+
 ## Hoàn thiện 27 màn hình UX/UI, Camera 3 hãng, Bản đồ 16+ vật thể & Điều khiển LAN (migration `006.sql`)
 
 Đã hoàn tất mã nguồn backend (`database/006.sql`, `modules/camera/bambu.js`, `modules/camera/mjpeg.js`, `modules/printers/bambu-ftps.js`, `modules/printers/commands.js`, `modules/printers/validate-command.js`, `modules/workflow/controls.js`, `connectors/lan.js`, `apps/central.js`, `apps/edge.js`, `infrastructure/docker/farm.conf`, `scripts/bootstrap/farm.py`) và giao diện 27 trang (`dashboard/index.html`, `style.css`, `app.js`). Cục bộ đạt 35/35 unit test Node 24, `.\tests\windows-commands.ps1`, và kiểm thử trình duyệt desktop `1280×800` + mobile `390×844` (0 lỗi console, 0 vi phạm CSP, không tràn ngang lưới 16 mẫu). Chuẩn bị đẩy lên `main` để GitHub Actions Ubuntu xác minh đủ 37/37 test (`TEST_DB` PostgreSQL 17, `001..006.sql`, `tests/bootstrap.sh`, Compose, lab 2 máy) và để `dotoaicloud01`/`dotoaicloud02` tự kéo deploy.

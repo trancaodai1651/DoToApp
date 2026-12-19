@@ -10,7 +10,59 @@ const cfg=loadConfig(true)
 const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
 const connected=new Map()
 const managedFingerprints=new Map()
-const cameras=new CameraHub((id,signal)=>mjpeg(connected.get(id)?.config||cfg.devices.find(d=>d.id===id),signal))
+const MIN_FRAME_INTERVAL_MS=33 // up to ~30 FPS live video streaming
+
+async function post(path,data,type='application/json',extra={}){
+  const r=await fetch(new URL(path,cfg.central),{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
+    headers:{authorization:'Bearer '+cfg.key,'Content-Type':type,...extra},body:data})
+  if(!r.ok)throw Error('Central unavailable')
+  return r.json()
+}
+
+function pushLatestFrame(id,slot){
+  if(!slot||slot.busy||!slot.jpeg||slot.last===slot.at)return
+  if(Date.now()-slot.at>=5000)return
+  const elapsed=Date.now()-(slot.lastSentWall||0)
+  if(elapsed<MIN_FRAME_INTERVAL_MS){
+    if(!slot.retryTimer){
+      slot.retryTimer=setTimeout(()=>{slot.retryTimer=null;pushLatestFrame(id,slot)},MIN_FRAME_INTERVAL_MS-elapsed)
+    }
+    return
+  }
+  slot.busy=true
+  const captured=slot.at
+  const bytes=slot.jpeg
+  slot.lastSentWall=Date.now()
+  void post('/frame/'+id,bytes,'image/jpeg',{'X-Captured-At':String(captured)})
+    .then(reply=>{
+      slot.last=captured
+      if(Array.isArray(reply?.wanted))watchWantedCameras(reply.wanted)
+    })
+    .catch(()=>{})
+    .finally(()=>{
+      slot.busy=false
+      if(slot.jpeg&&slot.last!==slot.at&&!slot.controller?.signal?.aborted){
+        pushLatestFrame(id,slot)
+      }
+    })
+}
+
+const cameras=new CameraHub(
+  (id,signal)=>mjpeg(connected.get(id)?.config||cfg.devices.find(d=>d.id===id),signal),
+  ()=>new AbortController(),
+  (id,_jpeg,_at,slot)=>pushLatestFrame(id,slot)
+)
+
+function watchWantedCameras(wanted){
+  if(!Array.isArray(wanted))return
+  for(const id of wanted){
+    const device=connected.get(id)?.config
+    if(!device?.camera)continue
+    const slot=cameras.watch(id)
+    pushLatestFrame(id,slot)
+  }
+}
+
 const monitor=new Monitor()
 const last=new Map()
 const staticIds=new Set(cfg.devices.map(d=>d.id))
@@ -27,6 +79,7 @@ async function connect(d){
     const old=last.get(d.id)
     if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 ||
        (p.objects?.length||0)!==(old.objects?.length||0) ||
+       JSON.stringify(p.slots||[])!==JSON.stringify(old.slots||[]) ||
        JSON.stringify(p.errors)!==JSON.stringify(old.errors) ||
        JSON.stringify(p.skippedObjects||[])!==JSON.stringify(old.skippedObjects||[])){
       p.flags=monitor.inspect(p)
@@ -38,12 +91,6 @@ async function connect(d){
   connected.set(d.id,connector)
 }
 for(const d of cfg.devices)if(d.enrollFromDashboard!==true)await connect(d)
-async function post(path,data,type='application/json',extra={}){
-  const r=await fetch(new URL(path,cfg.central),{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
-    headers:{authorization:'Bearer '+cfg.key,'Content-Type':type,...extra},body:data})
-  if(!r.ok)throw Error('Central unavailable')
-  return r.json()
-}
 async function disconnect(id){
   const connector=connected.get(id)
   if(!connector)return
@@ -104,18 +151,7 @@ async function sync(){
     const sent=new Set(batch.map(x=>x.uuid))
     box.ack(result.ids.filter(id=>sent.has(id)))
     if(batch.length===100) delay=200
-    for(const id of result.wanted){
-      const device=connected.get(id)?.config
-      if(!device?.camera)continue
-      const slot=cameras.watch(id)
-      if(slot.jpeg&&Date.now()-slot.at<4500&&!slot.busy&&slot.last!==slot.at) {
-        slot.busy=true
-        const captured=slot.at
-        void post('/frame/'+id,slot.jpeg,'image/jpeg',{'X-Captured-At':String(captured)})
-          .then(()=>{slot.last=captured})
-          .catch(()=>{}).finally(()=>{slot.busy=false})
-      }
-    }
+    watchWantedCameras(result.wanted)
   }catch{delay=8000;console.warn('Sync delayed, pending events retained')}
   setTimeout(sync,delay)
 }
@@ -139,7 +175,9 @@ async function syncProbes(){
 }
 async function syncCommands(){
   try{
-    const {tasks}=await post('/command-tasks','{}')
+    const reply=await post('/command-tasks','{}')
+    if(Array.isArray(reply?.wanted))watchWantedCameras(reply.wanted)
+    const tasks=reply?.tasks
     if(Array.isArray(tasks)){
       for(const task of tasks){
         if(!task||typeof task.id!=='string'||typeof task.printerId!=='string')continue
@@ -158,7 +196,7 @@ async function syncCommands(){
       }
     }
   }catch{}
-  setTimeout(syncCommands,1000)
+  setTimeout(syncCommands,500)
 }
 setInterval(()=>cameras.prune(),2000)
 void sync()

@@ -94,6 +94,19 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  assert.equal(farm.list(bareSuper).find(p=>p.id==='may-ke-a1').camera,true)
  assert.equal(farm.snapshot(bareSuper,'may-ke-a1'),undefined)
  assert.equal(farm.snapshot({...bareSuper,camera:false},'may-ke-a1'),null)
+ // Live camera stream subscription pushes frames immediately & respects RBAC
+ const pushed=[]
+ assert.equal(farm.subscribeCamera(viewer,'may-ke-a1',()=>{}) ,null)
+ const unsub=farm.subscribeCamera(bareSuper,'may-ke-a1',(bytes,at)=>pushed.push({bytes,at}))
+ assert.equal(typeof unsub,'function')
+ const jpg=Buffer.from([0xff,0xd8,0xaa,0xbb,0xff,0xd9])
+ const nowTs=Date.now()
+ assert.equal(farm.frame('may-ke-a1',jpg,nowTs,nowTs),true)
+ assert.equal(pushed.length,1)
+ assert.deepEqual(pushed[0].bytes,jpg)
+ unsub()
+ assert.equal(farm.frame('may-ke-a1',jpg,nowTs+10,nowTs+10),true)
+ assert.equal(pushed.length,1)
 
  const pro=await farm.create({id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'},'admin')
  assert.equal(pro.ok,true)

@@ -141,13 +141,27 @@ test('Bambu .3mf 16-object plate archive parser and FTPS listing parser',()=>{
   assert.equal(list[1].isDir,true)
 })
 
-test('Snapmaker Moonraker normalizer extracts 16 exclude_objects, multi-extruders and motion state',()=>{
+test('Snapmaker Moonraker normalizer extracts 16 exclude_objects, real filament_detect, nozzle diameters and motion state',()=>{
   const objects=Array.from({length:16},(_,i)=>({name:`CAP_${i+1}`,center:[20+i*10,40]}))
   const norm=normalize({id:'sm1',model:'Snapmaker U1'},{
     print_stats:{state:'printing',filename:'caps_16.gcode',print_duration:1800,info:{current_layer:42,total_layer:120}},
     display_status:{progress:0.35},
     extruder:{temperature:230.2,target:230},
-    extruder1:{temperature:25.1,target:0},
+    extruder1:{temperature:39.1,target:0},
+    extruder2:{temperature:38.8,target:0},
+    extruder3:{temperature:39.0,target:0},
+    _configSettings:{
+      extruder:{nozzle_diameter:0.4},
+      extruder1:{nozzle_diameter:0.6},
+      extruder2:{nozzle_diameter:0.4},
+      extruder3:{nozzle_diameter:0.2}
+    },
+    filament_detect:{info:[
+      {MAIN_TYPE:'PLA',SUB_TYPE:'Matte',VENDOR:'Snapmaker',RGB_1:16711680},
+      {MAIN_TYPE:'PETG',SUB_TYPE:'HF',VENDOR:'Polymaker',RGB_1:65280},
+      {MAIN_TYPE:'TPU',SUB_TYPE:'95A',VENDOR:'Snapmaker',RGB_1:255},
+      {MAIN_TYPE:'',SUB_TYPE:'',VENDOR:'',RGB_1:0}
+    ]},
     heater_bed:{temperature:75.0,target:75},
     fan:{speed:0.65},
     gcode_move:{speed_factor:1.1,extrude_factor:0.98},
@@ -160,12 +174,33 @@ test('Snapmaker Moonraker normalizer extracts 16 exclude_objects, multi-extruder
   assert.equal(norm.objectCount,16)
   assert.equal(norm.mappingVerified,true)
   assert.equal(norm.objects[2].skipped,true)
-  assert.equal(norm.nozzle.length,2)
+  assert.equal(norm.nozzle.length,4)
+  assert.deepEqual(norm.nozzleDiameters,[0.4,0.6,0.4,0.2])
+  assert.equal(norm.slots.length,4)
+  assert.equal(norm.slots[0].material,'PLA')
+  assert.equal(norm.slots[0].subType,'Matte')
+  assert.equal(norm.slots[0].color,'#FF0000')
+  assert.equal(norm.slots[1].material,'PETG')
+  assert.equal(norm.slots[1].color,'#00FF00')
+  assert.equal(norm.slots[1].nozzle,0.6)
+  assert.equal(norm.slots[2].material,'TPU')
+  assert.equal(norm.slots[2].color,'#0000FF')
+  assert.equal(norm.slots[3].loaded,false)
   assert.equal(norm.fan,65)
   assert.equal(norm.speed,110)
   assert.equal(norm.flow,98)
   assert.equal(norm.light,true)
   assert.deepEqual(norm.pos,{x:120.5,y:85.2,z:12.4})
+
+  // Bambu AMS + nozzle_diameter normalization
+  const bNorm=normalize({id:'b1',model:'A1'},{
+    gcode_state:'RUNNING',nozzle_diameter:'0.6',
+    ams:{ams:[{id:'0',tray:[{id:'0',tray_type:'PETG',tray_sub_brands:'Bambu PETG HF',tray_color:'00AE42FF'}]}]}
+  },50000)
+  assert.deepEqual(bNorm.nozzleDiameters,[0.6])
+  assert.equal(bNorm.slots[0].material,'PETG')
+  assert.equal(bNorm.slots[0].color,'#00AE42')
+  assert.equal(bNorm.slots[0].nozzle,0.6)
 })
 
 test('CommandBroker, validateCommand safety bounds, rules and spool validators',async()=>{
