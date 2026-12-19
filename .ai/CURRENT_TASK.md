@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Quản lý máy in mở rộng, UI/UX và đổi mật khẩu (`feat/printer-management-ui-password`)
+
+Đã hoàn thiện mã nguồn, migration `003.sql` và bộ kiểm thử mở rộng trên nhánh `feat/printer-management-ui-password`. Cục bộ trên Windows Node `v24.16.0` đạt 25/25 unit test (2 test DB bỏ qua do không có PostgreSQL/Docker cục bộ), đạt `tests/windows-commands.ps1`, và đã xác minh toàn bộ luồng UI/UX (1280×800 light & 390×844 dark, 0 lỗi console, 0 lỗi CSP) trên preview cô lập dữ liệu giả lập. Chưa chạy CI Ubuntu có `TEST_DB`, chưa đẩy nhánh hay triển khai lên máy thật.
+
 ## Dashboard 0.1.1-rc.2
 
 Đã kiểm thử 25/25 trên Node v24.24.0 với PostgreSQL thử riêng. Đã kiểm tra thao tác trong Microsoft Edge trên môi trường cô lập. Chưa xác nhận SHA đang chạy hoặc SSH đến hai máy đích trong phiên này.

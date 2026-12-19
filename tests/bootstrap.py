@@ -166,3 +166,47 @@ with TemporaryDirectory() as d:
             backup.assert_called_once_with(recovery_root=root,recovery_env=stage)
             activate.assert_called_once_with(root,stage,None,Path(d)/'backup')
 print('Interrupted initial deployment: receipt, inventory, health, backup and activation guards OK')
+
+# Test CI-gated auto-updater without touching Docker or live GitHub.
+import importlib.util
+spec=importlib.util.spec_from_file_location('auto_update',Path('scripts/bootstrap/auto-update.py').resolve())
+auto_update=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(auto_update)
+with TemporaryDirectory() as d:
+    farm.BASE=Path(d)/'base'
+    farm.ETC=Path(d)/'etc'
+    farm.HIST=Path(d)/'history'
+    farm.ETC.mkdir(); farm.HIST.mkdir()
+    cur_sha='1'*40
+    next_sha='2'*40
+    cur_root=farm.BASE/'releases'/cur_sha
+    next_root=farm.BASE/'releases'/next_sha
+    cur_root.mkdir(parents=True); next_root.mkdir(parents=True)
+    farm.LIVE=farm.BASE/'current'
+    (farm.ETC/'server01.env').write_text('RELEASE='+cur_sha+'\nPROXY_PORT=8770\n')
+    with patch.object(farm,'current',return_value=cur_root), \
+         patch.object(auto_update,'latest_main_sha',return_value=cur_sha):
+        assert auto_update.sync_once('01') is False
+    with patch.object(farm,'current',return_value=cur_root), \
+         patch.object(auto_update,'latest_main_sha',return_value=next_sha), \
+         patch.object(auto_update,'verify_main_ci',return_value=(False,'pending')), \
+         patch.object(farm,'run') as run_cmd:
+        assert auto_update.sync_once('01') is False
+        assert not run_cmd.called
+    with patch.object(farm,'current',return_value=cur_root), \
+         patch.object(auto_update,'latest_main_sha',return_value=next_sha), \
+         patch.object(auto_update,'verify_main_ci',return_value=(True,'https://ci.invalid/1')), \
+         patch.object(farm,'network',return_value=('central.invalid.ts.net','100.64.0.1')), \
+         patch.object(farm,'out',return_value='yes'), \
+         patch.object(auto_update,'ensure_checkout',return_value=next_root), \
+         patch.object(farm,'ops') as ops_cmd, \
+         patch.object(farm,'snapshot',return_value=Path(d)/'snap') as snap_cmd, \
+         patch.object(farm,'run') as run_cmd, \
+         patch.object(farm,'activate') as activate_cmd:
+        assert auto_update.sync_once('01') is True
+        ops_cmd.assert_called_once()
+        snap_cmd.assert_called_once()
+        run_cmd.assert_called_once()
+        activate_cmd.assert_called_once_with(next_root,farm.ETC/'prepared-01.env',cur_sha,Path(d)/'snap')
+        assert 'RELEASE='+next_sha in (farm.ETC/'prepared-01.env').read_text()
+print('CI-gated auto-updater guards OK')

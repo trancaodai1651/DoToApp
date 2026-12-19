@@ -1,5 +1,12 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Quản lý máy in mở rộng, nâng cấp UI/UX và đổi mật khẩu trên Dashboard
+
+- **Thêm & quản lý máy in:** Super Admin có thể duyệt máy chờ từ Gateway (kèm tùy chỉnh tên, nhóm, cờ camera) hoặc đăng ký thủ công metadata máy in trực tiếp trên Dashboard (`POST /api/printers`) kèm cấu hình JSON mẫu cho Gateway 02, cũng như sửa (`POST /api/printers/update`) và gỡ (`POST /api/printers/delete`) máy do Dashboard quản lý. Central từ chối mọi trường bí mật LAN (`host`, `serial`, `code`, `ca`, `serverName`); Edge tự ngắt kết nối máy đã gỡ ở chu kỳ đồng bộ inventory.
+- **Đổi mật khẩu trên Dashboard:** Thêm migration `database/003.sql` (`farm.account_credentials`), API `POST /api/account/password` và form Đổi mật khẩu ngay trong hộp thoại **Tài khoản**. Cho phép mật khẩu từ 6–256 ký tự (băm scrypt + salt ngẫu nhiên), xoay cookie phiên và tự hủy các phiên cũ của cùng tài khoản, không lưu mật khẩu vào Git.
+- **Cải tiến UI/UX:** Thiết kế lại hoàn toàn giao diện HTML/CSS/JS thuần (tương thích CSP nghiêm ngặt) gồm header kính mờ với trạng thái Gateway, thanh KPI bấm để lọc nhanh, bộ lọc theo nhóm/dòng/trạng thái + phím tắt `/`, thẻ máy in hiển thị rõ tiến độ/lớp/nhiệt độ/ETA, thông báo toast, chế độ Sáng/Tối và bố cục responsive di động.
+- **Tự động triển khai từ `main` (CI-gated) & đổi mật khẩu CLI an toàn:** Thêm `scripts/bootstrap/auto-update.py`, `scripts/bootstrap/install-auto-update.sh` (systemd timer mỗi 2 phút, lệch nhịp 01/02, bắt buộc `verify.yml` trên `main` xanh và tự backup trước khi deploy bản checkout SHA bất biến) và `scripts/set-password.sh` (backup + đọc mật khẩu ẩn qua stdin + lưu scrypt vào `farm.account_credentials`).
+
 ## 0.1.1-rc.2 · Tài khoản và thêm máy in
 
 Dashboard có mục **Tài khoản** để xem phiên và đăng nhập bằng tài khoản khác. Super Admin có thể thêm máy đã chuẩn bị trên Gateway. PostgreSQL lưu đăng ký, còn thông tin kết nối vật lý do Gateway giữ.

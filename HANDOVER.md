@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Quản lý máy in mở rộng, UI/UX mới và Đổi mật khẩu trên Dashboard (`feat/printer-management-ui-password`)
+
+Phát triển tiếp từ `origin/codex/dashboard-account-printers` (`8983c12`). Mở rộng chức năng **Thêm máy in** cho Super Admin gồm cả hai luồng: duyệt máy chuẩn bị từ Gateway (có tùy chỉnh tên/nhóm/camera) và đăng ký thủ công metadata trên Central (`POST /api/printers`) kèm đoạn cấu hình JSON mẫu cho Gateway 02, cùng sửa/gỡ máy do Dashboard quản lý (`POST /api/printers/update`, `POST /api/printers/delete`; Edge tự ngắt máy đã gỡ). Bổ sung tính năng **Đổi mật khẩu** ngay trong hộp thoại **Tài khoản** (`POST /api/account/password`, bảng `farm.account_credentials` trong `database/003.sql`), hỗ trợ mật khẩu tối thiểu 6 ký tự băm bằng scrypt và xoay phiên ngay (không lưu bí mật vào Git). Thiết kế lại toàn bộ UI/UX Dashboard (KPI lọc nhanh, bộ lọc nhóm, thẻ máy in giàu thông số, Dark/Light mode, toast, responsive 390 px, tuân thủ CSP). Bổ sung `scripts/bootstrap/auto-update.py`, `scripts/bootstrap/install-auto-update.sh` (tự động kéo & deploy commit mới từ `main` sau khi CI `verify.yml` xanh và sao lưu) cùng `scripts/set-password.sh`.
+
+Kiểm thử cục bộ trên Windows Node `v24.16.0`: cú pháp JS đạt, `npm test` đạt 25/25 unit test (2 test PostgreSQL bỏ qua cục bộ do chưa có PostgreSQL/Docker daemon trên máy), `tests/windows-commands.ps1` đạt, và kiểm thử trực tiếp trên trình duyệt cô lập với dữ liệu giả lập (1280×800 light & 390×844 dark) đạt toàn bộ luồng với 0 lỗi console và 0 vi phạm CSP. Cần chạy CI Ubuntu (Node 24 + `TEST_DB` PostgreSQL 17 + `bash tests/bootstrap.sh`) trước khi merge và phát hành tag mới. Chưa SSH máy thật, chưa đổi mật khẩu trên server 01.
+
 ## 0.1.1-rc.2 · Tài khoản và thêm máy in
 
 Dashboard hiển thị tên, vai trò và nút **Đổi tài khoản**. **Thêm máy in** dành cho Super Admin và nhận máy đã chuẩn bị trong cấu hình Gateway. Chi tiết tại [Cấu hình ngoài kho mã](docs/24-ENVIRONMENT-VARIABLES.md#thêm-máy-qua-dashboard).

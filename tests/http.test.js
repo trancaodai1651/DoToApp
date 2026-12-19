@@ -9,13 +9,17 @@ import {once} from 'node:events'
 import {setTimeout as delay} from 'node:timers/promises'
 import {hash} from '../modules/access/session.js'
 import {WebSocket} from 'ws'
-test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!process.env.TEST_DB,timeout:25000},async()=>{
+test('isolated central: HTTP, auth, password change, printer CRUD, private ingestion, ws, logout',{skip:!process.env.TEST_DB,timeout:25000},async()=>{
  const dir=mkdtempSync(join(tmpdir(),'farm-http-'))
  const secret=()=>randomBytes(32).toString('hex')
  const key=secret(),password=secret(),id=secret().slice(0,16),origin='https://farm.invalid'
- const sha='a'.repeat(40),cameraId='cam-'+id
+ const sha='a'.repeat(40),cameraId='cam-'+id,pwUser='pw-'+id
  const config=join(dir,'farm.json'),url='http://127.0.0.1:19770'
- writeFileSync(config,JSON.stringify({origin,key,devices:[{id,name:'Fixture',model:'A1'},{id:cameraId,name:'Fixture camera',model:'Creator 5 Pro',camera:true}],users:[{name:'operator',hash:await hash(password),role:'Viewer',printers:[id],groups:[],commands:[]},{name:'super',hash:await hash(password),role:'Super Admin',camera:true,printers:[],groups:[],commands:[]}]}))
+ writeFileSync(config,JSON.stringify({origin,key,devices:[{id,name:'Fixture',model:'A1'},{id:cameraId,name:'Fixture camera',model:'Creator 5 Pro',camera:true}],users:[
+  {name:'operator',hash:await hash(password),role:'Viewer',printers:[id],groups:[],commands:[]},
+  {name:'super',hash:await hash(password),role:'Super Admin',camera:true,printers:[],groups:[],commands:[]},
+  {name:pwUser,hash:await hash(password),role:'Viewer',printers:[id],groups:[],commands:[]}
+ ]}))
  const proc=spawn(process.execPath,['apps/central.js'],{stdio:'inherit',env:{...process.env,FARM_REVISION:sha,FARM_CONFIG:config,WEB_PORT:'19770',EDGE_PORT:'19771',BIND_HOST:'127.0.0.1',DATABASE_URL:process.env.TEST_DB}})
  let socket
  try{
@@ -38,6 +42,9 @@ test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!proces
   assert.deepEqual(await (await fetch(url+'/api/session',{headers})).json(),{name:'operator',role:'Viewer',canAddPrinters:false})
   assert.equal((await fetch(enroll,{headers})).status,403)
   assert.equal((await post(enroll,headers,{id:staged.id})).status,403)
+  assert.equal((await post(url+'/api/printers',headers,{name:'Viewer Try',model:'A1'})).status,403)
+  assert.equal((await post(url+'/api/printers/update',headers,{id,name:'No'})).status,403)
+  assert.equal((await post(url+'/api/printers/delete',headers,{id})).status,403)
   const reply=await fetch('http://127.0.0.1:19771/ingest',{method:'POST',headers:{authorization:'Bearer '+key,'X-Farm-Revision':sha,'X-Farm-Pending':'1'},body:JSON.stringify([{uuid:randomUUID(),point:{id,state:'PRINTING',at:Date.now()}}])})
   assert.equal(reply.status,200)
   assert.equal((await (await fetch(url+'/api/printers',{headers})).json())[0].state,'PRINTING')
@@ -57,6 +64,39 @@ test('isolated central: HTTP, auth, private ingestion, ws, logout',{skip:!proces
   assert.equal(printers.find(p=>p.id===staged.id).state,'UNKNOWN')
   assert.equal(printers.find(p=>p.id===staged.id).capabilities.startPrint,'unverified')
   assert.equal((await (await fetch(url+'/api/printers',{headers})).json()).some(p=>p.id===staged.id),false)
+
+  // Manual dashboard printer CRUD & LAN secret boundary
+  assert.equal((await post(url+'/api/printers',privileged,{name:'Bad',model:'A1',host:'192.168.1.9'})).status,400)
+  const manualId='manual-'+id
+  const createdRes=await post(url+'/api/printers',privileged,{id:manualId,name:'Manual Pro',model:'Creator 5 Pro',group:'Zone A',camera:true})
+  assert.equal(createdRes.status,201)
+  assert.equal((await post(url+'/api/printers',privileged,{id:manualId,name:'Manual Dup',model:'Creator 5 Pro'})).status,409)
+  assert.equal((await post(url+'/api/printers/update',privileged,{id,name:'Static Nope',group:'',camera:false})).status,409)
+  const updatedRes=await post(url+'/api/printers/update',privileged,{id:manualId,name:'Manual Pro V2',group:'Zone B',camera:false})
+  assert.equal(updatedRes.status,200)
+  const afterUpdate=await (await fetch(url+'/api/printers',{headers:privileged})).json()
+  assert.equal(afterUpdate.find(p=>p.id===manualId).name,'Manual Pro V2')
+  assert.equal(afterUpdate.find(p=>p.id===manualId).cameraEnabled,false)
+  assert.equal((await post(url+'/api/printers/delete',privileged,{id})).status,409)
+  assert.equal((await post(url+'/api/printers/delete',privileged,{id:manualId})).status,200)
+  const afterDelete=await (await fetch(url+'/api/printers',{headers:privileged})).json()
+  assert.equal(afterDelete.some(p=>p.id===manualId),false)
+
+  // Password change flow (unique test user so DB stays clean across runs)
+  const pwLogin=await post(url+'/api/login',headers,{name:pwUser,password})
+  assert.equal(pwLogin.status,200)
+  const pwHeaders={...headers,cookie:pwLogin.headers.get('set-cookie').split(';')[0]}
+  assert.equal((await post(url+'/api/account/password',pwHeaders,{currentPassword:password,newPassword:'12345'})).status,400)
+  assert.equal((await post(url+'/api/account/password',pwHeaders,{currentPassword:password,newPassword:password})).status,400)
+  assert.equal((await post(url+'/api/account/password',pwHeaders,{currentPassword:'wrong-pass',newPassword:'Next77!'})).status,401)
+  const pwChanged=await post(url+'/api/account/password',pwHeaders,{currentPassword:password,newPassword:'Next77!'})
+  assert.equal(pwChanged.status,200)
+  const rotatedHeaders={...headers,cookie:pwChanged.headers.get('set-cookie').split(';')[0]}
+  assert.equal((await fetch(url+'/api/session',{headers:pwHeaders})).status,401)
+  assert.equal((await fetch(url+'/api/session',{headers:rotatedHeaders})).status,200)
+  assert.equal((await post(url+'/api/login',headers,{name:pwUser,password})).status,401)
+  assert.equal((await post(url+'/api/login',headers,{name:pwUser,password:'Next77!'})).status,200)
+
   const status=await (await fetch(url+'/api/system/gateway',{headers:privileged})).json()
   assert.equal(status.aligned,true)
   assert.equal(status.reporting,1)

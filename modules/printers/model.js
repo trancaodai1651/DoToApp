@@ -1,5 +1,6 @@
 export const states = 'UNKNOWN OFFLINE IDLE PREPARING HEATING CALIBRATING PRINTING PAUSED FAILED CANCELLED COMPLETED MAINTENANCE'.split(' ')
 export const models = ['A1','Creator 5','Creator 5 Pro']
+export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName']
 export const actions = ['startPrint','pausePrint','resumePrint','cancelPrint','skipObjects','setLight','setPrintSpeed','uploadFile']
 export function capabilities(sim = false) {
   return Object.fromEntries(actions.map(k=>[k,sim && ['pausePrint','resumePrint','cancelPrint','skipObjects'].includes(k)?'supported':'unverified']))
@@ -33,10 +34,26 @@ export function check(user,p,c,now) {
 export function clean(value) {
   return typeof value==='string' ? value.replace(/[\x00-\x1f]/g,'').slice(0,120) : ''
 }
+export function hasLanSecretFields(device) {
+  return !!device&&typeof device==='object'&&LAN_SECRET_FIELDS.some(k=>k in device)
+}
+export function slugifyPrinterId(name) {
+  return clean(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48)
+}
 export function enrollmentMetadata(device) {
   const name=clean(device?.name).trim()
   if(typeof device?.id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(device.id)||!models.includes(device.model)||!name)throw Error('Invalid enrollment metadata')
   return {id:device.id,name,model:device.model,group:clean(device.group).trim(),camera:device.camera===true&&device.model!=='A1'}
+}
+export function printerMetadata(device,{allowEmptyId=false}={}) {
+  if(!device||typeof device!=='object')throw Error('Invalid printer metadata')
+  if(hasLanSecretFields(device))throw Error('LAN_SECRETS_FORBIDDEN')
+  const name=clean(device.name).trim()
+  const rawId=typeof device.id==='string'?device.id.trim():''
+  const id=rawId||(allowEmptyId?slugifyPrinterId(name):'')
+  if(!id||!/^[a-z0-9_-]{1,48}$/.test(id)||!models.includes(device.model)||!name)throw Error('Invalid printer metadata')
+  return {id,name,model:device.model,group:clean(device.group).trim(),camera:device.camera===true&&device.model!=='A1'}
 }
 export function number(value) {
   return typeof value==='number' && Number.isFinite(value) ? value : null

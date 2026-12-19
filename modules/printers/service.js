@@ -1,5 +1,5 @@
 import {acceptFrame,currentFrame} from '../camera/frames.js'
-import {allowed,capabilities,enrollmentMetadata,fresh,states,clean,number} from './model.js'
+import {allowed,capabilities,enrollmentMetadata,fresh,hasLanSecretFields,printerMetadata,states,clean,number} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
@@ -48,15 +48,66 @@ export class Farm {
     const gatewayReady=now<this.inventoryUntil
     return {gatewayReady,devices:gatewayReady?[...this.offered.values()].filter(d=>!this.devices.has(d.id)):[]}
   }
-  async enroll(id,actor,now=Date.now()) {
+  async enroll(id,actor,now=Date.now(),overrides=null) {
+    if(overrides&&hasLanSecretFields(overrides))throw Error('LAN_SECRETS_FORBIDDEN')
     if(this.enrolled.has(id))return true
     const d=this.offered.get(id)
     if(!d||this.devices.has(id)||now>=this.inventoryUntil)return false
-    const saved=await this.repo.enroll(d,actor)
+    const customName=typeof overrides?.name==='string'?clean(overrides.name).trim():''
+    const customGroup=typeof overrides?.group==='string'?clean(overrides.group).trim():null
+    const customCamera=typeof overrides?.camera==='boolean'?overrides.camera:d.camera
+    const candidate={
+      id:d.id,
+      name:customName||d.name,
+      model:d.model,
+      group:customGroup!==null?customGroup:d.group,
+      camera:customCamera===true&&d.model!=='A1'
+    }
+    const saved=await this.repo.enroll(candidate,actor)
     if(!saved)return false
     this.devices.set(id,saved)
     this.enrolled.add(id)
     return true
+  }
+  async create(input,actor) {
+    const metadata=printerMetadata(input,{allowEmptyId:true})
+    if(this.devices.has(metadata.id))return {ok:false,error:'PRINTER_EXISTS'}
+    const saved=await this.repo.create(metadata,actor)
+    if(!saved)return {ok:false,error:'PRINTER_EXISTS'}
+    this.devices.set(saved.id,saved)
+    this.enrolled.add(saved.id)
+    return {ok:true,printer:saved}
+  }
+  async update(input,actor) {
+    if(!input||typeof input!=='object')throw Error('Invalid printer metadata')
+    if(hasLanSecretFields(input))throw Error('LAN_SECRETS_FORBIDDEN')
+    const id=typeof input.id==='string'?input.id.trim():''
+    if(!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
+    const existing=this.devices.get(id)
+    if(!existing)return {ok:false,error:'NOT_FOUND'}
+    if(!this.enrolled.has(id))return {ok:false,error:'CONFIG_MANAGED'}
+    const name=clean(input.name).trim()
+    if(!name)throw Error('Invalid printer metadata')
+    const group=clean(input.group).trim()
+    const camera=input.camera===true&&existing.model!=='A1'
+    const updated=await this.repo.update({id,name,group,camera},actor)
+    if(!updated)return {ok:false,error:'NOT_FOUND'}
+    this.devices.set(id,updated)
+    if(!updated.camera){this.wanted.delete(id);this.frames.delete(id)}
+    return {ok:true,printer:updated}
+  }
+  async remove(id,actor) {
+    if(typeof id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
+    if(!this.devices.has(id))return {ok:false,error:'NOT_FOUND'}
+    if(!this.enrolled.has(id))return {ok:false,error:'CONFIG_MANAGED'}
+    const removed=await this.repo.remove(id,actor)
+    if(!removed)return {ok:false,error:'NOT_FOUND'}
+    this.devices.delete(id)
+    this.enrolled.delete(id)
+    this.samples.delete(id)
+    this.wanted.delete(id)
+    this.frames.delete(id)
+    return {ok:true}
   }
   list(user,now=Date.now()){
     const rows=[]
@@ -64,6 +115,7 @@ export class Farm {
       if(!allowed(user,d,'read'))continue
       const p=this.samples.get(d.id)
       rows.push({...p?fresh(p,now):{state:'UNKNOWN',at:null},id:d.id,name:d.name,model:d.model,group:d.group||'',
+        managed:this.enrolled.has(d.id),cameraEnabled:!!(d.camera&&d.model!=='A1'),
         camera:!!(d.camera&&d.model!=='A1'&&allowed(user,d,'camera')),capabilities:capabilities()})
     }
     return rows

@@ -1,27 +1,329 @@
 <!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#104738"><title>DoTo · Print Farm</title><link rel="stylesheet" href="/style.css"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg"></head>
-<body><header><img src="/icon.svg" width="38" alt=""><strong>DoTo <span>Print Farm</span></strong><div class="space"></div><button id="language">EN</button><button id="theme" aria-label="Giao diện">◐</button><button id="production" hidden data-t="production"></button><button id="account" hidden data-t="account"></button></header>
-<main><form id="login" hidden><h1 data-t="login"></h1><label><span data-t="account"></span><input name="name" autocomplete="username" required></label><label><span data-t="password"></span><input type="password" name="password" autocomplete="current-password" required></label><button class="primary" data-t="login"></button><aside role="alert"></aside></form>
-<section id="workspace" hidden>
-<div class="line workspace-heading"><h1 data-t="title"></h1><span id="connection" role="status"></span><button id="add-printer" class="primary" hidden data-t="addPrinter"></button></div>
-<div id="stats"></div>
-<div class="line controls"><input type="search" id="search"><select id="brand" aria-label="Model"></select><select id="state" aria-label="Status"></select><button id="layout"></button><button id="wall">Camera</button><select id="size" aria-label="Camera layout" hidden><option>1</option><option>2</option><option selected>4</option><option>6</option><option>9</option><option>12</option><option>16</option></select><button id="next" hidden>→</button><button id="full" aria-label="Fullscreen">⛶</button></div>
-<div id="cards"></div><p id="empty"></p></section>
-<dialog id="account-dialog" aria-labelledby="account-heading">
-<div class="line dialog-heading"><h2 id="account-heading" data-t="account"></h2><button id="account-close" data-t="close"></button></div>
-<p id="active-account"></p>
-<div class="line"><button id="switch-account" class="primary" data-t="switchAccount"></button><button id="out" data-t="logout"></button></div>
-<p id="account-status" role="status"></p>
-</dialog>
-<dialog id="enrollment" aria-labelledby="enrollment-heading">
-<div class="line dialog-heading"><h2 id="enrollment-heading" data-t="addPrinter"></h2><button id="enrollment-close" data-t="close"></button></div>
-<p data-t="enrollmentHelp"></p>
-<form id="enrollment-form">
-<label><span data-t="gatewayPrinter"></span><select id="enrollment-device" required></select></label>
-<div class="line"><button id="enrollment-submit" class="primary" data-t="addPrinter" disabled></button><button id="enrollment-refresh" type="button" data-t="refresh"></button></div>
-</form>
-<p id="enrollment-status" role="status"></p>
-</dialog>
-<dialog id="details"><button id="close">×</button><h2></h2><div id="info"></div><h3 data-t="history"></h3><div id="records"></div></dialog>
-<dialog id="ops"><button id="opclose">×</button><h2 data-t="production"></h2><div id="opbody"></div></dialog></main><script type="module" src="/app.js"></script></body></html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#104738">
+<title>DoTo · Print Farm</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="/icon.svg" width="36" height="36" alt="">
+    <div class="brand-text">
+      <strong>DoTo <span>Print Farm</span></strong>
+      <small data-t="brandSub"></small>
+    </div>
+  </div>
+  <div class="space"></div>
+  <div class="topbar-actions">
+    <span id="gateway-pill" class="pill pill-muted" hidden role="status"></span>
+    <button id="production" class="btn-ghost" hidden data-t="production"></button>
+    <button id="account" class="btn-account" hidden>
+      <span id="account-avatar" class="avatar" aria-hidden="true"></span>
+      <span id="account-label"></span>
+    </button>
+    <div class="icon-group">
+      <button id="language" class="btn-icon" aria-label="Language">EN</button>
+      <button id="theme" class="btn-icon" aria-label="Giao diện">◐</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <form id="login" class="auth-card" hidden>
+    <div class="auth-header">
+      <img src="/icon.svg" width="48" height="48" alt="">
+      <div>
+        <h1 data-t="login"></h1>
+        <p class="muted" data-t="loginSubtitle"></p>
+      </div>
+    </div>
+    <label class="field">
+      <span data-t="account"></span>
+      <input name="name" autocomplete="username" required>
+    </label>
+    <label class="field">
+      <span data-t="password"></span>
+      <div class="password-wrap">
+        <input id="login-password" type="password" name="password" autocomplete="current-password" required>
+        <button type="button" class="btn-eye" data-toggle-for="login-password" aria-label="Toggle password">👁</button>
+      </div>
+    </label>
+    <button id="login-submit" class="primary btn-block" data-t="login"></button>
+    <aside class="alert" role="alert"></aside>
+  </form>
+
+  <section id="workspace" hidden>
+    <div class="workspace-heading">
+      <div class="heading-left">
+        <h1 data-t="title"></h1>
+        <span id="connection" class="status-pill" role="status"></span>
+      </div>
+      <div class="heading-actions">
+        <button id="add-printer" class="primary" hidden>
+          <span aria-hidden="true">＋</span>
+          <span data-t="addPrinter"></span>
+        </button>
+      </div>
+    </div>
+
+    <div id="stats" class="kpi-grid" role="group" aria-label="Status overview"></div>
+
+    <div class="toolbar">
+      <div class="search-box">
+        <span class="search-icon" aria-hidden="true">⌕</span>
+        <input type="search" id="search" autocomplete="off">
+        <button type="button" id="search-clear" class="btn-clear" hidden aria-label="Clear search">×</button>
+      </div>
+      <div class="filter-group">
+        <select id="group" aria-label="Group"></select>
+        <select id="brand" aria-label="Model"></select>
+        <select id="state" aria-label="Status"></select>
+        <button type="button" id="reset-filters" class="btn-ghost" hidden data-t="resetFilters"></button>
+      </div>
+      <div class="view-group">
+        <button type="button" id="layout"></button>
+        <button type="button" id="wall">Camera</button>
+        <select id="size" aria-label="Camera layout" hidden>
+          <option>1</option>
+          <option>2</option>
+          <option selected>4</option>
+          <option>6</option>
+          <option>9</option>
+          <option>12</option>
+          <option>16</option>
+        </select>
+        <button type="button" id="prev" hidden aria-label="Previous page">←</button>
+        <span id="page-indicator" class="page-indicator" hidden></span>
+        <button type="button" id="next" hidden aria-label="Next page">→</button>
+        <button type="button" id="full" class="btn-icon" aria-label="Fullscreen">⛶</button>
+      </div>
+    </div>
+
+    <div id="cards" class="printer-grid"></div>
+    <div id="empty" class="empty-state" hidden></div>
+  </section>
+
+  <dialog id="account-dialog" aria-labelledby="account-heading">
+    <div class="dialog-heading">
+      <div>
+        <h2 id="account-heading" data-t="account"></h2>
+        <p id="active-account" class="muted"></p>
+      </div>
+      <button type="button" id="account-close" class="btn-close" aria-label="Close">×</button>
+    </div>
+
+    <div class="dialog-section">
+      <h3 data-t="changePassword"></h3>
+      <p class="helper-text" data-t="changePasswordHelp"></p>
+      <form id="password-form" class="inline-form">
+        <label class="field">
+          <span data-t="currentPassword"></span>
+          <div class="password-wrap">
+            <input id="pwd-current" type="password" name="currentPassword" autocomplete="current-password" required>
+            <button type="button" class="btn-eye" data-toggle-for="pwd-current" aria-label="Toggle password">👁</button>
+          </div>
+        </label>
+        <label class="field">
+          <span data-t="newPassword"></span>
+          <div class="password-wrap">
+            <input id="pwd-new" type="password" name="newPassword" autocomplete="new-password" minlength="6" maxlength="256" required>
+            <button type="button" class="btn-eye" data-toggle-for="pwd-new" aria-label="Toggle password">👁</button>
+          </div>
+          <small id="pwd-strength" class="strength-hint"></small>
+        </label>
+        <label class="field">
+          <span data-t="confirmPassword"></span>
+          <div class="password-wrap">
+            <input id="pwd-confirm" type="password" name="confirmPassword" autocomplete="new-password" minlength="6" maxlength="256" required>
+            <button type="button" class="btn-eye" data-toggle-for="pwd-confirm" aria-label="Toggle password">👁</button>
+          </div>
+        </label>
+        <div class="form-actions">
+          <button id="pwd-submit" class="primary" data-t="updatePassword"></button>
+        </div>
+        <p id="password-status" class="status-banner" role="status"></p>
+      </form>
+    </div>
+
+    <div class="dialog-footer">
+      <button type="button" id="switch-account" class="btn-secondary" data-t="switchAccount"></button>
+      <button type="button" id="out" class="btn-danger-outline" data-t="logout"></button>
+    </div>
+    <p id="account-status" class="status-banner" role="status"></p>
+  </dialog>
+
+  <dialog id="enrollment" aria-labelledby="enrollment-heading">
+    <div class="dialog-heading">
+      <div>
+        <h2 id="enrollment-heading" data-t="addPrinter"></h2>
+        <p class="muted" data-t="addPrinterSubtitle"></p>
+      </div>
+      <button type="button" id="enrollment-close" class="btn-close" aria-label="Close">×</button>
+    </div>
+
+    <div class="tab-bar" role="tablist">
+      <button type="button" id="tab-gateway" class="tab active" role="tab" aria-selected="true" data-t="tabGateway"></button>
+      <button type="button" id="tab-manual" class="tab" role="tab" aria-selected="false" data-t="tabManual"></button>
+    </div>
+
+    <div id="panel-gateway" class="tab-panel">
+      <p class="helper-text" data-t="enrollmentHelp"></p>
+      <div id="gateway-cards" class="staged-list"></div>
+      <form id="enrollment-form" class="inline-form">
+        <label class="field">
+          <span data-t="gatewayPrinter"></span>
+          <select id="enrollment-device" required></select>
+        </label>
+        <div id="enrollment-customize" class="grid-two" hidden>
+          <label class="field">
+            <span data-t="printerName"></span>
+            <input id="enrollment-name" type="text" maxlength="120">
+          </label>
+          <label class="field">
+            <span data-t="printerGroup"></span>
+            <input id="enrollment-group" type="text" maxlength="120" list="group-suggestions">
+          </label>
+        </div>
+        <label id="enrollment-camera-wrap" class="checkbox-field" hidden>
+          <input id="enrollment-camera" type="checkbox">
+          <span data-t="cameraOption"></span>
+        </label>
+        <div class="form-actions">
+          <button id="enrollment-submit" class="primary" data-t="confirmAdd" disabled></button>
+          <button id="enrollment-refresh" type="button" data-t="refresh"></button>
+        </div>
+      </form>
+      <p id="enrollment-status" class="status-banner" role="status"></p>
+    </div>
+
+    <div id="panel-manual" class="tab-panel" hidden>
+      <p class="helper-text" data-t="manualHelp"></p>
+      <form id="manual-form" class="inline-form">
+        <div class="grid-two">
+          <label class="field">
+            <span data-t="printerName"></span>
+            <input id="manual-name" name="name" type="text" maxlength="120" required>
+          </label>
+          <label class="field">
+            <span data-t="printerId"></span>
+            <input id="manual-id" name="id" type="text" maxlength="48" pattern="[a-z0-9_\-]{1,48}">
+            <small class="field-hint" data-t="printerIdHint"></small>
+          </label>
+        </div>
+        <div class="grid-two">
+          <label class="field">
+            <span data-t="brand"></span>
+            <select id="manual-model" name="model" required>
+              <option value="Creator 5 Pro">Flashforge Creator 5 Pro</option>
+              <option value="Creator 5">Flashforge Creator 5</option>
+              <option value="A1">Bambu Lab A1</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-t="printerGroup"></span>
+            <input id="manual-group" name="group" type="text" maxlength="120" list="group-suggestions">
+          </label>
+        </div>
+        <label class="checkbox-field">
+          <input id="manual-camera" name="camera" type="checkbox">
+          <span id="manual-camera-label" data-t="cameraOption"></span>
+        </label>
+        <p class="security-note" data-t="lanSecurityNote"></p>
+        <div class="form-actions">
+          <button id="manual-submit" class="primary" data-t="createPrinter"></button>
+        </div>
+      </form>
+      <p id="manual-status" class="status-banner" role="status"></p>
+      <div id="manual-snippet-box" class="snippet-box" hidden>
+        <div class="snippet-header">
+          <strong data-t="gatewaySnippetTitle"></strong>
+          <button type="button" id="copy-manual-snippet" class="btn-ghost" data-t="copyJson"></button>
+        </div>
+        <pre id="manual-snippet"></pre>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="printer-editor" aria-labelledby="editor-heading">
+    <div class="dialog-heading">
+      <div>
+        <h2 id="editor-heading" data-t="editPrinter"></h2>
+        <p id="editor-meta" class="muted"></p>
+      </div>
+      <button type="button" id="editor-close" class="btn-close" aria-label="Close">×</button>
+    </div>
+    <form id="editor-form" class="inline-form">
+      <div class="grid-two">
+        <label class="field">
+          <span data-t="printerName"></span>
+          <input id="editor-name" name="name" type="text" maxlength="120" required>
+        </label>
+        <label class="field">
+          <span data-t="printerGroup"></span>
+          <input id="editor-group" name="group" type="text" maxlength="120" list="group-suggestions">
+        </label>
+      </div>
+      <label class="checkbox-field">
+        <input id="editor-camera" name="camera" type="checkbox">
+        <span id="editor-camera-label" data-t="cameraOption"></span>
+      </label>
+      <div class="form-actions">
+        <button id="editor-save" class="primary" data-t="save"></button>
+      </div>
+    </form>
+    <p id="editor-status" class="status-banner" role="status"></p>
+    <div class="snippet-box">
+      <div class="snippet-header">
+        <strong data-t="gatewaySnippetTitle"></strong>
+        <button type="button" id="copy-editor-snippet" class="btn-ghost" data-t="copyJson"></button>
+      </div>
+      <pre id="editor-snippet"></pre>
+    </div>
+    <div class="danger-zone">
+      <div>
+        <strong data-t="archivePrinter"></strong>
+        <p class="helper-text" data-t="archiveHelp"></p>
+      </div>
+      <div class="danger-actions">
+        <button type="button" id="editor-delete" class="btn-danger-outline" data-t="removePrinter"></button>
+        <button type="button" id="editor-delete-confirm" class="btn-danger" hidden data-t="confirmRemove"></button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="details" aria-labelledby="details-title">
+    <div class="dialog-heading">
+      <div class="detail-title-wrap">
+        <h2 id="details-title"></h2>
+        <span id="details-badge" class="tag"></span>
+      </div>
+      <div class="heading-actions">
+        <button type="button" id="details-edit" class="btn-ghost" hidden data-t="edit"></button>
+        <button type="button" id="close" class="btn-close" aria-label="Close">×</button>
+      </div>
+    </div>
+    <div id="details-camera" class="detail-camera" hidden></div>
+    <div id="info"></div>
+    <h3 data-t="history"></h3>
+    <div id="records"></div>
+  </dialog>
+
+  <dialog id="ops" aria-labelledby="ops-title">
+    <div class="dialog-heading">
+      <h2 id="ops-title" data-t="production"></h2>
+      <button type="button" id="opclose" class="btn-close" aria-label="Close">×</button>
+    </div>
+    <div id="opbody"></div>
+  </dialog>
+</main>
+
+<datalist id="group-suggestions"></datalist>
+<div id="toasts" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
