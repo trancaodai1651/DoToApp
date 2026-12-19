@@ -30,6 +30,31 @@ $sshPath = (Get-Command ssh.exe -CommandType Application).Source
 $tsPath = (Get-Command tailscale.exe -CommandType Application).Source
 $state = & $tsPath status --json | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $state.BackendState -ne 'Running') { throw 'Start Tailscale first' }
+# Use single-quoted format strings for Bash substitutions. PowerShell must
+# preserve the literal $(...) until the command reaches the remote shell.
+function New-DotoHostProbe {
+    param([string]$Name)
+    'test x$(hostname -s) = x{0} && hostname && uptime' -f $Name
+}
+function New-DotoBootstrapCommand {
+    param([string]$Role,[string]$Operation,[string]$ToolsSha,[string]$Repository,[string]$Flags)
+    $dir = "/opt/doto-print-farm-tools/$ToolsSha"
+    $script = "scripts/bootstrap/install-doto$Role.sh"
+    $command = @(
+        'set -eu',
+        'umask 077',
+        ('test x$(hostname -s) = xdotoaicloud{0}' -f $Role),
+        "if ! command -v git >/dev/null; then apt-get update && apt-get install --no-remove -y git ca-certificates; fi",
+        "if ! test -d $dir; then git clone -q --no-checkout $Repository $dir && git -C $dir checkout -q --detach $ToolsSha; fi",
+        "cd $dir",
+        ('test x$(git remote get-url origin) = x{0}' -f $Repository),
+        ('test x$(git rev-parse HEAD) = x{0}' -f $ToolsSha),
+        'test 0 = $(git status --porcelain --ignored | wc -l)',
+        "exec bash $script $Operation $Flags"
+    ) -join '; '
+    return "sudo -H bash -c '$command'"
+}
+
 $targets = @{}
 $roles = @('01','02')
 if ($Server -ne 'All') { $roles = @($Server) }
@@ -42,31 +67,19 @@ foreach ($id in $roles) {
     if ($addresses.Count -ne 1) { throw "No Tailscale IPv4 for $name" }
     $targets[$id] = @('-o','ConnectTimeout=12','-o','StrictHostKeyChecking=yes','-o',"HostKeyAlias=$name","trancaodai@$($addresses[0])")
     $arguments = $targets[$id]
-    & $sshPath @arguments "test x`(hostname -s) = x$name && hostname && uptime"
+    $probe = New-DotoHostProbe -Name $name
+    & $sshPath @arguments $probe
     if ($LASTEXITCODE -ne 0) { throw "SSH or hostname failed for $name. Check the host key and login." }
 }
 function Invoke-DotoFarm {
     param([string]$Role,[string]$Operation)
     $arguments = $targets[$Role]
-    $dir = "/opt/doto-print-farm-tools/$tools"
     $flags = "--sha $Sha --tag $Tag --proxy $ProxyPort --edge $EdgePort"
     if ($Operation -eq 'rollback') { $flags += ' --schema-compatible' }
     if ($Operation -eq 'verify-public') { $Operation = 'verify'; $flags += ' --public' }
-    $script = "scripts/bootstrap/install-doto$Role.sh"
-    $command = @(
-        'set -eu',
-        'umask 077',
-        "test x`(hostname -s) = xdotoaicloud$Role",
-        "if ! command -v git >/dev/null; then apt-get update && apt-get install --no-remove -y git ca-certificates; fi",
-        "if ! test -d $dir; then git clone -q --no-checkout $repo $dir && git -C $dir checkout -q --detach $tools; fi",
-        "cd $dir",
-        "test x`(git remote get-url origin) = x$repo",
-        "test x`(git rev-parse HEAD) = x$tools",
-        'test 0 = $(git status --porcelain --ignored | wc -l)',
-        "exec bash $script $Operation $flags"
-    ) -join '; '
+    $command = New-DotoBootstrapCommand -Role $Role -Operation $Operation -ToolsSha $tools -Repository $repo -Flags $flags
     Write-Host "[$Role] $Operation"
-    & $sshPath -tt @arguments "sudo -H bash -c '$command'"
+    & $sshPath -tt @arguments $command
     if ($LASTEXITCODE -ne 0) { throw "Stopped on $Role during $Operation. Review health and deployment history." }
 }
 function Test-DotoAccess {
