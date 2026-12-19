@@ -1,5 +1,9 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kết quả CI DashboardOnly — 20/12/2026
+
+[CI 50529998653](https://github.com/trancaodai1651/DoToApp/actions/runs/50529998653) đạt trên SHA công cụ `76f9746a99ee90598d7048078e0926f7c5f333f2`: Node v24.24.0, 24/24 test, 0 lỗi, 0 bỏ qua với DB PostgreSQL thử chuyên dụng; bootstrap Ubuntu/pwsh, Cloudflare mock, PowerShell 5.1, Compose/image và phục hồi đều đạt. Chưa dùng hạ tầng thật; chưa xác minh public DNS/TLS/login. Dùng đúng SHA công cụ đã kiểm thử và giữ SHA ứng dụng.
+
 ## Kiểm tra ứng viên DashboardOnly — 20/12/2026
 
 - Windows: parse Python của farm.py, cf.py và bootstrap.py đạt; parse PowerShell đạt; hai tổ hợp DashboardOnly không hợp lệ bị chặn. `git diff --check` đạt.
