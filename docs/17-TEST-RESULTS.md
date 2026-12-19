@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Interrupted initial deployment recovery
+
+Fixed a Python name collision between the local HTTP helper and the http.client module, which could interrupt activation after containers started. The recovery path accepts an interrupted initial install only with a trusted prepare/apply receipt, matching pinned checkout, protected prepared config, exact expected project services, images and mounts, and successful full verification. It validates the database/SQLite backup and checksum before activating current. It never deletes or recreates volumes for this recovery. An identical active release is verified without rebuilding. Unexpected or incomplete inventory still stops for inspection.
+
+[CI 50527620027](https://github.com/trancaodai1651/DoToApp/actions/runs/50527620027) passed 24/24 Node tests, Windows PowerShell, the recovery receipt/inventory/health guards, and a hosted-runner disposable Compose stack with Central/PostgreSQL/Nginx, HTTP authorization checks, database dump and checksum. The prior CI reproduced the HTTP helper collision (AttributeError). The corrected tool commit is `8a0631635e92449d093e19c09131b40c98779c3f`. The application release SHA is unchanged. This is test evidence only; production activation must be verified separately.
+
 ## Tự động quản lý thông tin xác thực
 
 Bộ cài [de78b8e](https://github.com/trancaodai1651/DoToApp/commit/de78b8e4ba6df9f5ed2d74097b18f9f62a9b9f95) tự sinh hai bí mật ngẫu nhiên độc lập và lưu bằng DPAPI tại thư mục ứng dụng trong LocalAppData của tài khoản Windows. Chỉ truyền nội dung qua stdin SSH tới tệp tmpfs mode 0600, kiểm tra owner và xóa khi đọc, không đưa vào đối số lệnh. Máy 02 chỉ nhận khóa ghép nối. Máy 01 nhận thêm mật khẩu dashboard ngẫu nhiên, DB password vẫn sinh tại server. Cấu hình cũ chỉ được tái sử dụng nếu khớp thông tin xác thực. Không thay mật khẩu cũ tự động. Lệnh DashboardPassword chép mật khẩu đã lưu vào clipboard cục bộ, không cần SSH. Lưu vào trình quản lý mật khẩu sau lần đăng nhập đầu, xóa clipboard sau sử dụng. Vault DPAPI gắn với tài khoản và máy Windows, không xóa khi cài lại. Không thay đổi chương trình, chính sách xác thực hoặc SHA ứng dụng đã phát hành.

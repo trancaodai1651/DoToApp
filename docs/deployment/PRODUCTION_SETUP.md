@@ -1,6 +1,6 @@
 # Cài DotoApp trên hai máy Ubuntu
 
-Trạng thái bàn giao ngày 20/12/2026 là **chưa triển khai**. Không dùng kết quả CI để xác nhận máy thật. Mã ứng dụng `v0.1.1-rc.1` cố định tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Bộ cài độc lập tại `de78b8e4ba6df9f5ed2d74097b18f9f62a9b9f95`. Git clone từng máy, kiểm tra tag và job verify thành công trước dry run.
+Trạng thái bàn giao ngày 20/12/2026 là **chưa triển khai**. Không dùng kết quả CI để xác nhận máy thật. Mã ứng dụng `v0.1.1-rc.1` cố định tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Bộ cài độc lập tại `8a0631635e92449d093e19c09131b40c98779c3f`. Git clone từng máy, kiểm tra tag và job verify thành công trước dry run.
 
 | Máy | Thành phần | Vùng truy cập |
 |---|---|---|
