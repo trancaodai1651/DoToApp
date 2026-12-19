@@ -360,15 +360,15 @@ def deploy(opt):
         check(not os.path.lexists(LIVE) or LIVE.is_symlink(),'Unmanaged current directory')
         if not LIVE.is_symlink():
             check(not (BASE/'shared').is_dir() or not any((BASE/'shared').iterdir()),'Review existing shared data')
-        if not LIVE.is_symlink():
-            snapshot()
+        if LIVE.is_symlink():
+            check(subprocess.call(['systemctl','is-active','--quiet','docker'])==0,'Review inactive Docker before update')
+        snapshot()
         dependencies()
         if not LIVE.is_symlink():
             label='label=com.docker.compose.project=doto-farm-'+role
             check(not out('docker','ps','-aq','--filter',label) and not out('docker','volume','ls','-q','--filter',label)
                   and not any(v.startswith('doto-farm-'+role+'_') for v in out('docker','volume','ls','-q').splitlines()),
                   'Unmanaged containers or volumes. Inspect and back up first.')
-        snapshot()
         root = checkout(opt.sha,opt.tag)
         stage = configure(root,name,ip,opt)
         ops(root,'preflight',env=stage)

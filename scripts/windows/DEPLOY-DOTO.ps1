@@ -36,7 +36,7 @@ if ($Server -ne 'All') { $roles = @($Server) }
 if ($Action -like 'Tunnel*') { $roles = @('01') }
 foreach ($id in $roles) {
     $name = "dotoaicloud$id"
-    $peers = @($state.Peer.PSObject.Properties.Value | Where-Object { $_.HostName -ceq $name })
+    $peers = @($state.Peer.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $_.HostName -ceq $name })
     if ($peers.Count -ne 1 -or !$peers[0].Online) { throw "Missing, ambiguous or offline peer $name" }
     $addresses = @($peers[0].TailscaleIPs | Where-Object { $_ -match '^100\.\d{1,3}\.\d{1,3}\.\d{1,3}$' })
     if ($addresses.Count -ne 1) { throw "No Tailscale IPv4 for $name" }

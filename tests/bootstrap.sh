@@ -16,5 +16,7 @@ foreach ($argsCase in @(@{Action="Update"},@{Action="Rollback"},@{Action="Instal
     try { & $path @argsCase; throw "Did not reject" } catch {
         if ($_.Exception.Message -notmatch "Specify -Tag|Supply previous|paired changes|only allowed") { throw }
     }
-}'
-echo 'PowerShell parsed and rejected unsafe parameter combinations'
+    Write-Host ("Guard OK: " + $argsCase.Action)
+}
+Write-Host "PowerShell parsed and rejected unsafe parameter combinations"
+exit 0'
