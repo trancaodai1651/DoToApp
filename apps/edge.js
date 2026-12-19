@@ -1,0 +1,45 @@
+import {loadConfig} from '../packages/config.js'
+import {Outbox} from '../modules/printers/outbox.js'
+import {Bambu,Flashforge} from '../connectors/lan.js'
+import {CameraHub} from '../modules/camera/hub.js'
+import {mjpeg} from '../modules/camera/mjpeg.js'
+const cfg=loadConfig(true)
+const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
+const cameras=new CameraHub((id,signal)=>mjpeg(cfg.devices.find(d=>d.id===id),signal))
+const last=new Map()
+const devices=cfg.devices.map(d=>new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
+  const old=last.get(d.id)
+  if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 || JSON.stringify(p.errors)!==JSON.stringify(old.errors)){
+    box.add(p)
+    last.set(d.id,p)
+  }
+}))
+for(const d of devices) await d.connect()
+async function post(path,data,type='application/json'){
+  const r=await fetch(new URL(path,cfg.central),{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),
+    headers:{authorization:'Bearer '+cfg.key,'Content-Type':type},body:data})
+  if(!r.ok)throw Error('Central unavailable')
+  return r.json()
+}
+async function sync(){
+  let delay=2000
+  try{
+    const batch=box.batch()
+    const result=await post('/ingest',JSON.stringify(batch))
+    const sent=new Set(batch.map(x=>x.uuid))
+    box.ack(result.ids.filter(id=>sent.has(id)))
+    if(batch.length===100) delay=200
+    for(const id of result.wanted){
+      if(!cfg.devices.some(d=>d.id===id&&d.camera&&d.model!=='A1'))continue
+      const slot=cameras.watch(id)
+      if(slot.jpeg&&Date.now()-slot.at<4500&&!slot.busy&&slot.last!==slot.at) {
+        slot.busy=true
+        slot.last=slot.at
+        void post('/frame/'+id,slot.jpeg,'image/jpeg').catch(()=>{}).finally(()=>{slot.busy=false})
+      }
+    }
+  }catch{delay=8000;console.warn('Sync delayed, pending events retained')}
+  setTimeout(sync,delay)
+}
+setInterval(()=>cameras.prune(),2000)
+void sync()

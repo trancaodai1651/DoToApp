@@ -40,7 +40,7 @@ export function normalize(config,data,at) {
   const raw=a?data.gcode_state:data.status
   const label=clean(raw).toUpperCase()
   const state=({RUNNING:'PRINTING',PAUSE:'PAUSED',FINISH:'COMPLETED',COMPLETE:'COMPLETED',READY:'IDLE',PREPARE:'PREPARING',BUILDING:'PRINTING',ERROR:'FAILED',CANCEL:'CANCELLED'})[label] ?? label
-  const pc=number(a?data.mc_percent:data.progress)
+  const pc=number(a?data.mc_percent:data.printProgress)
   const eta=number(a?data.mc_remaining_time:data.estimatedTime)
   const values=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
   const errors=(a?data.hms:data.errorCode)
@@ -49,9 +49,20 @@ export function normalize(config,data,at) {
     job:clean(a?data.subtask_name:data.printFileName)||null,
     percent:pc==null||pc<0||pc>(a?100:1)?null:Math.round(pc*(a?1:100)),
     remaining:eta!=null&&eta>=0?Math.round(eta*(a?60:1)):null,
-    layer:number(a?data.layer_num:data.currentPrintLayer),layers:number(a?data.total_layer_num:data.totalPrintLayer),
+    layer:number(a?data.layer_num:data.printLayer),layers:number(a?data.total_layer_num:data.targetPrintLayer),
     nozzle:a?[number(data.nozzle_temper)]:values(data.nozzleTemps),
     targets:a?[number(data.nozzle_target_temper)]:values(data.nozzleTargetTemps),
     bed:number(a?data.bed_temper:data.platTemp),bedTarget:number(a?data.bed_target_temper:data.platTargetTemp),
-    chamber:number(a?data.chamber_temper:data.chamberTemp),errors:codes.slice(0,32)}
+    slots:slots(data,a),speed:number(a?data.spd_mag:data.currentPrintSpeed),chamber:config.model==="Creator 5"?null:number(a?data.chamber_temper:data.chamberTemp),errors:codes.slice(0,32)}
+}
+
+function slots(data,bambu){
+  const group=bambu?data.ams?.ams:data.matlStationInfo?.slotInfos
+  if(!Array.isArray(group))return []
+  const list=bambu?group.flatMap(u=>Array.isArray(u?.tray)?u.tray:[]):group
+  return list.slice(0,16).filter(Boolean).map(t=>({
+    id:clean(String((bambu?t.id:t.slotId)??'')),
+    material:clean(bambu?t.tray_type:t.materialName),
+    color:clean(bambu?t.tray_color:t.materialColor)
+  }))
 }
