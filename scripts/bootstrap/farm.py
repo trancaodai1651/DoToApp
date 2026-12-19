@@ -242,7 +242,7 @@ def cid(service):
 def bindings(service):
     return json.loads(out('docker','inspect','-f','{{json .HostConfig.PortBindings}}',cid(service))) or {}
 
-def http(port,path,expected=200,payload=None,cookie=''):
+def local_http(port,path,expected=200,payload=None,cookie=''):
     conn = http.client.HTTPConnection('127.0.0.1',port,timeout=10)
     try:
         conn.request('GET' if payload is None else 'POST',path,None if payload is None else json.dumps(payload),
@@ -277,20 +277,20 @@ if(n)process.exit(1)
           not bindings('db'),'Check published ports')
     run('docker','exec',cid('db'),'psql','-U','farm','-d','farm','-v','ON_ERROR_STOP=1','-c','SELECT 1 FROM farm.events LIMIT 0')
     run('docker','exec',cid('proxy'),'nginx','-t')
-    check(b'Print Farm' in http(port,'/')[0] and json.loads(http(port,'/health/')[0])['ok'] is True,'Bad dashboard or DB')
+    check(b'Print Farm' in local_http(port,'/')[0] and json.loads(local_http(port,'/health/')[0])['ok'] is True,'Bad dashboard or DB')
     for path in ['/api/printers','/camera/check','/api/system/gateway']:
-        http(port,path,401)
+        local_http(port,path,401)
     for path in ['/frame','/ingest']:
-        http(port,path,404)
+        local_http(port,path,404)
     if auth:
         check(sys.stdin.isatty(),'Interactive terminal required')
-        _,cookie = http(port,'/api/login',payload=dict(name='admin',password=password if password is not None else getpass.getpass('Dashboard admin password: ')))
+        _,cookie = local_http(port,'/api/login',payload=dict(name='admin',password=password if password is not None else getpass.getpass('Dashboard admin password: ')))
         check(cookie.startswith('__Host-farm='),'Login failed')
         try:
-            check(isinstance(json.loads(http(port,'/api/printers',cookie=cookie)[0]),list),'Printer API failed')
+            check(isinstance(json.loads(local_http(port,'/api/printers',cookie=cookie)[0]),list),'Printer API failed')
             previous = None
             for _ in range(16):
-                g = json.loads(http(port,'/api/system/gateway',cookie=cookie)[0])
+                g = json.loads(local_http(port,'/api/system/gateway',cookie=cookie)[0])
                 if g['aligned'] and g['connected'] and g['central']==g['edge']==root.name and g['pending']==0:
                     if previous is not None and g['received']>previous:
                         print('Authenticated gateway, fresh heartbeats:',json.dumps(g))
@@ -299,7 +299,7 @@ if(n)process.exit(1)
                 time.sleep(2)
             raise RuntimeError('No two fresh aligned heartbeats with zero pending')
         finally:
-            http(port,'/api/logout',payload={},cookie=cookie)
+            local_http(port,'/api/logout',payload={},cookie=cookie)
 
 def external():
     for path in ['/','/health/','/api/printers','/camera/check']:
