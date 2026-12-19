@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Audit','Install','Status','Update','Verify','Backup','Rollback','Logs','TunnelStatus','Tunnel')]
+    [ValidateSet('Audit','Install','Status','Update','Verify','Backup','Rollback','Logs','TunnelStatus','Tunnel','DashboardPassword')]
     [string]$Action = 'Status',
     [ValidateSet('All','01','02')][string]$Server = 'All',
     [ValidatePattern('^v\d+\.\d+\.\d+(-[a-zA-Z0-9.-]+)?$')][string]$Tag = 'v0.1.1-rc.1',
@@ -19,6 +19,40 @@ if ($Action -in 'Update','Rollback','Install' -and $Server -ne 'All') { throw 'U
 if ($Action -eq 'Update' -and !($PSBoundParameters.ContainsKey('Tag') -and $PSBoundParameters.ContainsKey('Sha'))) { throw 'Specify -Tag and -Sha for a published, tested update' }
 if ($Action -eq 'Rollback' -and (!$SchemaCompatible -or !$PSBoundParameters.ContainsKey('Sha'))) { throw 'Supply previous -Sha and -SchemaCompatible after schema review' }
 if ($Action -like 'Tunnel*' -and $Server -eq '02') { throw 'Tunnel is only allowed on 01' }
+function Get-DotoVaultSecret {
+    param([string]$VaultPath)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows DPAPI required' }
+    if (!(Test-Path -LiteralPath $VaultPath)) {
+        $parent = Split-Path -Parent $VaultPath
+        [void](New-Item -ItemType Directory -Path $parent -Force)
+        $bytes = New-Object byte[] 32
+        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+        $hex = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+        $secure = ConvertTo-SecureString -String $hex -AsPlainText -Force
+        $temp = Join-Path $parent ([Guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            $secure | Export-Clixml -LiteralPath $temp
+            [System.IO.File]::Move($temp,$VaultPath)
+        } finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
+            [Array]::Clear($bytes,0,$bytes.Length)
+        }
+    }
+    $saved = Import-Clixml -LiteralPath $VaultPath
+    if ($saved -isnot [System.Security.SecureString]) { throw 'Invalid credential vault' }
+    $hex = [System.Management.Automation.PSCredential]::new('pair',$saved).GetNetworkCredential().Password
+    if ($hex -cnotmatch '^[a-f0-9]{64}$') { throw 'Invalid credential vault key' }
+    return $hex
+}
+$vaultDirectory = Join-Path $env:LOCALAPPDATA 'DoToApp'
+if ($Action -eq 'DashboardPassword') {
+    $dashboardPath = Join-Path $vaultDirectory 'dashboard.xml'
+    if (!(Test-Path -LiteralPath $dashboardPath)) { throw 'No saved dashboard credential. Complete installation first.' }
+    Get-DotoVaultSecret -VaultPath $dashboardPath | Set-Clipboard
+    Write-Host 'Dashboard password copied. Paste only into the verified DotoApp login and clear the clipboard afterwards.'
+    return
+}
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $tools = git -C $root rev-parse --verify HEAD
 if ($LASTEXITCODE -ne 0 -or $tools -cnotmatch '^[0-9a-f]{40}$') { throw 'Run from a Git checkout of the bootstrap commit' }
@@ -55,6 +89,22 @@ function New-DotoBootstrapCommand {
     return "sudo -H bash -c '$command'"
 }
 
+# DPAPI encrypts the technical credentials for the current Windows account.
+function New-DotoSecretStageCommand {
+    param([string]$Role)
+    return ('set -eu; umask 077; test x$(hostname -s) = xdotoaicloud{0}; stage=$(mktemp /dev/shm/doto-farm-secret.XXXXXXXX); if cat > $stage; then printf %s $stage; else rm -f -- $stage; exit 1; fi' -f $Role)
+}
+function Send-DotoSecretInput {
+    param([string]$Role,[string]$Payload)
+    $arguments = $targets[$Role]
+    $stageCommand = New-DotoSecretStageCommand -Role $Role
+    $stage = $Payload | & $sshPath -T @arguments $stageCommand
+    if ($LASTEXITCODE -ne 0 -or $stage -cnotmatch '^/dev/shm/doto-farm-secret\.[a-zA-Z0-9]{8}$') {
+        throw "Secret transfer failed on $Role"
+    }
+    return $stage
+}
+
 $targets = @{}
 $roles = @('01','02')
 if ($Server -ne 'All') { $roles = @($Server) }
@@ -72,15 +122,35 @@ foreach ($id in $roles) {
     if ($LASTEXITCODE -ne 0) { throw "SSH or hostname failed for $name. Check the host key and login." }
 }
 function Invoke-DotoFarm {
-    param([string]$Role,[string]$Operation)
+    param([string]$Role,[string]$Operation,[string]$SecretFile)
     $arguments = $targets[$Role]
     $flags = "--sha $Sha --tag $Tag --proxy $ProxyPort --edge $EdgePort"
+    if ($SecretFile) {
+        if ($Operation -notin 'prepare','verify','verify-public','tunnel' -or $SecretFile -cnotmatch '^/dev/shm/doto-farm-secret\.[a-zA-Z0-9]{8}$') { throw 'Invalid pairing staged input' }
+        $flags += " --secret-file $SecretFile"
+    }
     if ($Operation -eq 'rollback') { $flags += ' --schema-compatible' }
     if ($Operation -eq 'verify-public') { $Operation = 'verify'; $flags += ' --public' }
     $command = New-DotoBootstrapCommand -Role $Role -Operation $Operation -ToolsSha $tools -Repository $repo -Flags $flags
     Write-Host "[$Role] $Operation"
     & $sshPath -tt @arguments $command
     if ($LASTEXITCODE -ne 0) { throw "Stopped on $Role during $Operation. Review health and deployment history." }
+}
+function Invoke-DotoWithVaultPassword {
+    param([string]$Role,[string]$Operation)
+    $path = Join-Path $vaultDirectory 'dashboard.xml'
+    if ($Role -ne '01' -or !(Test-Path -LiteralPath $path)) {
+        Invoke-DotoFarm $Role $Operation
+        return
+    }
+    $password = Get-DotoVaultSecret -VaultPath $path
+    $stage = Send-DotoSecretInput -Role $Role -Payload (@{dashboard=$password} | ConvertTo-Json -Compress)
+    try { Invoke-DotoFarm -Role $Role -Operation $Operation -SecretFile $stage }
+    catch {
+        $arguments = $targets[$Role]
+        & $sshPath -T @arguments "rm -f -- $stage"
+        throw
+    } finally { Remove-Variable password -ErrorAction SilentlyContinue }
 }
 function Test-DotoAccess {
     Resolve-DnsName '3d.cloud09.id.vn' -ErrorAction Stop | Select-Object Name,Type
@@ -92,25 +162,46 @@ function Test-DotoAccess {
 }
 if ($Action -in 'Install','Update') {
     foreach ($id in $roles) { Invoke-DotoFarm $id 'audit' }
-    foreach ($id in $roles) { Invoke-DotoFarm $id 'prepare' }
+    if ($Action -eq 'Install') {
+        $pairKey = Get-DotoVaultSecret -VaultPath (Join-Path $vaultDirectory 'pairing.xml')
+        $dashboardPassword = Get-DotoVaultSecret -VaultPath (Join-Path $vaultDirectory 'dashboard.xml')
+        try {
+            foreach ($id in $roles) {
+                $payload = @{pair=$pairKey}
+                if ($id -eq '01') { $payload.dashboard = $dashboardPassword }
+                $stage = Send-DotoSecretInput -Role $id -Payload ($payload | ConvertTo-Json -Compress)
+                try { Invoke-DotoFarm -Role $id -Operation 'prepare' -SecretFile $stage }
+                catch {
+                    $arguments = $targets[$id]
+                    & $sshPath -T @arguments "rm -f -- $stage"
+                    throw
+                }
+            }
+        } finally { Remove-Variable pairKey,dashboardPassword,payload -ErrorAction SilentlyContinue }
+    } else {
+        foreach ($id in $roles) { Invoke-DotoFarm $id 'prepare' }
+    }
     foreach ($id in $roles) { Invoke-DotoFarm $id 'apply' }
     Invoke-DotoFarm '02' 'verify'
     if ($Action -eq 'Install') {
-        Invoke-DotoFarm '01' 'verify'
+        Invoke-DotoWithVaultPassword '01' 'verify'
         Write-Host 'Private deployment verified. Use -Action Tunnel with scoped Cloudflare credentials.'
     } else {
-        Invoke-DotoFarm '01' 'verify-public'
+        Invoke-DotoWithVaultPassword '01' 'verify-public'
         Test-DotoAccess
     }
 } elseif ($Action -eq 'Rollback') {
     foreach ($id in $roles) { Invoke-DotoFarm $id 'backup' }
     foreach ($id in $roles) { Invoke-DotoFarm $id 'rollback' }
     Invoke-DotoFarm '02' 'verify'
-    Invoke-DotoFarm '01' 'verify-public'
+    Invoke-DotoWithVaultPassword '01' 'verify-public'
     Test-DotoAccess
 } else {
     $operation = $Action.ToLowerInvariant()
     if ($Action -eq 'TunnelStatus') { $operation = 'tunnel-status' }
-    foreach ($id in $roles) { Invoke-DotoFarm $id $operation }
+    foreach ($id in $roles) {
+        if ($operation -in 'verify','tunnel') { Invoke-DotoWithVaultPassword $id $operation }
+        else { Invoke-DotoFarm $id $operation }
+    }
     if ($Action -like 'Tunnel*' -or ($Action -eq 'Verify' -and '01' -in $roles)) { Test-DotoAccess }
 }

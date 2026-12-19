@@ -61,4 +61,46 @@ if (!edge && !await new Access(cfg.users).login('admin',process.env.TEST_PASSWOR
         opt.edge=opt.proxy
         refused(lambda:farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt))
         opt.edge=8771
-print('Bootstrap config, authentication, host and policy guards OK')
+with TemporaryDirectory() as d:
+    farm.ETC=Path(d)
+    farm.LIVE=Path(d)/'current'
+    root=Path(d)/farm.PIN
+    key=secrets.token_hex(32)
+    password=secrets.token_hex(32)
+    stage=Path(d)/'doto-farm-secret.12345678'
+    def staged(payload,role,action):
+        stage.write_text(json.dumps(payload))
+        stage.chmod(0o600)
+        got=farm.read_secret_file(stage,os.getuid(),role,action,stage.parent)
+        assert got==payload and not stage.exists()
+        return got
+    assert staged({'dashboard':password},'01','verify')['dashboard']==password
+    stage.write_text(json.dumps({'pair':key}))
+    stage.chmod(0o644)
+    refused(lambda:farm.read_secret_file(stage,os.getuid(),'02','prepare',stage.parent))
+    stage.unlink()
+    for role in ['01','02']:
+        farm.role=role
+        farm.envpath=Path(d)/('server'+role+'.env')
+        payload={'pair':key}
+        if role=='01':
+            payload['dashboard']=password
+        opt=type('Opt',(),dict(proxy=18770,edge=18771,secrets=staged(payload,role,'prepare')))()
+        with patch.object(farm,'secret',side_effect=AssertionError('Unexpected manual prompt')),patch.object(farm.os,'fchown'):
+            prepared=farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt)
+        cfg=Path(farm.envfile(prepared)['CONFIG_FILE'])
+        assert password not in cfg.read_text()
+        subprocess.run(['node','--input-type=module','-e',"""
+import {loadConfig} from './packages/config.js'
+import {Access} from './modules/access/session.js'
+const edge=process.env.ROLE==='02'
+const cfg=loadConfig(edge)
+if (cfg.key!==process.env.KEY) process.exit(1)
+if (!edge && !await new Access(cfg.users).login('admin',process.env.TEST_PASSWORD)) process.exit(1)
+"""],env={**os.environ,'FARM_CONFIG':str(cfg),'ROLE':role,'KEY':key,'TEST_PASSWORD':password},check=True)
+        before=cfg.read_bytes()
+        farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt)
+        opt.secrets=dict(payload,pair=secrets.token_hex(32))
+        refused(lambda:farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt))
+        assert cfg.read_bytes()==before
+print('Bootstrap config, authentication, staged secrets, host and policy guards OK')

@@ -6,7 +6,7 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if (@($errors).Count) { throw $errors[0] }
-foreach ($name in @('New-DotoHostProbe','New-DotoBootstrapCommand')) {
+foreach ($name in @('New-DotoHostProbe','New-DotoBootstrapCommand','Get-DotoVaultSecret','New-DotoSecretStageCommand')) {
     $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name },$true)
     if (!$definition) { throw "Missing command generator $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
@@ -20,6 +20,12 @@ $sha = '0123456789abcdef0123456789abcdef01234567'
 $flags = "--sha $sha --tag v0.1.1-rc.1 --proxy 8770 --edge 8771"
 foreach ($role in @('01','02')) {
     $hostName = "dotoaicloud$role"
+    $stageCommand = New-DotoSecretStageCommand -Role $role
+    if (!$stageCommand.Contains('stage=$(mktemp /dev/shm/doto-farm-secret.XXXXXXXX)') -or !$stageCommand.Contains('cat > $stage')) { throw 'Missing secure pairing stdin staging' }
+    if ($env:OS -ne 'Windows_NT') {
+        & bash -n -c $stageCommand
+        if ($LASTEXITCODE -ne 0) { throw 'Invalid pairing Bash command' }
+    }
     $probe = New-DotoHostProbe -Name $hostName
     Assert-Equal $probe ('test x$(hostname -s) = x{0} && hostname && uptime' -f $hostName)
     $nativeProbe = & git -c "doto.probe=$probe" config --get doto.probe
@@ -62,5 +68,25 @@ foreach ($role in @('01','02')) {
         Remove-Item Env:FAKE_HOST
     }
     Write-Host "Role ${role}: literal Bash substitutions and native argument roundtrip OK"
+}
+if ($env:OS -eq 'Windows_NT') {
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+    $vault = Join-Path $dir 'pairing.xml'
+    $dashboard = $null
+    try {
+        $one = Get-DotoVaultSecret -VaultPath $vault
+        $two = Get-DotoVaultSecret -VaultPath $vault
+        if ($one -cnotmatch '^[a-f0-9]{64}$' -or $one -cne $two) { throw 'Vault roundtrip failed' }
+        if ((Get-Content -LiteralPath $vault -Raw).Contains($one)) { throw 'Vault contains plaintext' }
+        $dashboard = Join-Path $dir 'dashboard.xml'
+        $other = Get-DotoVaultSecret -VaultPath $dashboard
+        if ($one -ceq $other -or $other -cnotmatch '^[a-f0-9]{64}$') { throw 'Secrets must be distinct' }
+        if ((Get-Content -LiteralPath $dashboard -Raw).Contains($other)) { throw 'Dashboard vault contains plaintext' }
+        Write-Host 'DPAPI pairing and dashboard secrets persisted without plaintext'
+    } finally {
+        if (Test-Path -LiteralPath $vault) { Remove-Item -LiteralPath $vault -Force }
+        if ($dashboard -and (Test-Path -LiteralPath $dashboard)) { Remove-Item -LiteralPath $dashboard -Force }
+        if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir }
+    }
 }
 $global:LASTEXITCODE = 0

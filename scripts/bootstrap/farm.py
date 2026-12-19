@@ -1,6 +1,6 @@
 """Root-owned Ubuntu deployment state. Never source env files as shell code."""
 import argparse, datetime, fcntl, getpass, hashlib, http.client, json, os, re
-import secrets, shutil, socket, sqlite3, subprocess, sys, tempfile, time, urllib.request
+import secrets, shutil, socket, sqlite3, stat, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 PIN = '85e43f4bd0838bfa07903f9e594ebb666db834b4'
@@ -139,6 +139,27 @@ def secret(label, pattern):
     check(re.fullmatch(pattern,val) and val==getpass.getpass('Confirm: '),'Invalid input or mismatch')
     return val
 
+def read_secret_file(path,owner,role,action,stage_dir=Path('/dev/shm')):
+    path=Path(path)
+    check(path.parent==stage_dir and re.fullmatch(r'doto-farm-secret\.[a-zA-Z0-9]{8}',path.name),'Invalid pairing input path')
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    try:
+        info=os.fstat(fd)
+        check(stat.S_ISREG(info.st_mode) and info.st_uid==owner and info.st_mode&0o077==0 and info.st_nlink==1,'Unsafe pairing input')
+        data=os.read(fd,512)
+        check(path.lstat().st_ino==info.st_ino,'Pairing input changed')
+        path.unlink()
+    finally:
+        os.close(fd)
+    try:
+        values=json.loads(data)
+    except (ValueError,UnicodeError):
+        raise RuntimeError('Invalid installer secret payload') from None
+    required=({'pair','dashboard'} if role=='01' else {'pair'}) if action in ['prepare','install'] else {'dashboard'}
+    check(action in ['prepare','install'] or role=='01' and action in ['verify','tunnel'],'Unexpected secret input action')
+    check(isinstance(values,dict) and set(values)==required and all(isinstance(v,str) and re.fullmatch(r'[a-f0-9]{64}',v) for v in values.values()),'Invalid installer secret payload')
+    return values
+
 def central_config(key,password):
     salt = secrets.token_hex(24)
     digest = hashlib.scrypt(password.encode(),salt=salt.encode(),n=32768,r=8,p=3,maxmem=67108864,dklen=64)
@@ -177,16 +198,27 @@ def configure(root,name,ip,opt):
         env = envfile(envpath)
         check(env['CONFIG_FILE']==str(cfgpath),'Review unmanaged config before adoption')
         cfg = json.loads(cfgpath.read_text())
+        supplied=getattr(opt,'secrets',None)
+        if supplied:
+            check(secrets.compare_digest(cfg['key'],supplied['pair']),'Existing pairing key differs. Keep current config; recover original credentials before retrying.')
+            if role=='01':
+                admin=next((u for u in cfg['users'] if u['name']=='admin'),None)
+                check(admin,'Existing admin account differs')
+                salt,digest=admin['hash'].split('.')
+                actual=hashlib.scrypt(supplied['dashboard'].encode(),salt=salt.encode(),n=32768,r=8,p=3,maxmem=67108864,dklen=64).hex()
+                check(secrets.compare_digest(digest,actual),'Existing dashboard password differs. Keep current configuration.')
         if role=='01':
             check(env['TAIL_IP']==ip and cfg['origin']==ORIGIN,'Address or origin changed')
         else:
             check(cfg['central']=='http://'+name+':'+str(opt.edge),'Check Edge port and MagicDNS')
     else:
         check(not cfgpath.exists() and not LIVE.is_symlink(),'Incomplete previous install')
-        key = secret('Same random 64 lowercase hex pairing key on BOTH hosts','[a-f0-9]{64}')
+        supplied=getattr(opt,'secrets',None)
+        key = supplied['pair'] if supplied else secret('Same random 64 lowercase hex pairing key on BOTH hosts','[a-f0-9]{64}')
         env = dict(CONFIG_FILE=str(cfgpath))
         if role=='01':
-            cfg = central_config(key,secret('New admin password (16-128 printable ASCII characters)','[ -~]{16,128}'))
+            password=supplied['dashboard'] if supplied else secret('New admin password (16-128 printable ASCII characters)','[ -~]{16,128}')
+            cfg = central_config(key,password)
             env.update(DB_PASSWORD=out('openssl','rand','-hex','32'),TAIL_IP=ip,
                        PROXY_PORT=str(opt.proxy),EDGE_PORT=str(opt.edge))
         else:
@@ -222,7 +254,7 @@ def http(port,path,expected=200,payload=None,cookie=''):
     finally:
         conn.close()
 
-def verify(root,env,auth=False):
+def verify(root,env,auth=False,password=None):
     ops(root,'healthcheck',env=env)
     check(ops(root,'revision',env=env,capture=True)==root.name,'Image mismatch')
     print('Verified image',role,root.name,flush=True)
@@ -252,7 +284,7 @@ if(n)process.exit(1)
         http(port,path,404)
     if auth:
         check(sys.stdin.isatty(),'Interactive terminal required')
-        _,cookie = http(port,'/api/login',payload=dict(name='admin',password=getpass.getpass('Dashboard admin password: ')))
+        _,cookie = http(port,'/api/login',payload=dict(name='admin',password=password if password is not None else getpass.getpass('Dashboard admin password: ')))
         check(cookie.startswith('__Host-farm='),'Login failed')
         try:
             check(isinstance(json.loads(http(port,'/api/printers',cookie=cookie)[0]),list),'Printer API failed')
@@ -315,7 +347,7 @@ def deploy(opt):
         external()
         return
     if opt.action=='verify':
-        verify(current(),envpath,True)
+        verify(current(),envpath,True,password=(opt.secrets or {}).get('dashboard'))
         if opt.public and role=='01':
             run('systemctl','is-active',UNIT)
             external()
@@ -327,7 +359,7 @@ def deploy(opt):
     if opt.action=='tunnel':
         check(role=='01','Tunnel only on 01')
         root = current()
-        verify(root,envpath,True)
+        verify(root,envpath,True,password=(opt.secrets or {}).get('dashboard'))
         dest = snapshot()
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         from cf import publish
@@ -399,12 +431,18 @@ def main():
     p.add_argument('--edge',type=int,default=8771)
     p.add_argument('--schema-compatible',action='store_true')
     p.add_argument('--public',action='store_true')
+    p.add_argument('--secret-file',type=Path,help='One-time mode-0600 input from the authenticated Windows installer')
     opt = p.parse_args()
     role = opt.role
     envpath = ETC/('server'+role+'.env')
     check(os.geteuid()==0,'Run with sudo')
     check(socket.gethostname().split('.')[0]=='dotoaicloud'+role,'Wrong server for role')
     check('ID=ubuntu' in Path('/etc/os-release').read_text().splitlines(),'Ubuntu only')
+    opt.secrets=None
+    if opt.secret_file:
+        check(opt.action in ['install','prepare','verify','tunnel'],'Unexpected secret input action')
+        owner=int(os.environ.get('SUDO_UID',os.getuid()))
+        opt.secrets=read_secret_file(opt.secret_file,owner,role,opt.action)
     os.environ.clear()
     os.environ.update(PATH='/usr/sbin:/usr/bin:/sbin:/bin',HOME='/root',LANG='C.UTF-8',GIT_TERMINAL_PROMPT='0',NEEDRESTART_MODE='l')
     os.umask(0o077)
