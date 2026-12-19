@@ -4,7 +4,7 @@ Mở phiên SSH Tailscale đến `trancaodai@dotoaicloud01`. Cần Git, Python 3
 
 ```bash
 hostname && uptime
-tools=7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5
+tools=060a39c8d6001ed67416d4f7d808a8e4b4dcaf82
 dir=$(mktemp -d) && git clone -q --branch ops/doto-bootstrap --no-checkout https://github.com/trancaodai1651/DoToApp.git "$dir" &&
 git -C "$dir" checkout --detach "$tools" &&
 test "$(git -C "$dir" rev-parse HEAD)" = "$tools" &&

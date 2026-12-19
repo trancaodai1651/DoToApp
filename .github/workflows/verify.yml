@@ -45,7 +45,9 @@ jobs:
           for script in scripts/*.sh tests/*.sh; do bash -n "$script"; done
           bash tests/rollback.sh
       - name: Check pinned deployment helpers without infrastructure credentials
-        run: bash tests/bootstrap.sh
+        run: |
+          bash tests/bootstrap.sh
+          pwsh -NoProfile -File tests/windows-commands.ps1
       - name: Check role-specific Compose configuration
         run: |
           export RELEASE=ci DB_PASSWORD=$(openssl rand -hex 32) CONFIG_FILE=/tmp/farm.json CERT_DIR=/tmp TAIL_IP=127.0.0.1
@@ -57,7 +59,19 @@ jobs:
       - name: Test secret mounts and image labels without LAN access
         env:
           FARM_REVISION: ${{ github.sha }}
-        run: bash tests/images.sh
+        run: |
+          bash tests/images.sh
+          bash tests/recovery-compose.sh
+  verify-windows-command-generation:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1 native argument regression
+        shell: powershell
+        run: .\tests\windows-commands.ps1
   public-observation:
     if: github.event_name == 'push' && github.ref == 'refs/heads/ops/doto-bootstrap'
     runs-on: ubuntu-latest

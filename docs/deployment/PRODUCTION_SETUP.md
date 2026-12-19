@@ -1,6 +1,6 @@
 # Cài DotoApp trên hai máy Ubuntu
 
-Trạng thái bàn giao ngày 20/12/2026 là **chưa triển khai**. Không dùng kết quả CI để xác nhận máy thật. Mã ứng dụng `v0.1.1-rc.1` cố định tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Bộ cài độc lập tại `7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5`. Git clone từng máy, kiểm tra tag và job verify thành công trước dry run.
+Trạng thái bàn giao ngày 20/12/2026 là **chưa triển khai**. Không dùng kết quả CI để xác nhận máy thật. Mã ứng dụng `v0.1.1-rc.1` cố định tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Bộ cài độc lập tại `8a0631635e92449d093e19c09131b40c98779c3f`. Git clone từng máy, kiểm tra tag và job verify thành công trước dry run.
 
 | Máy | Thành phần | Vùng truy cập |
 |---|---|---|
@@ -22,6 +22,6 @@ Dùng [Windows](WINDOWS_DEPLOYMENT.md) hoặc hai phiên SSH tương tác [01](S
 ## Trình tự
 
 1. Audit cả hai, xử lý xung đột trước. Máy có Docker bị dừng cần kiểm tra workload cũ trước khi khởi động. Bộ cài không bật lại daemon đã có đang dừng.
-2. Tạo **một** khóa ghép nối ngẫu nhiên 64 ký tự hex thường bằng trình quản lý mật khẩu, lưu riêng. Dùng cùng khóa ở hai máy. Chọn mật khẩu admin riêng 16–128 ký tự ASCII in được. Chỉ nhập qua prompt ẩn, không chuyển qua Git hoặc tham số lệnh.
+2. Bộ cài Windows tự sinh và lưu khóa ghép nối và mật khẩu admin ngẫu nhiên trong vault DPAPI. Chỉ sử dụng bước nhập thủ công qua prompt ẩn nếu cài trực tiếp từ hai phiên Ubuntu. Không chuyển bí mật qua Git hoặc tham số lệnh.
 3. Prepare cả hai trước khi apply. Bước này có thể cài Docker và Compose từ Ubuntu, tạo backup, clone và tạo cấu hình. Không thay mật khẩu đã có. Nếu chưa có Docker, cần Ubuntu cung cấp docker.io và docker-compose-v2. Không gỡ gói xung đột.
 4. Apply 01 rồi 02. [Kiểm tra nội bộ](PRODUCTION_VERIFICATION.md), sau đó [tạo tunnel](CLOUDFLARE_TUNNEL.md) và xác minh ngoài mạng. Xem [cập nhật](UPDATE_GUIDE.md), [khôi phục](ROLLBACK_GUIDE.md) và [xử lý sự cố](TROUBLESHOOTING.md).
