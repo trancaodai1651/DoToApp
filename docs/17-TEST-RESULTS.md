@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Nâng cấp UI/UX, quản lý máy in và đổi mật khẩu (nhánh `feat/printer-management-ui-password`)
+
+- Windows, Node `v24.16.0`: kiểm tra cú pháp toàn bộ tệp `.js` đạt 100%; `npm test` đạt **25/25** unit test (0 lỗi), 2 bài tích hợp PostgreSQL (`tests/database.test.js`, `tests/http.test.js`) tạm bỏ qua cục bộ do môi trường Windows hiện không chạy PostgreSQL/Docker daemon (cần chạy đầy đủ 27/27 trên GitHub Actions Ubuntu với `TEST_DB` PostgreSQL 17 chuyên dụng).
+- `.\tests\windows-commands.ps1`: đạt kiểm tra round-trip đối số SSH cho cả hai vai trò 01/02 và bảo vệ DPAPI vault.
+- Kiểm thử trình duyệt thực trên máy chủ preview cô lập dữ liệu giả lập (1280×800 light mode và 390×844 dark mode): xác minh đăng nhập, lọc KPI nhanh, duyệt máy từ Gateway có tùy chỉnh tên, đăng ký máy in thủ công với auto-slug + snippet JSON Gateway 02, sửa và gỡ máy (xác nhận 2 bước), đổi mật khẩu sang chuỗi 7 ký tự giả lập + xoay phiên + đăng nhập lại bằng mật khẩu mới, 0 lỗi console, 0 vi phạm CSP, không tràn ngang ở 390 px.
+- Giới hạn: chưa chạy migration `003.sql` trên PostgreSQL thực/CI trong phiên này, chưa chạy `bash tests/bootstrap.sh` trên Ubuntu, chưa SSH vào hai máy đích hay kết nối máy in thật.
+
 ## 0.1.1-rc.2 · Tài khoản và thêm máy in
 
 - Windows, Node v24.24.0, PostgreSQL 17 trên cluster thử riêng. Migration chạy hai lần, `npm test` đạt 25/25, 0 lỗi, 0 bỏ qua. Kiểm tra phiên, phân quyền, Origin, inventory riêng, đăng ký đồng thời và khôi phục danh sách sau khởi động.

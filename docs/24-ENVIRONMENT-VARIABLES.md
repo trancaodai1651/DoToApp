@@ -10,16 +10,22 @@ Sao chép .env.example thành /etc/doto-farm/server01.env hoặc server02.env, q
 
 ## Thêm máy qua dashboard
 
-1. Sao lưu trước khi đổi cấu hình. Trên Gateway 02, thêm máy vào `devices` trong JSON riêng và đặt `"enrollFromDashboard": true`. Dùng một ID mới, duy nhất trong xưởng. Điền các thông số LAN và xác thực phù hợp với dòng máy.
-2. Khi có quyền thao tác hạ tầng, tạo lại container Edge của DotoApp để nạp cấu hình. Edge chỉ công bố ID, tên, dòng, nhóm và cờ camera qua cổng ghép nối riêng. Máy chờ đến khi được xác nhận mới bắt đầu đọc trạng thái.
-3. Đăng nhập dashboard bằng **Super Admin**, chọn **Thêm máy in**, chọn máy Gateway đã gửi rồi xác nhận. Tải lại danh sách nếu Gateway vừa khởi động. Danh sách máy đã thêm được lưu tại Central.
+Super Admin có hai cách thêm máy từ nút **Thêm máy in** trên Dashboard (mọi trường bí mật LAN gồm `host`, `serial`, `code`, `ca`, `serverName` vẫn chỉ nằm trên Gateway 02 và bị Central từ chối):
+
+1. **Từ Gateway (duyệt máy đã chuẩn bị trước):** Sao lưu trước khi đổi cấu hình. Trên Gateway 02, thêm máy vào `devices` trong JSON riêng với `"enrollFromDashboard": true`, tạo lại container Edge rồi chọn máy trong tab **Từ Gateway** (có thể tùy chỉnh tên hiển thị, nhóm và cờ camera trước khi duyệt).
+2. **Đăng ký thủ công trên Dashboard:** Chọn tab **Đăng ký thủ công** để tạo metadata máy in (`name`, `id` tự sinh hoặc tùy nhập, `model`, `group`, `camera`) trực tiếp trong PostgreSQL. Dashboard hiển thị sẵn đoạn cấu hình JSON mẫu để sao chép sang `server02.json` trên Gateway 02 (bổ sung thông số LAN tại máy 02). Khi Gateway khởi động lại với cùng `id`, `model` và `"enrollFromDashboard": true`, máy tự động đồng bộ trạng thái.
+3. **Sửa và gỡ máy do Dashboard quản lý:** Super Admin có thể sửa tên, nhóm, bật/tắt camera hoặc gỡ máy khỏi Dashboard (xóa mềm `enabled = false`, giữ nguyên lịch sử sự kiện, đồng thời Edge tự ngắt kết nối máy đã gỡ ở chu kỳ đồng bộ tiếp theo). Máy khai báo tĩnh trong JSON gốc vẫn được bảo vệ không cho sửa/xóa từ Dashboard.
+
+## Đổi mật khẩu trên dashboard
+
+Sau khi đăng nhập, mở mục **Tài khoản** trên thanh tiêu đề để đổi mật khẩu (tối thiểu 6 ký tự). Hash scrypt mới được lưu trong bảng `farm.account_credentials` (migration `003.sql`) và tự nạp khi Central khởi động lại. Nếu cần quay lại mật khẩu gốc trong `/etc/doto-farm/server01.json`, quản trị viên có thể xóa bản ghi tương ứng trong `farm.account_credentials` sau khi sao lưu DB.
 
 Máy đã cấu hình theo quy trình cũ tiếp tục dùng ID và cấu hình hiện có. Khi quay về phiên bản trước 0.1.1-rc.2 sau khi đã thêm máy bằng dashboard, cần chuẩn bị cấu hình cũ tương thích cho các ID mới và giữ bản sao outbox trước khi quay về để tránh bản ghi chờ bị từ chối.
 
 Tạo hash mật khẩu bằng Bash trên máy tin cậy có Node 24. Chỉ lưu chuỗi đầu ra trong file JSON bảo mật.
 
 ```bash
-read -rs -p 'Mật khẩu dài tối thiểu 14 ký tự ' farm_password
+read -rs -p 'Mật khẩu dài tối thiểu 6 ký tự (khuyến nghị >= 14): ' farm_password
 printf '%s' "$farm_password" | node scripts/password.js
 unset farm_password
 ```

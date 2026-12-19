@@ -1,24 +1,48 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {randomUUID} from 'node:crypto'
+import {randomBytes,randomUUID} from 'node:crypto'
 import pg from 'pg'
 import {readFileSync} from 'node:fs'
 import {PrinterRepository} from '../modules/printers/repository.js'
-test('TC14 replay idempotency and ordering on disposable database',{skip:!process.env.TEST_DB},async()=>{
+import {AccountRepository} from '../modules/access/repository.js'
+import {hash} from '../modules/access/session.js'
+test('TC14 replay idempotency, printer lifecycle and account credentials on disposable database',{skip:!process.env.TEST_DB},async()=>{
   const db=new pg.Client({connectionString:process.env.TEST_DB})
   await db.connect()
   try{
-    const sql=readFileSync(new URL('../database/001.sql',import.meta.url),'utf8')
-    await db.query(sql)
-    await db.query(sql)
+    for(const file of ['001.sql','002.sql','003.sql']){
+      const sql=readFileSync(new URL('../database/'+file,import.meta.url),'utf8')
+      await db.query(sql)
+      await db.query(sql)
+    }
     await db.query('BEGIN')
     const repo=new PrinterRepository(db)
+    const accounts=new AccountRepository(db)
     const id=randomUUID(), key=randomUUID()
     await repo.register([{id,name:'Simulator',model:'A1'}])
     assert.equal(await repo.save(key,{id,at:2000}),true)
     assert.equal(await repo.save(key,{id,at:2000}),false)
     await repo.save(randomUUID(),{id,at:1000})
     assert.equal((await repo.latest(id))[0].at,2000)
+
+    const managedId='db-'+randomBytes(6).toString('hex')
+    const created=await repo.create({id:managedId,name:'Lab Pro',model:'Creator 5 Pro',group:'Bay 1',camera:true},'tester')
+    assert.equal(created.id,managedId)
+    assert.equal(await repo.create({id:managedId,name:'Dup',model:'Creator 5 Pro',group:'',camera:false},'tester'),undefined)
+    const updated=await repo.update({id:managedId,name:'Lab Pro 2',group:'Bay 2',camera:false},'tester')
+    assert.equal(updated.name,'Lab Pro 2')
+    assert.equal(updated.camera,false)
+    assert.equal(await repo.remove(managedId,'tester'),true)
+    const restored=await repo.create({id:managedId,name:'Lab Pro Restored',model:'Creator 5 Pro',group:'Bay 3',camera:true},'tester')
+    assert.equal(restored.name,'Lab Pro Restored')
+
+    const userName='u-'+randomBytes(6).toString('hex')
+    const h1=await hash('TestPass1')
+    const h2=await hash('TestPass2')
+    await accounts.savePassword(userName,h1,userName)
+    await accounts.savePassword(userName,h2,userName)
+    const list=await accounts.list()
+    assert.equal(list.find(r=>r.name===userName).password_hash,h2)
     await db.query('ROLLBACK')
   }finally {await db.end()}
 })

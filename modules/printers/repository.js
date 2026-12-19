@@ -13,17 +13,70 @@ export class PrinterRepository {
   async enroll(d,actor) {
     const r=await this.pool.query(
       `WITH added AS (
-        INSERT INTO farm.printers(id,name,model,group_name,dashboard_managed,camera_enabled)
-        VALUES($1,$2,$3,$4,true,$5) ON CONFLICT DO NOTHING RETURNING id
+        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled)
+        VALUES($1,$2,$3,$4,true,true,$5)
+        ON CONFLICT(id) DO UPDATE
+          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled
+          WHERE farm.printers.dashboard_managed AND NOT farm.printers.enabled
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+      ), logged AS (
+        INSERT INTO farm.audit(actor,printer,action,result,source)
+        SELECT $6,id,'ENROLL_PRINTER','OK','Dashboard' FROM added
       )
-      INSERT INTO farm.audit(actor,printer,action,result,source)
-      SELECT $6,id,'ENROLL_PRINTER','OK','Dashboard' FROM added`,
+      SELECT id,name,model,"group",camera FROM added`,
       [d.id,d.name,d.model,d.group,d.camera,actor])
-    if(r.rowCount===1)return d
+    if(r.rowCount===1)return r.rows[0]
     const existing=await this.pool.query(
       'SELECT id,name,model,group_name AS "group",camera_enabled AS camera FROM farm.printers WHERE id=$1 AND dashboard_managed AND enabled',
       [d.id])
     return existing.rows[0]
+  }
+  async create(d,actor) {
+    const r=await this.pool.query(
+      `WITH saved AS (
+        INSERT INTO farm.printers(id,name,model,group_name,enabled,dashboard_managed,camera_enabled)
+        VALUES($1,$2,$3,$4,true,true,$5)
+        ON CONFLICT(id) DO UPDATE
+          SET name=EXCLUDED.name,model=EXCLUDED.model,group_name=EXCLUDED.group_name,enabled=true,camera_enabled=EXCLUDED.camera_enabled
+          WHERE farm.printers.dashboard_managed AND NOT farm.printers.enabled
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+      ), logged AS (
+        INSERT INTO farm.audit(actor,printer,action,result,source)
+        SELECT $6,id,'CREATE_PRINTER','OK','Dashboard' FROM saved
+      )
+      SELECT id,name,model,"group",camera FROM saved`,
+      [d.id,d.name,d.model,d.group,d.camera,actor])
+    return r.rows[0]
+  }
+  async update(d,actor) {
+    const r=await this.pool.query(
+      `WITH updated AS (
+        UPDATE farm.printers
+        SET name=$2,group_name=$3,camera_enabled=$4
+        WHERE id=$1 AND dashboard_managed AND enabled
+        RETURNING id,name,model,group_name AS "group",camera_enabled AS camera
+      ), logged AS (
+        INSERT INTO farm.audit(actor,printer,action,result,source)
+        SELECT $5,id,'UPDATE_PRINTER','OK','Dashboard' FROM updated
+      )
+      SELECT id,name,model,"group",camera FROM updated`,
+      [d.id,d.name,d.group,d.camera,actor])
+    return r.rows[0]
+  }
+  async remove(id,actor) {
+    const r=await this.pool.query(
+      `WITH archived AS (
+        UPDATE farm.printers
+        SET enabled=false
+        WHERE id=$1 AND dashboard_managed AND enabled
+        RETURNING id
+      ), logged AS (
+        INSERT INTO farm.audit(actor,printer,action,result,source)
+        SELECT $2,id,'REMOVE_PRINTER','OK','Dashboard' FROM archived
+      )
+      SELECT id FROM archived`,
+      [id,actor])
+    return r.rowCount===1
   }
   async save(id,p) {
     const r=await this.pool.query(

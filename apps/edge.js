@@ -34,11 +34,22 @@ async function post(path,data,type='application/json',extra={}){
   if(!r.ok)throw Error('Central unavailable')
   return r.json()
 }
+async function disconnect(id){
+  const connector=connected.get(id)
+  if(!connector)return
+  connected.delete(id)
+  last.delete(id)
+  try{await connector.disconnect()}catch{}
+}
 async function syncEnrollment(){
   try{
     const {active}=await post('/printer-inventory',JSON.stringify(inventory))
-    for(const d of staged)if(active.includes(d.id)){
-      try{await connect(d)}catch{console.warn('Staged printer could not start')}
+    for(const d of staged){
+      if(active.includes(d.id)){
+        try{await connect(d)}catch{console.warn('Staged printer could not start')}
+      }else if(connected.has(d.id)){
+        await disconnect(d.id)
+      }
     }
   }catch{console.warn('Printer enrollment sync delayed')}
   setTimeout(syncEnrollment,5000)

@@ -6,9 +6,13 @@
 | POST /api/login | JSON name, password và Origin đúng | 200 kèm cookie Secure, 401 hoặc 429 |
 | POST /api/logout | Phiên, JSON và Origin | Xóa phiên |
 | GET /api/session | Phiên | Tên tài khoản, vai trò và quyền hiển thị nút thêm máy |
+| POST /api/account/password | Phiên, JSON và Origin | Đổi mật khẩu tài khoản hiện tại (tối thiểu 6 ký tự, tối đa 256), lưu scrypt hash vào `farm.account_credentials`, xoay cookie phiên mới và hủy các phiên cũ của cùng tài khoản. Giới hạn 10 lần/phút. Sai mật khẩu hiện tại trả 401. |
 | GET /api/printer-enrollment | Super Admin | Danh sách máy chờ do Gateway gửi gần đây |
-| POST /api/printer-enrollment | Super Admin, JSON và Origin | Xác nhận ID đã được Gateway gửi. Gửi lại cùng ID trả 200. ID không khả dụng trả 409 |
-| GET /api/printers | Phiên | Danh sách trong phạm vi |
+| POST /api/printer-enrollment | Super Admin, JSON và Origin | Xác nhận ID đã được Gateway gửi (hỗ trợ tùy chỉnh `name`, `group`, `camera`; từ chối trường bí mật LAN). Gửi lại cùng ID trả 200. ID không khả dụng trả 409 |
+| GET /api/printers | Phiên | Danh sách trong phạm vi (kèm `managed`, `cameraEnabled`) |
+| POST /api/printers | Super Admin, JSON và Origin | Tạo metadata máy in mới do Dashboard quản lý (`id` tùy chọn, tự sinh từ `name`, `model`, `group`, `camera`). Từ chối trường bí mật LAN bằng 400, trùng ID trả 409, tạo thành công trả 201 |
+| POST /api/printers/update | Super Admin, JSON và Origin | Cập nhật `name`, `group`, `camera` cho máy do Dashboard quản lý. Máy cấu hình tĩnh trả 409 (`CONFIG_MANAGED`), không tìm thấy trả 404 |
+| POST /api/printers/delete | Super Admin, JSON và Origin | Ẩn (`enabled = false`) máy do Dashboard quản lý, giữ nguyên lịch sử sự kiện cũ. Máy cấu hình tĩnh trả 409 (`CONFIG_MANAGED`), không tìm thấy trả 404 |
 | GET /api/printers/{id}/history | Quyền đọc máy | Tối đa 100 mẫu, mới nhất trước |
 | GET /camera/{id} | Quyền máy và camera | JPEG, 202 chờ ảnh hoặc 403 |
 | GET /ws/ | Upgrade, phiên, Origin | JSON danh sách, chỉ chiều server đến client |
