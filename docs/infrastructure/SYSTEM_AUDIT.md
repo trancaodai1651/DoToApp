@@ -1,5 +1,7 @@
 # Baseline ngày 20/12/2026
 
+Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.
+
 GitHub lúc đầu báo 404, sau đó xác nhận kho DoToApp công khai trống, danh sách nhánh rỗng. Bốn truy vấn README, HANDOVER, AGENTS và CLAUDE đều trả về “This repository is empty.” Không có code, xác thực, queue, schema hoặc lịch sử trong kho để tái sử dụng. Bản khởi tạo 231be54. Không sửa DTApp hoặc dotoprint.
 
 ## Phạm vi chưa xác minh

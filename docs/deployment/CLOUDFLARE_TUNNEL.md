@@ -1,5 +1,26 @@
 # Triển khai tunnel riêng
 
+## Thực thi tại 01 sau khi xác minh nội bộ
+
+Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.
+
+Dùng phiên 01 tại thư mục bộ cài đã xác minh. Kiểm tra trước các tuyến được quản lý cục bộ vì API chỉ đọc được cấu hình từ xa. Kiểm tra cả chính sách wildcard và Access theo đường dẫn, phương thức đăng nhập được kích hoạt và MFA tại IdP. Cần tài khoản có Zero Trust, token giới hạn cho đọc zone, sửa DNS đúng zone, quản lý Cloudflare Tunnel và Access Apps and Policies của đúng tài khoản. Không gửi token qua chat hoặc tham số lệnh.
+
+```bash
+sudo bash scripts/bootstrap/install-cloudflare.sh
+sudo bash scripts/bootstrap/verify-production.sh 01 --public
+sudo systemctl is-active doto-print-farm.service
+sudo systemctl is-enabled doto-print-farm.service
+```
+
+Có thể thay bằng `-Action Tunnel` từ Windows. Nhập mật khẩu dashboard, danh sách email chính xác cách nhau bằng dấu phẩy và token API tại prompt riêng. Mật khẩu và token được nhập ẩn. Bộ cài đối chiếu danh sách quyền, từ chối wildcard DNS, ứng dụng trùng, tunnel trùng không có biên nhận hoặc tệp systemd khác. Lưu thông tin trước thay đổi trong thư mục sao lưu riêng. Nếu chưa có cloudflared, dùng kho APT có chữ ký. Dừng nếu binary hiện tại thiếu --token-file.
+
+Bộ cài tạo ứng dụng self-hosted và kiểm tra đúng một policy Allow khớp danh sách email trước khi tạo route. Dịch vụ dùng token riêng, không giữ API token. Chỉ thêm CNAME khi tunnel healthy, kiểm tra lại Access và không có bản ghi trùng. Nếu API ngắt giữa chừng, đối chiếu tài nguyên và `/etc/doto-farm/cloudflare.json` trước khi chạy lại. Không tự dọn tài nguyên. Kiểm tra trình duyệt tách riêng theo [tiêu chí nghiệm thu](PRODUCTION_VERIFICATION.md).
+
+Tham chiếu [API Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/), [Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) và [gói cài](https://pkg.cloudflare.com/).
+
+## Checklist thủ công
+
 **Trạng thái BLOCKED.** Chưa xác thực tài khoản quản lý zone và chưa có origin đã nghiệm thu. Chưa tạo DNS hoặc tunnel. Nút chặn hiện tại là phiên Windows không khởi chạy được SSH và trình duyệt.
 
 1. Trên máy trung tâm, chạy healthcheck, xác minh bind proxy chỉ tại loopback, kiểm tra cả 401 của API và camera khi không có phiên. Không định tuyến cổng nhận telemetry ra Internet.
