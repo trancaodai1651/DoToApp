@@ -59,7 +59,9 @@ jobs:
       - name: Test secret mounts and image labels without LAN access
         env:
           FARM_REVISION: ${{ github.sha }}
-        run: bash tests/images.sh
+        run: |
+          bash tests/images.sh
+          bash tests/recovery-compose.sh
   verify-windows-command-generation:
     runs-on: windows-latest
     timeout-minutes: 5

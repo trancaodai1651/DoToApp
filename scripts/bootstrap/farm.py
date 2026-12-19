@@ -170,17 +170,17 @@ def ops(root,action,*args,env=None,capture=False):
     return run('bash','scripts/ops.sh',action,role,*args,cwd=root,capture=capture,
                extra={'FARM_ENV':str(env or envpath)})
 
-def snapshot():
+def snapshot(recovery_root=None,recovery_env=None):
     dest = Path(tempfile.mkdtemp(prefix='state-'+role+'-',dir=BACK))
     paths = [ETC,BASE/'shared',HIST,Path('/etc/systemd/system')/UNIT]
     existing = [str(p.relative_to('/')) for p in paths if p.exists()]
     if existing:
         run('tar','-C','/','-cpf',dest/'private.tar',*existing)
         out('tar','-tf',dest/'private.tar')
-    if LIVE.is_symlink():
-        root = current()
-        check(ops(root,'revision',capture=True)==root.name,'Running and current differ, inspect before changing')
-        src = Path(ops(root,'backup',capture=True).splitlines()[-1])
+    if LIVE.is_symlink() or recovery_root is not None:
+        root = current() if LIVE.is_symlink() else recovery_root
+        check(ops(root,'revision',env=recovery_env,capture=True)==root.name,'Running and intended release differ, inspect before changing')
+        src = Path(ops(root,'backup',env=recovery_env,capture=True).splitlines()[-1])
         check(src.parent==BACK,'Unexpected backup path')
         run('sha256sum','-c','SHA256SUMS',cwd=src)
         if role=='02':
@@ -324,6 +324,74 @@ def activate(root,stage,prior,backup):
         write(HIST/('previous-'+role),str(backup))
     print('Active',root.name,flush=True)
 
+def project_inventory():
+    project='doto-farm-'+role
+    label='label=com.docker.compose.project='+project
+    ids=out('docker','ps','-aq','--filter',label).splitlines()
+    volumes=set(out('docker','volume','ls','-q','--filter',label).splitlines())
+    volumes.update(v for v in out('docker','volume','ls','-q').splitlines() if v.startswith(project+'_'))
+    return ids,volumes
+
+def private_owned(path,allowed):
+    return path.is_file() and not path.is_symlink() and path.stat().st_uid==0 and stat.S_IMODE(path.stat().st_mode) in allowed
+
+def initial_receipt(sha):
+    events=HIST/'events.jsonl'
+    check(private_owned(events,{0o400,0o600}),
+          'No trusted interrupted-install receipt. Inspect and back up first.')
+    rows=[json.loads(row) for row in events.read_text().splitlines()]
+    matching=[row for row in rows if row.get('role')==role and row.get('target')==sha and row.get('current') is None]
+    check(any(row.get('action')=='prepare' and row.get('status')=='ok' for row in matching)
+          and any(row.get('action') in ['apply','install'] and row.get('status')=='started' for row in matching)
+          and not any(row.get('action') in ['apply','install'] and row.get('status')=='ok' for row in matching),
+          'No interrupted initial apply receipt. Inspect and back up first.')
+
+def inspect_initial(root,stage,ids,volumes):
+    project='doto-farm-'+role
+    images={'central':'doto-farm-central:'+root.name,'db':'postgres:17-alpine','proxy':'nginxinc/nginx-unprivileged:stable-alpine'} if role=='01' else {'edge':'doto-farm-edge:'+root.name}
+    volume=project+('_store' if role=='01' else '_outbox')
+    check(len(ids)==len(images) and volumes=={volume},'Unexpected project inventory; no automatic adoption')
+    e=envfile(stage)
+    expected_mounts={
+        'central':{'/run/secrets/farm.json':('bind',e['CONFIG_FILE'],False)},
+        'db':{'/var/lib/postgresql/data':('volume',volume,True)},
+        'proxy':{'/etc/nginx/conf.d/default.conf':('bind',str(root/'infrastructure/docker/farm.conf'),False)},
+        'edge':{'/run/secrets/farm.json':('bind',e['CONFIG_FILE'],False),'/data':('volume',volume,True),
+                '/certs':('bind',e.get('CERT_DIR',''),False)}
+    }
+    # Each lookup is restricted to the expected project and service.
+    for service,image in images.items():
+        identifier=cid(service)
+        check(any(identifier.startswith(i) or i.startswith(identifier) for i in ids),'Unexpected service ID')
+        check(out('docker','inspect','-f','{{.Config.Image}}',identifier)==image,'Unexpected service image')
+        mounts=json.loads(out('docker','inspect','-f','{{json .Mounts}}',identifier))
+        actual={m['Destination']:(m['Type'],m['Name'] if m['Type']=='volume' else m['Source'],m['RW']) for m in mounts}
+        check(actual==expected_mounts[service],'Unexpected service mounts for '+service)
+    check(ops(root,'revision',env=stage,capture=True)==root.name,'Unexpected image revision')
+
+def resume_initial(opt,name,ip,ids,volumes):
+    check(not os.path.lexists(LIVE) and (opt.tag,opt.sha)==(TAG,PIN),'Only an interrupted pinned initial install can be resumed')
+    initial_receipt(opt.sha)
+    stage=ETC/('prepared-'+role+'.env')
+    for path,allowed in [(envpath,{0o400,0o600}),(stage,{0o400,0o600}),(ETC/('server'+role+'.json'),{0o440,0o400,0o600})]:
+        check(private_owned(path,allowed),
+              'Missing or insecure prepared configuration')
+    check(envpath.read_bytes()==stage.read_bytes(),'Active and prepared configuration differ')
+    env=envfile(stage)
+    check(env['RELEASE']==opt.sha,'Prepared release mismatch')
+    if role=='01':
+        check((env['PROXY_PORT'],env['EDGE_PORT'],env['TAIL_IP'])==(str(opt.proxy),str(opt.edge),ip),'Prepared network configuration differs')
+    root=checkout(opt.sha,opt.tag)
+    # Configure validates existing credentials and the intended network without rotating any secrets.
+    check(configure(root,name,ip,opt)==stage,'Unexpected prepared path')
+    check(envpath.read_bytes()==stage.read_bytes(),'Prepared configuration changed')
+    ops(root,'preflight',env=stage)
+    inspect_initial(root,stage,ids,volumes)
+    verify(root,stage)
+    backup=snapshot(recovery_root=root,recovery_env=stage)
+    activate(root,stage,None,backup)
+    print('Resumed interrupted initial installation without recreating services',flush=True)
+
 def deploy(opt):
     if opt.action=='install':
         check((opt.tag,opt.sha)==(TAG,PIN),'Initial install is pinned')
@@ -397,10 +465,10 @@ def deploy(opt):
         snapshot()
         dependencies()
         if not LIVE.is_symlink():
-            label='label=com.docker.compose.project=doto-farm-'+role
-            check(not out('docker','ps','-aq','--filter',label) and not out('docker','volume','ls','-q','--filter',label)
-                  and not any(v.startswith('doto-farm-'+role+'_') for v in out('docker','volume','ls','-q').splitlines()),
-                  'Unmanaged containers or volumes. Inspect and back up first.')
+            ids,volumes=project_inventory()
+            if ids or volumes:
+                resume_initial(opt,name,ip,ids,volumes)
+                return
         root = checkout(opt.sha,opt.tag)
         stage = configure(root,name,ip,opt)
         ops(root,'preflight',env=stage)
@@ -410,6 +478,10 @@ def deploy(opt):
     root = checkout(opt.sha,opt.tag)
     stage = ETC/('prepared-'+role+'.env')
     check(envfile(stage)['RELEASE']==root.name,'Run prepare first')
+    if LIVE.is_symlink() and current()==root and envpath.read_bytes()==stage.read_bytes():
+        verify(root,stage)
+        print('Release already active; no container rebuild required',flush=True)
+        return
     if not LIVE.is_symlink():
         check(not out('docker','ps','-aq','--filter','label=com.docker.compose.project=doto-farm-'+role),'Unmanaged containers present')
     if role=='02':

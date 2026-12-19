@@ -104,3 +104,65 @@ if (!edge && !await new Access(cfg.users).login('admin',process.env.TEST_PASSWOR
         refused(lambda:farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt))
         assert cfg.read_bytes()==before
 print('Bootstrap config, authentication, staged secrets, host and policy guards OK')
+
+# Model the specific interrupted initial apply with a harmless fixture and mocked Docker.
+with TemporaryDirectory() as d:
+    from types import SimpleNamespace
+    farm.BASE=Path(d)/'base'
+    farm.BASE.mkdir()
+    farm.LIVE=farm.BASE/'current'
+    farm.ETC=Path(d)/'etc'
+    farm.ETC.mkdir()
+    farm.HIST=Path(d)/'history'
+    farm.HIST.mkdir()
+    root=farm.BASE/'releases'/farm.PIN
+    root.mkdir(parents=True)
+    for role in ['01','02']:
+        farm.role=role
+        farm.envpath=farm.ETC/('server'+role+'.env')
+        stage=farm.ETC/('prepared-'+role+'.env')
+        cfg=farm.ETC/('server'+role+'.json')
+        key=secrets.token_hex(32)
+        password=secrets.token_hex(32)
+        opt=SimpleNamespace(tag=farm.TAG,sha=farm.PIN,proxy=18770,edge=18771,
+                            secrets={'pair':key,'dashboard':password} if role=='01' else {'pair':key})
+        with patch.object(farm.os,'fchown'):
+            farm.configure(root,'central.invalid.ts.net','127.0.0.1',opt)
+        volume='doto-farm-'+role+('_store' if role=='01' else '_outbox')
+        images={'central':'doto-farm-central:'+farm.PIN,'db':'postgres:17-alpine','proxy':'nginxinc/nginx-unprivileged:stable-alpine'} if role=='01' else {'edge':'doto-farm-edge:'+farm.PIN}
+        ids=dict(zip(images,['a'*12,'b'*12,'c'*12]))
+        mount=lambda dest,typ,source,rw:dict(Destination=dest,Type=typ,Name=source if typ=='volume' else '',Source=source,RW=rw)
+        mounts={
+            'central':[mount('/run/secrets/farm.json','bind',str(cfg),False)],
+            'db':[mount('/var/lib/postgresql/data','volume',volume,True)],
+            'proxy':[mount('/etc/nginx/conf.d/default.conf','bind',str(root/'infrastructure/docker/farm.conf'),False)],
+            'edge':[mount('/run/secrets/farm.json','bind',str(cfg),False),mount('/data','volume',volume,True),mount('/certs','bind',str(farm.ETC/'certs'),False)]
+        }
+        def fake_out(*args,**kwargs):
+            service=next(k for k,v in ids.items() if v==args[-1])
+            if args[-2]=='{{.Config.Image}}': return images[service]
+            if args[-2]=='{{json .Mounts}}': return json.dumps(mounts[service])
+            raise AssertionError('Unexpected inspect command')
+        def receipt(rows):
+            path=farm.HIST/'events.jsonl'
+            path.write_text(''.join(json.dumps(dict(current=None,role=role,target=farm.PIN,action=a,status=s))+'\n' for a,s in rows))
+            path.chmod(0o600)
+        with patch.object(farm,'private_owned',side_effect=lambda path,allowed:path.is_file() and not path.is_symlink() and path.stat().st_mode&0o777 in allowed), \
+             patch.object(farm,'checkout',return_value=root),patch.object(farm,'cid',side_effect=lambda service:ids[service]), \
+             patch.object(farm,'out',side_effect=fake_out),patch.object(farm,'ops',return_value=farm.PIN), \
+             patch.object(farm,'verify') as verify,patch.object(farm,'snapshot',return_value=Path(d)/'backup') as backup, \
+             patch.object(farm,'activate') as activate:
+            receipt([('prepare','ok')])
+            refused(lambda:farm.resume_initial(opt,'central.invalid.ts.net','127.0.0.1',list(ids.values()),{volume}))
+            assert not activate.called and not backup.called
+            receipt([('prepare','ok'),('apply','started'),('apply','failed')])
+            refused(lambda:farm.resume_initial(opt,'central.invalid.ts.net','127.0.0.1',list(ids.values()),{volume,'unexpected'}))
+            assert not activate.called and not backup.called
+            verify.side_effect=RuntimeError('Unhealthy service')
+            refused(lambda:farm.resume_initial(opt,'central.invalid.ts.net','127.0.0.1',list(ids.values()),{volume}))
+            assert not activate.called and not backup.called
+            verify.side_effect=None
+            farm.resume_initial(opt,'central.invalid.ts.net','127.0.0.1',list(ids.values()),{volume})
+            backup.assert_called_once_with(recovery_root=root,recovery_env=stage)
+            activate.assert_called_once_with(root,stage,None,Path(d)/'backup')
+print('Interrupted initial deployment: receipt, inventory, health, backup and activation guards OK')
