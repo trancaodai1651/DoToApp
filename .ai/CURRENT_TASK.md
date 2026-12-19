@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Hoàn thiện 27 màn hình UX/UI, Camera 3 hãng, Bản đồ 16+ vật thể & Điều khiển LAN (migration `006.sql`)
+
+Đã hoàn tất mã nguồn backend (`database/006.sql`, `modules/camera/bambu.js`, `modules/camera/mjpeg.js`, `modules/printers/bambu-ftps.js`, `modules/printers/commands.js`, `modules/printers/validate-command.js`, `modules/workflow/controls.js`, `connectors/lan.js`, `apps/central.js`, `apps/edge.js`, `infrastructure/docker/farm.conf`, `scripts/bootstrap/farm.py`) và giao diện 27 trang (`dashboard/index.html`, `style.css`, `app.js`). Cục bộ đạt 35/35 unit test Node 24, `.\tests\windows-commands.ps1`, và kiểm thử trình duyệt desktop `1280×800` + mobile `390×844` (0 lỗi console, 0 vi phạm CSP, không tràn ngang lưới 16 mẫu). Chuẩn bị đẩy lên `main` để GitHub Actions Ubuntu xác minh đủ 37/37 test (`TEST_DB` PostgreSQL 17, `001..006.sql`, `tests/bootstrap.sh`, Compose, lab 2 máy) và để `dotoaicloud01`/`dotoaicloud02` tự kéo deploy.
+
 ## Thiết kế lại 13 màn hình UX/UI theo đặc tả PDF + Backend đầy đủ (migration `005.sql`)
 
 Đã hoàn thiện mã nguồn backend (`database/005.sql`, `modules/workflow/models.js`, `modules/workflow/queue.js`, `modules/workflow/alerts.js`, `modules/printers/probe.js`, `connectors/lan.js` `probePrinter`, `apps/central.js`, `apps/edge.js`, `infrastructure/docker/farm.conf`) và toàn bộ 13 màn hình giao diện Dashboard mới (`dashboard/index.html`, `style.css`, `app.js`, `icon.svg`, `manifest.webmanifest`). Cục bộ đạt 30/30 unit test Node 24, PowerShell checks và kiểm thử trình duyệt thực trên `1280×800` & `390×844` (0 lỗi console, 0 vi phạm CSP). Chuẩn bị đẩy lên `main` để GitHub Actions Ubuntu xác minh 32/32 test (kèm `TEST_DB` PostgreSQL 17, `tests/bootstrap.sh`, Compose, lab 2 máy) và để hai máy `dotoaicloud01`/`dotoaicloud02` tự kéo deploy khi đã bật auto-update.

@@ -1,5 +1,11 @@
 # Tiếp theo
 
+## Xác minh CI và nghiệm thu thực tế bản 27 màn hình + camera 3 hãng + điều khiển LAN (`006.sql`)
+
+1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 37/37 test Node 24 + `TEST_DB` PostgreSQL 17 (`001..006.sql`), `tests/bootstrap.sh`, Compose và lab hai máy.
+2. Sau khi CI xanh, hai máy `dotoaicloud01` và `dotoaicloud02` (qua `doto-auto-update.timer`) sẽ tự động sao lưu, áp migration `006.sql` và triển khai lên `https://3d.cloud09.id.vn/`.
+3. Trên `https://3d.cloud09.id.vn/`, đăng nhập bằng `admin`, vào **Máy in → Sửa** để bật checkbox **Camera** cho các máy Bambu Lab / Flashforge / Snapmaker đã thêm trước đó (vì bản cũ trước đây tự tắt cờ camera trên A1), sau đó nghiệm thu trực tiếp camera 3 hãng, bản đồ 16+ vật thể từ `.3mf`/Klipper và các màn hình điều khiển Trang 14–27. Lưu ý: với máy Bambu Lab chạy firmware mới, cần bật **LAN Only Mode + Developer Mode** trên màn hình máy in để MQTT cho phép nhận lệnh điều khiển.
+
 ## Xác minh CI và nghiệm thu bản giao diện 13 màn hình + migration `005.sql`
 
 1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 32/32 test Node 24 + `TEST_DB` PostgreSQL 17 (`001..005.sql`), `tests/bootstrap.sh`, Compose và lab hai máy.

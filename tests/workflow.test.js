@@ -1,9 +1,15 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {deflateRawSync} from 'node:zlib'
 import {normalizeModelInput,previewSlice} from '../modules/workflow/models.js'
 import {normalizeBatchCode,evaluateFilamentStock} from '../modules/workflow/queue.js'
 import {deriveAlertsFromPoint} from '../modules/workflow/alerts.js'
+import {validateRulesInput,validateSpoolInput} from '../modules/workflow/controls.js'
 import {ProbeBroker} from '../modules/printers/probe.js'
+import {CommandBroker} from '../modules/printers/commands.js'
+import {validateCommand} from '../modules/printers/validate-command.js'
+import {parsePlateArchive,parseFtpsList} from '../modules/printers/bambu-ftps.js'
+import {normalize} from '../modules/printers/model.js'
 
 test('model normalization and slicer policy preview enforce safe filenames and parameters',()=>{
   const m=normalizeModelInput({
@@ -74,4 +80,118 @@ test('ProbeBroker coordinates ephemeral LAN probe request, dispatch, completion 
 
   const timed=await broker.request({model:'A1',host:'192.168.1.51',code:'12345678'},{timeoutMs:40})
   assert.deepEqual(timed,{ok:false,error:'GATEWAY_TIMEOUT'})
+})
+
+function buildMinimalZip(files){
+  const localParts=[]
+  const centralParts=[]
+  let offset=0
+  for(const [name,content] of Object.entries(files)){
+    const nameBuf=Buffer.from(name,'utf8')
+    const dataBuf=Buffer.from(content,'utf8')
+    const compBuf=deflateRawSync(dataBuf)
+    const lh=Buffer.alloc(30)
+    lh.writeUInt32LE(0x04034b50,0)
+    lh.writeUInt16LE(20,4)
+    lh.writeUInt16LE(8,8)
+    lh.writeUInt32LE(compBuf.length,18)
+    lh.writeUInt32LE(dataBuf.length,22)
+    lh.writeUInt16LE(nameBuf.length,26)
+    localParts.push(lh,nameBuf,compBuf)
+
+    const ch=Buffer.alloc(46)
+    ch.writeUInt32LE(0x02014b50,0)
+    ch.writeUInt16LE(20,4)
+    ch.writeUInt16LE(20,6)
+    ch.writeUInt16LE(8,10)
+    ch.writeUInt32LE(compBuf.length,20)
+    ch.writeUInt32LE(dataBuf.length,24)
+    ch.writeUInt16LE(nameBuf.length,28)
+    ch.writeUInt32LE(offset,42)
+    centralParts.push(ch,nameBuf)
+    offset+=lh.length+nameBuf.length+compBuf.length
+  }
+  const cdBuf=Buffer.concat(centralParts)
+  const eocd=Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50,0)
+  eocd.writeUInt16LE(Object.keys(files).length,8)
+  eocd.writeUInt16LE(Object.keys(files).length,10)
+  eocd.writeUInt32LE(cdBuf.length,12)
+  eocd.writeUInt32LE(offset,16)
+  return Buffer.concat([...localParts,cdBuf,eocd])
+}
+
+test('Bambu .3mf 16-object plate archive parser and FTPS listing parser',()=>{
+  const objXml=Array.from({length:16},(_,i)=>`<object identify_id="${100+i}" name="part_${i+1}" skipped="false"/>`).join('\n')
+  const sliceXml=`<config><plate><metadata key="index" value="1"/><metadata key="prediction" value="7200"/><metadata key="weight" value="182.5"/>${objXml}</plate></config>`
+  const plateJson=JSON.stringify({bbox_objects:Array.from({length:16},(_,i)=>({id:100+i,name:`part_${i+1}`,bbox:[10+(i%4)*55,10+Math.floor(i/4)*55,55+(i%4)*55,55+Math.floor(i/4)*55]}))})
+  const zip=buildMinimalZip({'Metadata/slice_info.config':sliceXml,'Metadata/plate_1.json':plateJson})
+  const parsed=parsePlateArchive(zip,1)
+  assert.equal(parsed.objectCount,16)
+  assert.equal(parsed.mappingVerified,true)
+  assert.equal(parsed.objects[0].id,'100')
+  assert.equal(parsed.objects[15].name,'part_16')
+  assert.ok(parsed.objects[0].x>=0&&parsed.objects[0].w>0)
+  assert.equal(parsed.meta.estimateSec,7200)
+  assert.equal(parsed.meta.weightGrams,182.5)
+
+  const list=parseFtpsList('-rw-r--r-- 1 root root 2048000 Dec 19 10:15 tray_16.3mf\ndrwxr-xr-x 2 root root 4096 Dec 19 10:00 cache\n-rw-r--r-- 1 root root 100 Dec 19 10:00 ignore.txt\n')
+  assert.equal(list.length,2)
+  assert.equal(list[0].name,'tray_16.3mf')
+  assert.equal(list[1].isDir,true)
+})
+
+test('Snapmaker Moonraker normalizer extracts 16 exclude_objects, multi-extruders and motion state',()=>{
+  const objects=Array.from({length:16},(_,i)=>({name:`CAP_${i+1}`,center:[20+i*10,40]}))
+  const norm=normalize({id:'sm1',model:'Snapmaker U1'},{
+    print_stats:{state:'printing',filename:'caps_16.gcode',print_duration:1800,info:{current_layer:42,total_layer:120}},
+    display_status:{progress:0.35},
+    extruder:{temperature:230.2,target:230},
+    extruder1:{temperature:25.1,target:0},
+    heater_bed:{temperature:75.0,target:75},
+    fan:{speed:0.65},
+    gcode_move:{speed_factor:1.1,extrude_factor:0.98},
+    toolhead:{extruder:'extruder',position:[120.5,85.2,12.4,0]},
+    exclude_object:{objects,excluded_objects:['CAP_3']},
+    'output_pin caselight':{value:1}
+  },50000)
+  assert.equal(norm.state,'PRINTING')
+  assert.equal(norm.percent,35)
+  assert.equal(norm.objectCount,16)
+  assert.equal(norm.mappingVerified,true)
+  assert.equal(norm.objects[2].skipped,true)
+  assert.equal(norm.nozzle.length,2)
+  assert.equal(norm.fan,65)
+  assert.equal(norm.speed,110)
+  assert.equal(norm.flow,98)
+  assert.equal(norm.light,true)
+  assert.deepEqual(norm.pos,{x:120.5,y:85.2,z:12.4})
+})
+
+test('CommandBroker, validateCommand safety bounds, rules and spool validators',async()=>{
+  const broker=new CommandBroker(5000)
+  broker.markPoll(1000)
+  assert.equal(broker.isOnline(2000),true)
+  const req=broker.request({printerId:'p1',action:'setTemp',params:{nozzle:235,bed:75,tool:0}},{timeoutMs:1500})
+  const taken=broker.take()
+  assert.equal(taken.length,1)
+  assert.equal(broker.complete({id:taken[0].id,ok:true,latencyMs:18,state:'PRINTING'}),true)
+  const done=await req
+  assert.equal(done.ok,true)
+  assert.equal(done.latencyMs,18)
+
+  const printing={state:'PRINTING',objects:Array.from({length:16},(_,i)=>({id:String(i+1),name:'#'+(i+1)})),skippedObjects:['1']}
+  assert.deepEqual(validateCommand(printing,'setTemp',{nozzle:235,bed:75}),{nozzle:235,bed:75,tool:0})
+  assert.throws(()=>validateCommand(printing,'setTemp',{nozzle:450}),/INVALID_TEMP/)
+  assert.throws(()=>validateCommand(printing,'jog',{axis:'X',delta:10}),/BAD_STATE/)
+  assert.deepEqual(validateCommand({state:'IDLE'},'jog',{axis:'x',delta:10}),{axis:'X',delta:10})
+  assert.throws(()=>validateCommand({state:'IDLE'},'startPrint',{file:'ok.3mf',bedChecked:false}),/BED_CHECK_REQUIRED/)
+  assert.deepEqual(validateCommand({state:'IDLE'},'startPrint',{file:'ok.3mf',bedChecked:true,bedLevel:true}),{file:'ok.3mf',bedLevel:true,plate:1})
+  assert.throws(()=>validateCommand(printing,'skipObjects',{objects:Array.from({length:15},(_,i)=>String(i+2))}),/INVALID_MAPPING/)
+  assert.deepEqual(validateCommand(printing,'skipObjects',{objects:['2','3']}),{objects:['2','3']})
+
+  assert.equal(validateRulesInput({filamentRunout:'auto_pause'}).filamentRunout,'AUTO_PAUSE')
+  assert.throws(()=>validateRulesInput({filamentRunout:'HACK'}),/INVALID_RULES/)
+  assert.equal(validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'#2563eb'}).colorHex,'#2563EB')
+  assert.throws(()=>validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'not-hex'}),/INVALID_SPOOL/)
 })

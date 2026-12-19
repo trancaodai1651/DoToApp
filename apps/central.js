@@ -1,10 +1,13 @@
 import {GatewayHealth} from '../modules/printers/gateway.js'
 import {ProbeBroker} from '../modules/printers/probe.js'
+import {CommandBroker} from '../modules/printers/commands.js'
+import {validateCommand} from '../modules/printers/validate-command.js'
 import {currentFrame} from '../modules/camera/frames.js'
 import {Production} from '../modules/production/service.js'
 import {ModelLibrary,previewSlice} from '../modules/workflow/models.js'
 import {PrintQueue} from '../modules/workflow/queue.js'
 import {AlertService} from '../modules/workflow/alerts.js'
+import {PrinterControlsService} from '../modules/workflow/controls.js'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
@@ -27,7 +30,9 @@ const production=new Production(pool)
 const modelLib=new ModelLibrary(pool)
 const queue=new PrintQueue(pool)
 const alerts=new AlertService(pool)
+const controls=new PrinterControlsService(pool)
 const probes=new ProbeBroker()
+const commands=new CommandBroker()
 const repo=new PrinterRepository(pool)
 const accounts=new AccountRepository(pool)
 const farm=new Farm(cfg,repo)
@@ -38,6 +43,8 @@ const auth=new Access(cfg.users)
 auth.applyOverrides(await accounts.list())
 const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const canOperate=user=>['Super Admin','Admin','Operator'].includes(user.role)
+const hasProductionAccess=user=>user.role==='Super Admin'&&user.production!==false
+const hasCameraAccess=user=>user.role==='Super Admin'?user.camera!==false:user.camera===true
 const safeErr=(err,fallback)=>{
   if(err?.code==='23503')return 'INVALID_REFERENCE'
   if(err?.code==='23505')return 'ALREADY_EXISTS'
@@ -58,6 +65,11 @@ const privateServer=createServer(safe(async(req,res)=>{
     return send(res,200,{tasks:probes.take()})
   }
   if(req.url==='/probe-result')return send(res,200,{ok:probes.complete(await body(req,8192))})
+  if(req.url==='/command-tasks'){
+    commands.markPoll()
+    return send(res,200,{tasks:commands.take()})
+  }
+  if(req.url==='/command-result')return send(res,200,{ok:commands.complete(await body(req,262144))})
   const id=/^\/frame\/([a-z0-9_-]+)$/.exec(req.url)?.[1]
   if(id&&req.headers['content-type']==='image/jpeg'&&farm.frame(id,await body(req,2097152,true),Number(req.headers['x-captured-at'])))return send(res,200,{})
   send(res,404,{})
@@ -74,7 +86,8 @@ function broadcast(){
 
 const cookie='; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age='
 const app=createServer(safe(async(req,res)=>{
-  const path=req.url
+  const parsedUrl=new URL(req.url,'http://localhost')
+  const path=parsedUrl.pathname
   const get=req.method==='GET'
   if(get&&path==='/health/'){
     try{await pool.query('SELECT 1');return send(res,200,{ok:true})}catch{return send(res,503,{ok:false})}
@@ -208,7 +221,7 @@ const app=createServer(safe(async(req,res)=>{
         uptimeSec:Math.floor((Date.now()-startedAt)/1000),
         checkedAt:Date.now()
       },
-      gateway:{...gw,probeOnline:probes.isOnline()},
+      gateway:{...gw,probeOnline:probes.isOnline(),commandOnline:commands.isOnline()},
       counts:{
         printers:printers.length,
         managed:printers.filter(p=>p.managed).length,
@@ -217,8 +230,9 @@ const app=createServer(safe(async(req,res)=>{
         queuedBatches
       },
       capabilities:{
-        productionAccess:user.production===true,
-        cameraAccess:user.camera===true
+        productionAccess:hasProductionAccess(user),
+        cameraAccess:hasCameraAccess(user),
+        controlAccess:user.role==='Super Admin'||(Array.isArray(user.commands)&&user.commands.length>0)
       }
     })
   }
@@ -286,7 +300,7 @@ const app=createServer(safe(async(req,res)=>{
     return result.ok?send(res,200,{ok:true}):send(res,404,{error:result.error})
   }
   if(!get&&path==='/api/queue/stock'){
-    if(user.role!=='Super Admin'||user.production!==true)return send(res,403,{error:'PRODUCTION_FORBIDDEN'})
+    if(!hasProductionAccess(user))return send(res,403,{error:'PRODUCTION_FORBIDDEN'})
     try{
       const payload=await body(req,8192)
       let batchResult=null
@@ -352,17 +366,63 @@ const app=createServer(safe(async(req,res)=>{
 
   // Production ledger (Page 11)
   if(path==='/api/production'){
-    if(user.role!=='Super Admin'||user.production!==true)return send(res,403,{})
+    if(!hasProductionAccess(user))return send(res,403,{})
     return send(res,200,get?await production.summary():await production.record(user,await body(req)))
   }
 
-  // Telemetry history & Camera snapshot
+  // Per-printer telemetry history, audit, rules, spools & SD files (Pages 18, 21, 25, 26)
   const history=/^\/api\/printers\/([a-z0-9_-]+)\/history$/.exec(path)
   if(get&&history){
     const device=farm.devices.get(history[1])
     if(!device||!allowed(user,device,'read'))return send(res,403,{})
     return send(res,200,await repo.latest(device.id,100))
   }
+  const auditMatch=/^\/api\/printers\/([a-z0-9_-]+)\/audit$/.exec(path)
+  if(get&&auditMatch){
+    const device=farm.devices.get(auditMatch[1])
+    if(!device||!allowed(user,device,'read'))return send(res,403,{})
+    return send(res,200,{items:await controls.listAudit(device.id,Number(parsedUrl.searchParams.get('limit'))||50)})
+  }
+  const rulesMatch=/^\/api\/printers\/([a-z0-9_-]+)\/rules$/.exec(path)
+  if(rulesMatch){
+    const device=farm.devices.get(rulesMatch[1])
+    if(!device||!allowed(user,device,'read'))return send(res,403,{})
+    if(get)return send(res,200,await controls.getRules(device.id))
+    if(!canOperate(user))return send(res,403,{})
+    try{return send(res,200,await controls.saveRules(device.id,await body(req,4096),user.name))}
+    catch(err){return send(res,400,{error:safeErr(err,'INVALID_RULES')})}
+  }
+  const spoolsMatch=/^\/api\/printers\/([a-z0-9_-]+)\/spools$/.exec(path)
+  if(spoolsMatch){
+    const device=farm.devices.get(spoolsMatch[1])
+    if(!device||!allowed(user,device,'read'))return send(res,403,{})
+    if(get)return send(res,200,{items:await controls.listSpools(device.id)})
+    if(!canOperate(user))return send(res,403,{})
+    try{return send(res,200,await controls.saveSpool(device.id,await body(req,4096),user.name))}
+    catch(err){return send(res,400,{error:safeErr(err,'INVALID_SPOOL')})}
+  }
+  const filesMatch=/^\/api\/printers\/([a-z0-9_-]+)\/files$/.exec(path)
+  if(get&&filesMatch){
+    const p=farm.list(user).find(x=>x.id===filesMatch[1])
+    if(!p)return send(res,403,{})
+    if(!allowed(user,p,'listFiles'))return send(res,403,{error:'DENIED'})
+    if(p.capabilities.listFiles!=='supported')return send(res,200,{ok:false,error:'UNVERIFIED',files:[]})
+    if(!commands.isOnline()&&!gateway.report(farm.list(user)).connected){
+      return send(res,200,{ok:false,error:'GATEWAY_OFFLINE',files:[]})
+    }
+    const dir=(parsedUrl.searchParams.get('dir')||'').replace(/\\/g,'/')
+    if(dir.includes('..'))return send(res,400,{error:'INVALID_PATH'})
+    const result=await commands.request({printerId:p.id,action:'listFiles',params:{dir}},{timeoutMs:12000})
+    return send(res,200,{
+      ok:result.ok===true,
+      dir,
+      files:Array.isArray(result.data?.files)?result.data.files:[],
+      ...(result.error?{error:result.error}:{}),
+      ...(result.latencyMs!=null?{latencyMs:result.latencyMs}:{})
+    })
+  }
+
+  // Camera snapshot (Flashforge, Bambu Lab, Snapmaker)
   const camera=/^\/camera\/([a-z0-9_-]+)$/.exec(path)
   if(get&&camera){
     const jpeg=farm.snapshot(user,camera[1])
@@ -372,15 +432,39 @@ const app=createServer(safe(async(req,res)=>{
     return send(res,200,jpeg,'image/jpeg')
   }
 
-  // Commands (Pages 7 & 8 — strictly safety-gated & audited, never controls real printers)
+  // Printer commands (RBAC + capability-gated + safety-validated + Edge dispatch + full audit)
   if(!get&&path==='/api/command'){
-    const {id,action}=await body(req)
+    const payload=await body(req,16384)
+    const {id,action,params}=payload||{}
     const p=farm.list(user).find(x=>x.id===id)
     if(!p)return send(res,403,{})
-    if(!Object.hasOwn(p.capabilities,action))return send(res,400,{})
-    const result=allowed(user,p,action)?'UNVERIFIED':'DENIED'
-    await repo.audit(user.name,p.id,p.job,String(action).slice(0,32),p.state,p.state,result,user.role==='AI Agent'?'AI':'Dashboard')
-    return send(res,result==='DENIED'?403:409,{error:result})
+    if(typeof action!=='string'||!Object.hasOwn(p.capabilities,action))return send(res,400,{error:'INVALID_ACTION'})
+    const source=user.role==='AI Agent'?'AI':'Dashboard'
+    if(!allowed(user,p,action)){
+      await repo.audit(user.name,p.id,p.job,action.slice(0,32),p.state,p.state,'DENIED',source)
+      return send(res,403,{error:'DENIED'})
+    }
+    if(p.capabilities[action]!=='supported'){
+      await repo.audit(user.name,p.id,p.job,action.slice(0,32),p.state,p.state,'UNVERIFIED',source)
+      return send(res,409,{error:'UNVERIFIED'})
+    }
+    let cleanParams
+    try{
+      cleanParams=validateCommand(p,action,params)
+    }catch(err){
+      const code=safeErr(err,'INVALID_PARAMS')
+      await repo.audit(user.name,p.id,p.job,action.slice(0,32),p.state,p.state,code,source)
+      return send(res,code==='BAD_STATE'?409:400,{error:code})
+    }
+    if(!commands.isOnline()&&!gateway.report(farm.list(user)).connected){
+      await repo.audit(user.name,p.id,p.job,action.slice(0,32),p.state,p.state,'GATEWAY_OFFLINE',source)
+      return send(res,503,{error:'GATEWAY_OFFLINE'})
+    }
+    const result=await commands.request({printerId:p.id,action,params:cleanParams},{timeoutMs:12000})
+    const outcome=result.ok?'OK':(result.error||'FAILED')
+    await repo.audit(user.name,p.id,p.job,action.slice(0,32),p.state,result.state||p.state,outcome,source)
+    if(!result.ok)return send(res,result.error==='GATEWAY_TIMEOUT'?504:502,{ok:false,error:outcome,detail:result.detail||null})
+    return send(res,200,{ok:true,action,state:result.state||p.state,detail:result.detail||null,latencyMs:result.latencyMs,data:result.data??null})
   }
   send(res,404,{})
 }))
@@ -398,6 +482,7 @@ app.on('upgrade',(req,socket,head)=>{
 setInterval(()=>{
   auth.prune()
   probes.prune()
+  commands.prune()
   for(const [id,f] of farm.frames)if(!currentFrame(f,Date.now()))farm.frames.delete(id)
   broadcast()
 },2000)

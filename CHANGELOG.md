@@ -1,5 +1,19 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Quyền đầy đủ Super Admin, Camera 3 hãng, Bàn in 16+ vật thể & Toàn bộ 27 màn hình điều khiển (migration `006.sql`)
+
+- **Phân quyền đầy đủ cho `Super Admin` (`admin`) mà vẫn giữ chặt kiểm tra RBAC & capability:**
+  - `Super Admin` mặc định có đầy đủ quyền `camera`, `production` và điều khiển (trừ khi cấu hình khóa tường minh bằng `false`), giải quyết triệt để lỗi `"Tài khoản cần cờ camera: true"` trên hệ thống đã triển khai trước đó; đồng thời cập nhật `scripts/bootstrap/farm.py` cấp sẵn `camera: True, production: True` cho cài đặt mới. Các vai trò `Viewer` / `Operator` / `Admin` / `AI Agent` vẫn giữ nguyên kiểm tra quyền chặt chẽ.
+- **Camera trực tiếp cho đủ 3 hãng máy in (`modules/camera/bambu.js`, `modules/camera/mjpeg.js`, `apps/edge.js`):**
+  - **Bambu Lab** (`A1`, `A1 Mini`, `P1S`, `P1P`, `X1C`): luồng ảnh JPEG nhị phân qua TLS cổng `:6000` (thuần `node:tls`, không cần ffmpeg).
+  - **Flashforge** (`Creator 5`, `Creator 5 Pro`): HTTP MJPEG `:8080/?action=stream` kèm dự phòng snapshot `:8080/?action=snapshot`.
+  - **Snapmaker** (`Snapmaker U1`, `Snapmaker J1`, `Snapmaker Artisan`, `Snapmaker 2.0`): tự dò `/webcam/stream.mjpg`, `:8080/?action=stream`, `/webcam/snapshot.jpg` và hỗ trợ nhập URL camera nội bộ riêng (chặn SSRF chỉ cho phép `http://` IP RFC1918).
+- **Nhận diện chính xác số vật thể trên bàn in (khắc phục bàn 16 mẫu chỉ hiện 12) (`modules/printers/bambu-ftps.js`, `connectors/lan.js`):**
+  - Đọc trực tiếp tệp `.3mf` đang in trên Bambu Lab qua FTPS `:990` (trích xuất `Metadata/slice_info.config` và `Metadata/plate_*.json` bằng `node:zlib`) và đọc `exclude_object` qua Moonraker `:7125` trên Snapmaker, kèm tùy chỉnh số mẫu `2..64` (mặc định `16`) nếu firmware chưa trả manifest.
+- **Điều khiển trực tiếp qua `dotoaicloud02` & Toàn bộ Trang 14–27 của đặc tả PDF (`database/006.sql`, `modules/printers/commands.js`, `modules/printers/validate-command.js`, `modules/workflow/controls.js`, `dashboard/`):**
+  - Bổ sung `CommandBroker` (cổng riêng Tailscale `/command-tasks` & `/command-result`, bị chặn `404` trên Nginx công khai `farm.conf`) và biên an toàn lệnh (`setTemp`, `setPrintSpeed`, `setFan`, `setFlow`, `switchTool`, `filamentAction`, `skipObjects`, `jog`, `home`, `setLight`, `bedLevel`, `listFiles`, `startPrint`), kết nối đầy đủ tới Bambu MQTT/FTPS, Flashforge HTTP `:8898` + TCP `:8899`, và Snapmaker Moonraker `:7125`.
+  - Bổ sung bảng `farm.printer_rules`, `farm.printer_spools` (migration `006.sql`) và hoàn thiện giao diện Trang 14–27: Thông số trực tiếp, Nhiệt độ đầu phun & bàn in, Tốc độ/Quạt/Lưu lượng, Chuyển đầu in, Màu & loại nhựa (12 swatch CSP-safe), Quy trình 4 bước thay nhựa khi tạm dừng, Kết quả bỏ qua vật thể & tạo lô in bù (Trang 20), Duyệt thẻ nhớ → Xem trước → Xác nhận in (Trang 21–23), Điều khiển thủ công XYZ + Đèn/Cân bàn (Trang 24), Tự động tạm dừng khi có lỗi (Trang 25), Nhật ký điều khiển (Trang 26) và điều khiển nhanh trên điện thoại (Trang 27).
+
 ## 20/12/2026 · Thiết kế lại toàn diện UI/UX 13 màn hình (doto purple/white) + Backend đầy đủ
 
 - **Migration `database/005.sql` & các module workflow mới (`modules/workflow/`):**

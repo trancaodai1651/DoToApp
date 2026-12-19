@@ -163,7 +163,7 @@ def read_secret_file(path,owner,role,action,stage_dir=Path('/dev/shm')):
 def central_config(key,password):
     salt = secrets.token_hex(24)
     digest = hashlib.scrypt(password.encode(),salt=salt.encode(),n=32768,r=8,p=3,maxmem=67108864,dklen=64)
-    user = dict(name='admin',role='Super Admin',hash=salt+'.'+digest.hex(),printers=[],groups=[],commands=[])
+    user = dict(name='admin',role='Super Admin',camera=True,production=True,hash=salt+'.'+digest.hex(),printers=[],groups=[],commands=[])
     return dict(origin=ORIGIN,key=key,devices=[],users=[user])
 
 def ops(root,action,*args,env=None,capture=False):

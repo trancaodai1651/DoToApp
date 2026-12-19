@@ -328,10 +328,10 @@ progress.bar-lg { height: 11px; }
 .alert-note { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 8px; }
 
 /* PAGE 8: SKIP OBJECTS PLATE BED */
-.bed-stage { background: var(--dark-card); color: #FFF; border-radius: var(--radius-xl); padding: 22px; border: 1px solid var(--dark-border); display: flex; flex-direction: column; gap: 16px; }
+.bed-stage { background: var(--dark-card); color: #FFF; border-radius: var(--radius-xl); padding: 22px; border: 1px solid var(--dark-border); display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 100%; overflow: hidden; }
 .bed-edge-label { text-align: center; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #8F8FB2; }
-.bed-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 14px; border-radius: var(--radius-lg); background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.14); }
-.bed-obj { aspect-ratio: 1 / 1; border-radius: 14px; background: var(--dark-card-2); border: 2px solid rgba(255,255,255,0.12); color: #E2E2F5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; transition: all .15s ease; }
+.bed-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: var(--radius-lg); background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.14); width: 100%; }
+.bed-obj { min-width: 0; aspect-ratio: 1 / 1; border-radius: 14px; background: var(--dark-card-2); border: 2px solid rgba(255,255,255,0.12); color: #E2E2F5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; transition: all .15s ease; overflow: hidden; }
 .bed-obj:hover { border-color: var(--dark-accent); transform: translateY(-2px); }
 .bed-obj.selected { background: rgba(245, 158, 11, 0.2); border-color: #F59E0B; color: #FDE68A; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2); }
 .bed-obj-code { font-size: 16px; font-weight: 800; }
@@ -444,6 +444,7 @@ progress.bar-lg { height: 11px; }
   .printer-grid, .model-grid, .camera-grid-2, .camera-grid-3 { grid-template-columns: 1fr; }
   .field-row-2, .field-row-3 { grid-template-columns: 1fr; }
   .bed-grid { grid-template-columns: repeat(3, 1fr); }
+  .bed-grid-4, .bed-grid-5, .bed-grid-6 { grid-template-columns: repeat(4, 1fr); }
   .mobile-tabbar {
     display: grid; grid-template-columns: repeat(4, 1fr);
     position: fixed; bottom: 0; left: 0; right: 0; z-index: 80;
@@ -456,4 +457,131 @@ progress.bar-lg { height: 11px; }
   .tab-item.active { color: var(--primary); }
   .tab-icon-wrap { position: relative; display: inline-flex; }
   .badge-dot { position: absolute; top: -1px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--danger-solid); border: 1.5px solid var(--surface); }
+}
+
+/* ============================================================
+   PAGES 14–27: LIVE CONTROLS, SKIP RESULT, SD CARD, JOG, RULES & AUDIT
+   ============================================================ */
+.bed-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.bed-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.bed-grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.bed-grid-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.bed-obj.skipped { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.65); color: #FCD34D; opacity: 0.85; cursor: not-allowed; }
+.bed-obj.skipped .bed-obj-code { text-decoration: line-through; }
+.bed-obj.skipped .bed-obj-tag { background: rgba(245, 158, 11, 0.25); color: #FDE68A; }
+.bed-obj-name { font-size: 11px; opacity: 0.78; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bed-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bed-count-ctrl { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.08); padding: 5px 10px; border-radius: 999px; font-size: 12.5px; color: #E2E2F5; }
+.bed-count-ctrl button { width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,0.14); color: #FFF; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.bed-count-ctrl button:hover { background: var(--primary); }
+
+/* Page 14 clickable parameter rows */
+.param-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.param-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid transparent; text-align: left; transition: background .15s, border-color .15s; }
+.param-row:hover { background: var(--surface-hover); border-color: var(--primary); }
+.param-row-label { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.param-row-sub { font-size: 12px; color: var(--muted); }
+.param-row-right { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--primary-text); font-size: 14px; }
+.control-shortcut-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 14px; }
+.control-nav-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.control-nav-pill { padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--surface); border: 1px solid var(--border); color: var(--text-2); }
+.control-nav-pill:hover { border-color: var(--primary); color: var(--primary-text); }
+.control-nav-pill.active { background: var(--primary); border-color: var(--primary); color: #FFF; }
+
+/* Pages 15-16 Steppers & Diff Cards */
+.stepper-box { background: var(--surface-2); border-radius: var(--radius-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+.stepper-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.stepper-row { display: flex; align-items: center; gap: 10px; }
+.step-btn { width: 42px; height: 42px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); font-size: 20px; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.step-btn:hover { border-color: var(--primary); color: var(--primary-text); background: var(--primary-soft); }
+.stepper-input { flex: 1; text-align: center; font-size: 22px; font-weight: 800; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; min-width: 84px; }
+.stepper-range { width: 100%; accent-color: var(--primary); }
+.preset-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-chip { padding: 6px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.preset-chip:hover, .preset-chip.active { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-text); }
+.diff-arrow { color: var(--primary-text); font-weight: 800; }
+
+/* Page 17 Toolheads */
+.toolhead-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.toolhead-card { text-align: left; padding: 16px; border-radius: var(--radius-lg); background: var(--surface-2); border: 2px solid transparent; display: flex; flex-direction: column; gap: 8px; transition: border-color .15s, background .15s; }
+.toolhead-card:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.toolhead-card.selected { border-color: var(--primary); background: var(--primary-soft); }
+.toolhead-title { font-size: 18px; font-weight: 800; }
+
+/* Page 18 Filament Color Swatches (CSP-safe classes, zero inline styles) */
+.swatch-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+.swatch-btn { height: 38px; border-radius: 12px; border: 2px solid var(--border-strong); position: relative; transition: transform .12s, box-shadow .12s; }
+.swatch-btn:hover { transform: scale(1.06); }
+.swatch-btn.selected { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary); }
+.swatch-black { background: #18181B; }
+.swatch-white { background: #F8FAFC; }
+.swatch-gray { background: #64748B; }
+.swatch-blue { background: #2563EB; }
+.swatch-red { background: #DC2626; }
+.swatch-orange { background: #EA580C; }
+.swatch-yellow { background: #EAB308; }
+.swatch-green { background: #16A34A; }
+.swatch-purple { background: #7C3AED; }
+.swatch-pink { background: #DB2777; }
+.swatch-brown { background: #92400E; }
+.swatch-cyan { background: #0891B2; }
+.swatch-dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); display: inline-block; vertical-align: middle; flex-shrink: 0; }
+
+/* Page 19 Filament Change 4 Steps */
+.step-list { display: flex; flex-direction: column; gap: 10px; }
+.step-card { padding: 14px 16px; border-radius: var(--radius-lg); background: var(--surface-2); border: 1.5px solid transparent; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.step-card.active { border-color: var(--primary); background: var(--surface); box-shadow: 0 0 0 3px var(--primary-soft); }
+.step-card.done { border-color: var(--ok-text); background: var(--ok-bg); }
+.step-num { width: 30px; height: 30px; border-radius: 50%; background: var(--primary-soft); color: var(--primary-text); font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.step-card.done .step-num { background: var(--ok-text); color: #FFF; }
+
+/* Pages 21-23 SD Card Files */
+.sd-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.sd-toolbar input { flex: 1; min-width: 180px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 9px 15px; }
+.sd-toolbar select { background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 9px 14px; }
+.sd-file-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; border-radius: var(--radius-md); background: var(--surface-2); border: 1.5px solid transparent; text-align: left; }
+.sd-file-row:hover { border-color: var(--primary); background: var(--surface-hover); }
+.sd-file-row.selected { border-color: var(--primary); background: var(--primary-soft); }
+.checklist-card { display: flex; flex-direction: column; gap: 10px; }
+.check-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
+
+/* Page 24 Manual Jog Pad */
+.jog-layout { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: center; justify-items: center; padding: 12px 0; }
+.jog-dpad { display: grid; grid-template-columns: repeat(3, 66px); grid-template-rows: repeat(3, 66px); gap: 8px; }
+.jog-zcol { display: flex; flex-direction: column; gap: 8px; }
+.jog-btn { width: 66px; height: 66px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--border); font-weight: 800; font-size: 14px; color: var(--text); display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; transition: background .14s, border-color .14s; }
+.jog-btn:hover:not(:disabled) { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-text); }
+.jog-btn.home { background: var(--primary); color: #FFF; border-color: var(--primary); }
+.jog-btn.home:hover:not(:disabled) { background: var(--primary-hover); color: #FFF; }
+.jog-spacer { width: 66px; height: 66px; }
+.pos-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+.pos-pill { background: var(--surface-2); border-radius: var(--radius-md); padding: 10px 12px; text-align: center; }
+.pos-pill span { display: block; font-size: 11.5px; color: var(--muted); }
+.pos-pill strong { font-size: 16px; font-weight: 800; }
+
+/* Page 25 Fault Rules & Page 26 Audit Timeline */
+.rule-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.rule-row:last-child { border-bottom: none; }
+.rule-row select { min-width: 220px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 9px 12px; }
+.timeline-list { display: flex; flex-direction: column; gap: 12px; }
+.timeline-item { display: grid; grid-template-columns: 14px 1fr auto; gap: 12px; align-items: start; padding: 13px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
+.timeline-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--primary); }
+.timeline-dot.ok { background: #16A34A; }
+.timeline-dot.warn { background: #D97706; }
+.timeline-dot.err { background: var(--danger-solid); }
+
+/* Page 27 Mobile Quick Controls */
+@media (max-width: 760px) {
+  .toolhead-grid { grid-template-columns: 1fr; }
+  .jog-layout { grid-template-columns: 1fr; }
+  .jog-zcol { flex-direction: row; }
+  .control-shortcut-grid { grid-template-columns: 1fr 1fr; }
+  .swatch-grid { grid-template-columns: repeat(4, 1fr); }
+  .bed-stage { padding: 14px; gap: 12px; }
+  .bed-grid, .bed-grid-4, .bed-grid-5, .bed-grid-6 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; padding: 8px; }
+  .bed-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px; }
+  .bed-obj { padding: 5px 3px; gap: 3px; border-radius: 10px; }
+  .bed-obj-code { font-size: 13px; }
+  .bed-obj-name { display: none; }
+  .bed-obj-tag { font-size: 9.5px; padding: 2px 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

@@ -100,6 +100,39 @@ const I18N={
   }
 }
 
+const BAMBU_MODELS=['A1','A1 Mini','P1S','P1P','X1C']
+const FLASHFORGE_MODELS=['Creator 5 Pro','Creator 5']
+const SNAPMAKER_MODELS=['Snapmaker U1','Snapmaker J1','Snapmaker Artisan','Snapmaker 2.0']
+const isBambuModel=m=>BAMBU_MODELS.includes(m)
+const isFlashforgeModel=m=>FLASHFORGE_MODELS.includes(m)
+const isSnapmakerModel=m=>SNAPMAKER_MODELS.includes(m)
+function modelOptionsHtml(selected){
+  const groups=[
+    ['Flashforge',[['Creator 5 Pro','Flashforge Creator 5 Pro'],['Creator 5','Flashforge Creator 5']]],
+    ['Bambu Lab',[['A1','Bambu Lab A1'],['A1 Mini','Bambu Lab A1 Mini'],['P1S','Bambu Lab P1S'],['P1P','Bambu Lab P1P'],['X1C','Bambu Lab X1C']]],
+    ['Snapmaker',[['Snapmaker U1','Snapmaker U1'],['Snapmaker J1','Snapmaker J1 / J1s'],['Snapmaker Artisan','Snapmaker Artisan'],['Snapmaker 2.0','Snapmaker 2.0']]]
+  ]
+  return groups.map(([label,opts])=>`<optgroup label="${label}">${opts.map(([val,text])=>`<option value="${val}" ${selected===val?'selected':''}>${text}</option>`).join('')}</optgroup>`).join('')
+}
+const SWATCHES=[
+  {cls:'swatch-black',name:'Đen',hex:'#18181B'},
+  {cls:'swatch-white',name:'Trắng',hex:'#F8FAFC'},
+  {cls:'swatch-gray',name:'Xám',hex:'#64748B'},
+  {cls:'swatch-blue',name:'Xanh dương',hex:'#2563EB'},
+  {cls:'swatch-red',name:'Đỏ',hex:'#DC2626'},
+  {cls:'swatch-orange',name:'Cam',hex:'#EA580C'},
+  {cls:'swatch-yellow',name:'Vàng',hex:'#EAB308'},
+  {cls:'swatch-green',name:'Xanh lá',hex:'#16A34A'},
+  {cls:'swatch-purple',name:'Tím',hex:'#7C3AED'},
+  {cls:'swatch-pink',name:'Hồng',hex:'#DB2777'},
+  {cls:'swatch-brown',name:'Nâu',hex:'#92400E'},
+  {cls:'swatch-cyan',name:'Xanh ngọc',hex:'#0891B2'}
+]
+const swatchClassForHex=hex=>{
+  const up=String(hex||'').toUpperCase()
+  return SWATCHES.find(s=>s.hex===up)?.cls||'swatch-gray'
+}
+
 const state={
   lang:localStorage.getItem(LANG_KEY)==='en'?'en':'vi',
   theme:localStorage.getItem(THEME_KEY)==='dark'?'dark':'light',
@@ -127,10 +160,26 @@ const state={
   systemStatus:null,
   selectedPrinterId:null,
   printerHistory:[],
+  printerAudit:[],
+  printerSpools:[],
+  printerRules:null,
+  controlTab:'temp',
+  tempDraft:{tool:0,nozzle:220,bed:65},
+  tuningDraft:{speed:100,fan:60,flow:100},
+  toolDraft:{targetTool:1,point:'layer_end'},
+  spoolDraft:{slotId:'T0',material:'PETG',profile:'Tiêu chuẩn',colorName:'Xanh dương',colorHex:'#2563EB'},
+  filamentStep:1,
+  filamentTemp:230,
+  sdState:{dir:'',search:'',sort:'newest',loading:false,error:null,files:[],selectedFile:null,step:'list',bedChecked:false,bedLevel:true},
+  jogStep:1,
+  rulesDraft:{filamentRunout:'AUTO_PAUSE',aiDetachment:'WARN_CONFIRM',cameraLost:'WARN_ONLY',printerOffline:'WARN_ONLY'},
   printerFormMode:null, // null | 'add' | 'edit'
   printerFormData:null,
   probeState:{status:'idle',message:'',detail:null},
   skipSelection:new Set(),
+  skipPlateOverride:{},
+  skipShowResult:false,
+  lastSkipResult:null,
   cameraLayout:'bento',
   cameraPage:0,
   camFrames:new Map(),
@@ -349,7 +398,7 @@ function pollVisibleCameras(){
   const ids=new Set()
   if(state.view==='overview'||state.view==='cameras'){
     for(const p of state.printers)if(p.camera)ids.add(p.id)
-  }else if(state.view==='printer-detail'&&state.selectedPrinterId){
+  }else if((state.view==='printer-detail'||state.view==='printer-control')&&state.selectedPrinterId){
     ids.add(state.selectedPrinterId)
   }else if(state.view==='alerts'){
     const a=getSelectedAlert()
@@ -421,12 +470,14 @@ function setView(view,opts={}){
   if(opts.formData!==undefined)state.printerFormData=opts.formData
   if(view==='skip-objects'){
     state.skipSelection=new Set()
+    state.skipShowResult=Boolean(opts.showResult)
   }
+  if(opts.controlTab)state.controlTab=opts.controlTab
   for(const sec of document.querySelectorAll('.view-section'))sec.hidden=true
   const target=$('view-'+view)
   if(target)target.hidden=false
 
-  const navMap={'printer-detail':'overview','skip-objects':'overview'}
+  const navMap={'printer-detail':'overview','printer-control':'overview','skip-objects':'overview'}
   const activeKey=navMap[view]||view
   for(const btn of document.querySelectorAll('.nav-pill,.tab-item,.chip-nav')){
     btn.classList.toggle('active',btn.dataset.view===activeKey)
@@ -434,8 +485,13 @@ function setView(view,opts={}){
   $('nav-alerts-btn').classList.toggle('active',view==='alerts')
   $('nav-system-btn').classList.toggle('active',view==='system')
 
-  if(view==='printer-detail'&&state.selectedPrinterId){
+  if((view==='printer-detail'||view==='printer-control')&&state.selectedPrinterId){
     void loadPrinterHistory(state.selectedPrinterId)
+    void loadPrinterControlMeta(state.selectedPrinterId)
+  }
+  if(view==='printer-control'&&state.selectedPrinterId){
+    syncControlDrafts(state.selectedPrinterId)
+    if(state.controlTab==='sd-files'&&!state.sdState.files.length)void loadSdFiles(state.selectedPrinterId,state.sdState.dir)
   }
   if(view==='system'&&isSuper()){
     void loadSystemStatus()
@@ -464,6 +520,69 @@ async function loadPrinterHistory(id){
   }catch{state.printerHistory=[]}
 }
 
+async function loadPrinterControlMeta(id){
+  const jobs=[
+    api('/api/printers/'+encodeURIComponent(id)+'/spools').then(r=>{
+      state.printerSpools=r.items||[]
+      const first=state.printerSpools.find(s=>s.slotId===state.spoolDraft.slotId)||state.printerSpools[0]
+      if(first){
+        state.spoolDraft={slotId:first.slotId,material:first.material,profile:first.profile,colorName:first.colorName,colorHex:first.colorHex}
+      }
+    }).catch(()=>{state.printerSpools=[]}),
+    api('/api/printers/'+encodeURIComponent(id)+'/rules').then(r=>{
+      state.printerRules=r
+      state.rulesDraft={
+        filamentRunout:r.filamentRunout||'AUTO_PAUSE',
+        aiDetachment:r.aiDetachment||'WARN_CONFIRM',
+        cameraLost:r.cameraLost||'WARN_ONLY',
+        printerOffline:r.printerOffline||'WARN_ONLY'
+      }
+    }).catch(()=>{}),
+    api('/api/printers/'+encodeURIComponent(id)+'/audit?limit=40').then(r=>{
+      state.printerAudit=r.items||[]
+    }).catch(()=>{state.printerAudit=[]})
+  ]
+  await Promise.all(jobs)
+  if(state.selectedPrinterId===id){
+    if(state.view==='printer-detail')renderPrinterDetail()
+    if(state.view==='printer-control')renderPrinterControl()
+  }
+}
+
+function syncControlDrafts(id){
+  const p=state.printers.find(x=>x.id===id)
+  if(!p)return
+  const curTool=Number(String(p.activeTool||'T0').replace(/\D/g,''))||0
+  const curNoz=Math.round(p.targets?.[curTool]??p.nozzle?.[curTool]??220)
+  const curBed=Math.round(p.bedTarget??p.bed??65)
+  state.tempDraft={tool:curTool,nozzle:curNoz,bed:curBed}
+  state.tuningDraft={
+    speed:Math.round(p.speed??100),
+    fan:Math.round(p.fan??60),
+    flow:Math.round(p.flow??100)
+  }
+  state.toolDraft={targetTool:curTool===0?1:0,point:'layer_end'}
+}
+
+async function loadSdFiles(id,dir=''){
+  state.sdState={...state.sdState,dir,loading:true,error:null}
+  if(state.view==='printer-control')renderPrinterControl()
+  try{
+    const q=dir?`?dir=${encodeURIComponent(dir)}`:''
+    const res=await api('/api/printers/'+encodeURIComponent(id)+'/files'+q)
+    state.sdState={
+      ...state.sdState,
+      loading:false,
+      dir:res.dir??dir,
+      files:Array.isArray(res.files)?res.files:[],
+      error:res.ok?null:(res.error||'UNABLE_TO_LIST')
+    }
+  }catch(err){
+    state.sdState={...state.sdState,loading:false,error:err.data?.error||err.message,files:[]}
+  }
+  if(state.view==='printer-control')renderPrinterControl()
+}
+
 async function loadSystemStatus(){
   try{
     state.systemStatus=await api('/api/system/status')
@@ -487,6 +606,7 @@ function renderCurrentView(){
     case 'overview': renderOverview(); break
     case 'printers': renderPrinters(); break
     case 'printer-detail': renderPrinterDetail(); break
+    case 'printer-control': renderPrinterControl(); break
     case 'skip-objects': renderSkipObjects(); break
     case 'cameras': renderCameras(); break
     case 'alerts': renderAlerts(); break
@@ -499,7 +619,7 @@ function renderCurrentView(){
 
 /* SVG HELPERS */
 function printerVisualSvg(model){
-  const label=model==='A1'?'Bambu Lab A1':model
+  const label=isBambuModel(model)?'Bambu Lab '+model:model
   return `<svg viewBox="0 0 80 64" fill="none" aria-hidden="true">
     <rect x="14" y="10" width="52" height="44" rx="8" stroke="currentColor" stroke-width="2.4"/>
     <path d="M22 44H58" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
@@ -518,7 +638,7 @@ function camThumbHtml(p){
     ${p.camera?`<img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>`:''}
     <div class="thumb-placeholder" ${hasImg?'hidden':''}>
       ${printerVisualSvg(p.model)}
-      <span class="small muted">${p.model==='A1'?'Camera A1 chưa hỗ trợ':(p.camera?'Đang chờ ảnh từ dotoaicloud02':'Chưa bật camera')}</span>
+      <span class="small muted">${p.camera?'Đang chờ ảnh từ dotoaicloud02…':'Chưa bật camera'}</span>
     </div>
     <div class="thumb-overlay-top">
       <span class="thumb-chip">${esc(p.model)}</span>
@@ -622,7 +742,7 @@ function renderOverview(){
    ============================================================ */
 function startAddPrinter(){
   state.printerFormMode='add'
-  state.printerFormData={id:'',name:'',model:'Creator 5 Pro',host:'',serial:'',code:'',group:'',camera:true,ca:'',serverName:''}
+  state.printerFormData={id:'',name:'',model:'Creator 5 Pro',host:'',serial:'',code:'',group:'',camera:true,cameraUrl:'',ca:'',serverName:''}
   state.probeState={status:'idle',message:'Nhập địa chỉ LAN và mã xác thực rồi nhấn Kiểm tra kết nối để dotoaicloud02 thử đọc trạng thái máy in.',detail:null}
   setView('printers')
 }
@@ -633,7 +753,7 @@ function startEditPrinter(id){
   state.printerFormMode='edit'
   state.printerFormData={
     id:p.id,name:p.name,model:p.model,host:p.lanHost||'',serial:p.lanSerial||'',code:'',
-    group:p.group||'',camera:p.cameraEnabled===true,ca:'',serverName:'',hasLanConfig:p.hasLanConfig
+    group:p.group||'',camera:p.cameraEnabled===true,cameraUrl:p.lanCameraUrl||'',ca:'',serverName:'',hasLanConfig:p.hasLanConfig
   }
   state.probeState={status:'idle',message:'Để trống Mã xác thực nếu muốn giữ nguyên mã đã mã hóa trước đó.',detail:null}
   setView('printers')
@@ -681,7 +801,7 @@ function renderPrinters(){
     <div class="card mt-16">
       <div class="card-title">
         <span>Danh sách máy in (${state.printers.length})</span>
-        <span class="pill pill-neutral">Chỉ giám sát</span>
+        <span class="pill pill-primary">Flashforge · Bambu Lab · Snapmaker</span>
       </div>
       ${state.printers.length?`<div class="table-wrap">
         <table class="data-table">
@@ -713,7 +833,7 @@ function renderPrinters(){
         </table>
       </div>`:`<div class="empty-state">
         <h3>Chưa có máy in nào</h3>
-        <p class="muted">Nhấn "+ Thêm máy in" để nhập thông số LAN cho Flashforge hoặc Bambu Lab A1.</p>
+        <p class="muted">Nhấn "+ Thêm máy in" để nhập thông số LAN cho Flashforge, Bambu Lab hoặc Snapmaker.</p>
       </div>`}
     </div>
   `
@@ -722,9 +842,16 @@ function renderPrinters(){
 function renderPrinterFormView(host){
   const f=state.printerFormData
   const isEdit=state.printerFormMode==='edit'
-  const isA1=f.model==='A1'
+  const isBambu=isBambuModel(f.model)
+  const isSnap=isSnapmakerModel(f.model)
   const pr=state.probeState
   const stageCls=pr.status==='ok'?'ok':(pr.status==='error'?'error':(pr.status==='testing'?'testing':''))
+  const camDesc=isBambu
+    ? 'Bật luồng camera Bambu Lab (TLS :6000) qua dotoaicloud02'
+    : (isSnap ? 'Bật luồng camera Snapmaker (Moonraker / ustreamer / URL nội bộ) qua dotoaicloud02' : 'Bật luồng camera Flashforge (MJPEG :8080) qua dotoaicloud02')
+  const portDesc=isBambu?'MQTTS :8883 + Camera TLS :6000 + FTPS :990':(isSnap?'Moonraker :7125 / HTTP :8080 + Webcam':'HTTP :8898 + TCP :8899 + MJPEG :8080')
+  const reqDesc=isBambu?'IP LAN + Access Code':(isSnap?'IP LAN (API Key tùy chọn)':'IP LAN + Serial + Check Code')
+
   host.innerHTML=`
     <button type="button" class="back-link" data-cancel-printer-form="1">← Quay lại danh sách máy in</button>
     <div class="page-head">
@@ -740,14 +867,12 @@ function renderPrinterFormView(host){
         <div class="field-row-2">
           <div class="field">
             <label for="pf-name">Tên máy</label>
-            <input id="pf-name" name="name" value="${esc(f.name)}" placeholder="VD: Creator 5 Pro 01" required>
+            <input id="pf-name" name="name" value="${esc(f.name)}" placeholder="VD: Bambu A1 #01 / Snapmaker U1" required>
           </div>
           <div class="field">
             <label for="pf-model">Dòng máy</label>
             <select id="pf-model" name="model" ${isEdit?'disabled':''}>
-              <option value="Creator 5 Pro" ${f.model==='Creator 5 Pro'?'selected':''}>Flashforge Creator 5 Pro</option>
-              <option value="Creator 5" ${f.model==='Creator 5'?'selected':''}>Flashforge Creator 5</option>
-              <option value="A1" ${f.model==='A1'?'selected':''}>Bambu Lab A1</option>
+              ${modelOptionsHtml(f.model)}
             </select>
           </div>
         </div>
@@ -759,9 +884,9 @@ function renderPrinterFormView(host){
             <span class="field-hint">Chỉ chấp nhận IP nội bộ 10.x, 172.16-31.x, 192.168.x</span>
           </div>
           <div class="field">
-            <label for="pf-code">${isA1?'Access Code (Bambu LAN Only)':'Check Code (Flashforge)'}</label>
+            <label for="pf-code">${isBambu?'Access Code (Bambu LAN Only)':(isSnap?'API Key / Token (tùy chọn)':'Check Code (Flashforge)')}</label>
             <div class="input-with-btn">
-              <input id="pf-code" name="code" type="password" value="${esc(f.code)}" placeholder="${isEdit&&f.hasLanConfig?'Để trống để giữ mã cũ':'Nhập mã trên màn hình máy in'}" ${isEdit&&f.hasLanConfig?'':'required'}>
+              <input id="pf-code" name="code" type="password" value="${esc(f.code)}" placeholder="${isSnap?'Để trống nếu Moonraker không đặt khóa':(isEdit&&f.hasLanConfig?'Để trống để giữ mã cũ':'Nhập mã trên màn hình máy in')}" ${(isSnap||(isEdit&&f.hasLanConfig))?'':'required'}>
               <button type="button" class="icon-inside" data-toggle-pass="pf-code" aria-label="Hiện mã">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -769,10 +894,10 @@ function renderPrinterFormView(host){
           </div>
         </div>
 
-        ${isA1?`<details class="details-box">
-          <summary>Tùy chọn nâng cao cho Bambu Lab A1 (Serial / Chứng chỉ CA)</summary>
+        ${isBambu?`<details class="details-box">
+          <summary>Tùy chọn nâng cao cho Bambu Lab (Serial / Chứng chỉ CA)</summary>
           <div class="stack-form mt-12">
-            <p class="small muted">Bambu Lab A1 ở chế độ LAN Only chỉ cần IP LAN và Access Code — hệ thống tự nhận diện Serial từ chứng chỉ TLS nội bộ.</p>
+            <p class="small muted">Bambu Lab ở chế độ LAN Only chỉ cần IP LAN và Access Code — hệ thống tự nhận diện Serial từ chứng chỉ TLS nội bộ, tải bản đồ vật thể từ .3mf qua FTPS :990 và mở camera qua TLS :6000.</p>
             <div class="field-row-2">
               <div class="field">
                 <label for="pf-serial">Serial (tùy chọn)</label>
@@ -788,15 +913,18 @@ function renderPrinterFormView(host){
               <textarea id="pf-ca" name="ca" placeholder="Để trống nếu dùng TLS tự ký trong LAN">${esc(f.ca)}</textarea>
             </div>
           </div>
-        </details>`:`<div class="field">
+        </details>`:(isSnap?`<div class="field">
+          <label for="pf-serial">Số Serial / Tên máy Klipper (tùy chọn)</label>
+          <input id="pf-serial" name="serial" value="${esc(f.serial)}" placeholder="VD: SM-U1-01 (tùy chọn)">
+        </div>`:`<div class="field">
           <label for="pf-serial">Số Serial (SN) — bắt buộc với Flashforge</label>
           <input id="pf-serial" name="serial" value="${esc(f.serial)}" placeholder="VD: SNFC5P001234" required>
-        </div>`}
+        </div>`)}
 
         <div class="field-row-2">
           <div class="field">
             <label for="pf-group">Khu vực / Nhóm</label>
-            <input id="pf-group" name="group" value="${esc(f.group)}" placeholder="VD: Kệ A · Khu Flashforge">
+            <input id="pf-group" name="group" value="${esc(f.group)}" placeholder="VD: Kệ A · Khu Bambu / Snapmaker">
           </div>
           <div class="field">
             <label for="pf-id">Mã định danh (tùy chọn)</label>
@@ -804,14 +932,20 @@ function renderPrinterFormView(host){
           </div>
         </div>
 
+        <div class="field">
+          <label for="pf-camera-url">URL Camera nội bộ tùy chỉnh (tùy chọn)</label>
+          <input id="pf-camera-url" name="cameraUrl" value="${esc(f.cameraUrl||'')}" placeholder="${isSnap?'Mặc định tự dò /webcam/stream.mjpg và :8080':'Để trống để dùng camera tích hợp của máy in'}">
+          <span class="field-hint">Chỉ chấp nhận http:// tới IP LAN nội bộ (hữu ích khi dùng camera USB/IP gắn ngoài cho Snapmaker).</span>
+        </div>
+
         <label class="check-row">
-          <input type="checkbox" id="pf-camera" name="camera" ${f.camera&&!isA1?'checked':''} ${isA1?'disabled':''}>
-          <span>${isA1?'Camera Bambu Lab A1 chưa hỗ trợ trong bản hiện tại':'Bật luồng camera giám sát qua dotoaicloud02'}</span>
+          <input type="checkbox" id="pf-camera" name="camera" ${f.camera?'checked':''}>
+          <span>${esc(camDesc)}</span>
         </label>
 
         <div class="lock-banner">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
-          <span>Chỉ giám sát — thông số LAN được mã hóa AES-256-GCM và chỉ đồng bộ riêng tới dotoaicloud02.</span>
+          <span>Thông số LAN được mã hóa AES-256-GCM và chỉ đồng bộ riêng qua Tailscale tới dotoaicloud02.</span>
         </div>
 
         <p id="pf-error" class="form-error" hidden></p>
@@ -853,9 +987,9 @@ function renderPrinterFormView(host){
           ${pr.detail.state?`<div class="kv-row"><span class="kv-key">Trạng thái đọc được</span><span class="kv-val">${esc(pr.detail.state)}</span></div>`:''}
           ${pr.detail.serial?`<div class="kv-row"><span class="kv-key">Serial phát hiện</span><span class="kv-val mono">${esc(pr.detail.serial)}</span></div>`:''}
         </div>`:`<div class="kv-list">
-          <div class="kv-row"><span class="kv-key">Cổng giao tiếp</span><span class="kv-val">${isA1?'MQTTS :8883 (TLS LAN)':'HTTP :8898/detail'}</span></div>
-          <div class="kv-row"><span class="kv-key">Thông số bắt buộc</span><span class="kv-val">${isA1?'IP LAN + Access Code':'IP LAN + Serial + Check Code'}</span></div>
-          <div class="kv-row"><span class="kv-key">Quyền gửi lệnh</span><span class="kv-val">Chỉ đọc (không điều khiển)</span></div>
+          <div class="kv-row"><span class="kv-key">Cổng giao tiếp</span><span class="kv-val">${esc(portDesc)}</span></div>
+          <div class="kv-row"><span class="kv-key">Thông số bắt buộc</span><span class="kv-val">${esc(reqDesc)}</span></div>
+          <div class="kv-row"><span class="kv-key">Điều khiển &amp; Camera</span><span class="kv-val">Hỗ trợ đầy đủ qua dotoaicloud02</span></div>
         </div>`}
       </aside>
     </div>
@@ -874,6 +1008,7 @@ function readPrinterForm(){
     code:form.querySelector('#pf-code')?.value||'',
     group:form.querySelector('#pf-group')?.value.trim()||'',
     camera:Boolean(form.querySelector('#pf-camera')?.checked),
+    cameraUrl:form.querySelector('#pf-camera-url')?.value.trim()||'',
     ca:form.querySelector('#pf-ca')?.value.trim()||'',
     serverName:form.querySelector('#pf-serverName')?.value.trim()||'',
     hasLanConfig:state.printerFormData?.hasLanConfig
@@ -889,7 +1024,7 @@ async function runLanProbe(){
   try{
     const res=await api('/api/printers/test-connection',{
       id:state.printerFormMode==='edit'?f.id:undefined,
-      model:f.model,host:f.host,serial:f.serial,code:f.code,ca:f.ca,serverName:f.serverName
+      model:f.model,host:f.host,serial:f.serial,code:f.code,cameraUrl:f.cameraUrl,ca:f.ca,serverName:f.serverName
     })
     if(res.ok){
       if(res.serial&&!f.serial)state.printerFormData.serial=res.serial
@@ -912,7 +1047,7 @@ async function runLanProbe(){
 }
 
 /* ============================================================
-   PAGE 4: PRINTER DETAIL (CHI TIẾT MÁY IN)
+   PAGE 4, 14 & 27: PRINTER DETAIL & LIVE CONTROL HUB
    ============================================================ */
 function renderPrinterDetail(){
   const host=$('view-printer-detail')
@@ -923,10 +1058,21 @@ function renderPrinterDetail(){
   const f=state.camFrames.get(p.id)
   const hasImg=p.camera&&f?.url
   const matchedBatch=state.queue.find(q=>q.printerId===p.id&&q.status==='PRINTING')||state.queue.find(q=>q.printerId===p.id)
-  const nozzleStr=(p.nozzle||[]).filter(v=>v!=null).map((v,i)=>`${Math.round(v)}°${p.targets?.[i]!=null?' / '+Math.round(p.targets[i])+'°':''}`).join(' · ')||'—'
-  const bedStr=p.bed!=null?`${Math.round(p.bed)}°${p.bedTarget!=null?' / '+Math.round(p.bedTarget)+'°':''}`:'—'
-  const filamentStr=(p.slots||[]).map(s=>s.material).filter(Boolean).join(', ')||(matchedBatch?.material||'—')
+  const activeTool=p.activeTool||'T0'
+  const toolIdx=Number(String(activeTool).replace(/\D/g,''))||0
+  const curNoz=p.nozzle?.[toolIdx]??p.nozzle?.[0]
+  const tarNoz=p.targets?.[toolIdx]??p.targets?.[0]
+  const nozzleStr=curNoz!=null?`${Math.round(curNoz)}°${tarNoz!=null?' / '+Math.round(tarNoz)+'°C':'C'}`:'—'
+  const bedStr=p.bed!=null?`${Math.round(p.bed)}°${p.bedTarget!=null?' / '+Math.round(p.bedTarget)+'°C':'C'}`:'—'
+  const speedStr=p.speed!=null?`${Math.round(p.speed)}%`:'100%'
+  const fanStr=p.fan!=null?`${Math.round(p.fan)}%`:'—'
+  const flowStr=p.flow!=null?`${Math.round(p.flow)}%`:'100%'
+  const savedSpool=state.printerSpools.find(s=>s.slotId===activeTool)||state.printerSpools[0]
+  const filamentStr=savedSpool
+    ? `${savedSpool.material} · ${savedSpool.colorName}`
+    : ((p.slots||[]).map(s=>s.material).filter(Boolean).join(', ')||(matchedBatch?.material||'Chưa cấu hình'))
   const isPaused=p.state==='PAUSED'
+  const realCount=(p.objects&&p.objects.length)?p.objects.length:(p.objectCount||null)
 
   host.innerHTML=`
     <button type="button" class="back-link" data-nav-view="overview">← Quay lại Tổng quan</button>
@@ -939,6 +1085,7 @@ function renderPrinterDetail(){
       </div>
       <div class="page-actions">
         <span class="pill ${st.cls}"><span class="pill-dot"></span>${esc(st.label)}</span>
+        ${realCount?`<span class="pill pill-primary">${realCount} mẫu trên bàn</span>`:''}
         ${isSuper()&&p.managed?`<button type="button" class="btn btn-ghost btn-sm" data-edit-printer="${esc(p.id)}">Sửa cấu hình</button>`:''}
       </div>
     </div>
@@ -950,28 +1097,36 @@ function renderPrinterDetail(){
             ${p.camera?`<img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>`:''}
             <div class="thumb-placeholder" ${hasImg?'hidden':''}>
               ${printerVisualSvg(p.model)}
-              <span class="small muted">${p.model==='A1'?'Camera Bambu Lab A1 chưa hỗ trợ trong bản hiện tại':(p.camera?'Đang chờ khung hình mới từ dotoaicloud02…':'Máy chưa bật camera')}</span>
+              <span class="small muted">${p.camera?'Đang tải khung hình trực tiếp từ dotoaicloud02…':'Máy chưa bật camera (nhấn Sửa cấu hình để bật)'}</span>
             </div>
             <div class="cam-overlay-bl">
-              <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):'Chế độ chỉ giám sát'}</span>
+              <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):(p.camera?'Đang kết nối camera LAN…':'Chưa bật camera')}</span>
             </div>
             ${p.camera?`<div class="cam-overlay-br">
               <button type="button" class="cam-expand-btn" data-expand-cam="${esc(p.id)}" aria-label="Phóng to camera">⛶</button>
             </div>`:''}
           </div>
+
+          <div class="action-bar-detail">
+            <button type="button" class="btn btn-primary" data-cmd-confirm="${isPaused?'resumePrint':'pausePrint'}" data-cmd-printer="${esc(p.id)}">
+              ${isPaused?'Tiếp tục in':'Tạm dừng'}
+            </button>
+            <button type="button" class="btn btn-soft" data-open-skip="${esc(p.id)}">Bỏ qua vật thể${realCount?` (${realCount})`:''}</button>
+          </div>
           <div class="modal-actions mt-12">
-            ${canOperate()?`<button type="button" class="btn btn-ghost btn-sm" data-report-alert="${esc(p.id)}">⚠ Báo cáo bất thường</button>`:''}
-            <button type="button" class="btn btn-soft btn-sm" data-nav-view="cameras">Mở tường Camera</button>
+            <button type="button" class="btn btn-soft-danger btn-sm" data-cmd-confirm="cancelPrint" data-cmd-printer="${esc(p.id)}">Hủy lô in</button>
+            ${canOperate()?`<button type="button" class="btn btn-ghost btn-sm" data-report-alert="${esc(p.id)}">⚠ Báo cáo lỗi</button>`:''}
+            <button type="button" class="btn btn-ghost btn-sm" data-nav-view="cameras">Tường Camera</button>
           </div>
         </div>
 
         <div class="card">
           <div class="card-title">
-            <span>Lịch sử bản ghi gần đây</span>
-            <span class="small muted">${state.printerHistory.length} mẫu</span>
+            <span>Lịch sử telemetry gần đây</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-control="audit" data-control-printer="${esc(p.id)}">Nhật ký điều khiển ›</button>
           </div>
           ${state.printerHistory.length?`<div class="history-list">
-            ${state.printerHistory.slice(0,12).map(h=>`<div class="history-row">
+            ${state.printerHistory.slice(0,8).map(h=>`<div class="history-row">
               <strong>${esc(h.state)}</strong>
               <span class="muted">${esc(h.job||'—')}</span>
               <span>${h.percent!=null?h.percent+'%':'—'}</span>
@@ -981,52 +1136,75 @@ function renderPrinterDetail(){
         </div>
       </div>
 
-      <aside class="card">
-        <h2 class="card-title">Tiến độ in</h2>
-        <div class="big-pct-row">
-          <span class="big-pct">${p.percent!=null?p.percent+'%':'—'}</span>
-          <span class="muted">${p.layer!=null&&p.layers!=null?`Lớp ${p.layer} / ${p.layers}`:'Chưa có dữ liệu lớp'}</span>
-        </div>
-        <progress class="bar bar-lg ${st.bar}" value="${p.percent??0}" max="100"></progress>
+      <aside class="stack-form">
+        <div class="card">
+          <h2 class="card-title">
+            <span>Tiến độ in</span>
+            <span class="small muted">${p.remaining!=null?'Xong lúc '+fmtEtaClock(p.remaining):'Cập nhật '+fmtTime(p.at)}</span>
+          </h2>
+          <div class="big-pct-row">
+            <span class="big-pct">${p.percent!=null?p.percent+'%':'—'}</span>
+            <span class="muted">${p.layer!=null&&p.layers!=null?`Lớp ${p.layer} / ${p.layers}`:(p.remaining!=null?'Còn '+fmtDuration(p.remaining):'Chưa có dữ liệu lớp')}</span>
+          </div>
+          <progress class="bar bar-lg ${st.bar}" value="${p.percent??0}" max="100"></progress>
 
-        ${alert?`<div class="mt-16">
-          <button type="button" class="btn btn-soft-danger btn-block" data-open-alert="${esc(alert.id||'')}" data-alert-printer="${esc(p.id)}">
-            ⚠ ${esc(alert.title)} — Xem cảnh báo
-          </button>
-        </div>`:''}
-
-        <div class="kv-list">
-          <div class="kv-row"><span class="kv-key">Tệp đang in</span><span class="kv-val">${esc(p.job||'—')}</span></div>
-          <div class="kv-row"><span class="kv-key">Còn lại</span><span class="kv-val">${fmtDuration(p.remaining)}</span></div>
-          <div class="kv-row"><span class="kv-key">Dự kiến xong</span><span class="kv-val">${fmtEtaClock(p.remaining)}</span></div>
-          <div class="kv-row"><span class="kv-key">Đầu phun / Mục tiêu</span><span class="kv-val">${esc(nozzleStr)}</span></div>
-          <div class="kv-row"><span class="kv-key">Bàn in / Mục tiêu</span><span class="kv-val">${esc(bedStr)}</span></div>
-          <div class="kv-row"><span class="kv-key">Buồng in</span><span class="kv-val">${p.chamber!=null?Math.round(p.chamber)+'°C':'—'}</span></div>
-          <div class="kv-row"><span class="kv-key">Nhựa đang nạp</span><span class="kv-val">${esc(filamentStr)}</span></div>
-          <div class="kv-row"><span class="kv-key">Cập nhật cuối</span><span class="kv-val">${fmtTime(p.at)}</span></div>
+          ${alert?`<div class="mt-16">
+            <button type="button" class="btn btn-soft-danger btn-block" data-open-alert="${esc(alert.id||'')}" data-alert-printer="${esc(p.id)}">
+              ⚠ ${esc(alert.title)} — Xem cảnh báo
+            </button>
+          </div>`:''}
         </div>
 
-        <div class="action-bar-detail">
-          <button type="button" class="btn btn-primary" data-cmd-confirm="${isPaused?'resumePrint':'pausePrint'}" data-cmd-printer="${esc(p.id)}">
-            ${isPaused?'Tiếp tục in':'Tạm dừng'}
-          </button>
-          <button type="button" class="btn btn-soft" data-open-skip="${esc(p.id)}">Bỏ qua mẫu</button>
+        <div class="card">
+          <div class="card-title">
+            <span>Thông số trực tiếp</span>
+            <span class="pill ${p.capabilities?.setTemp==='supported'?'pill-ok':'pill-neutral'}">${p.capabilities?.setTemp==='supported'?'Điều khiển trực tiếp':'Chờ kết nối LAN'}</span>
+          </div>
+          <div class="param-list">
+            <button type="button" class="param-row" data-open-control="temp" data-control-printer="${esc(p.id)}">
+              <div><div class="param-row-label">Đầu in ${esc(activeTool)}</div><div class="param-row-sub">Chạm để chỉnh nhiệt độ đầu phun</div></div>
+              <span class="param-row-right">${esc(nozzleStr)} ›</span>
+            </button>
+            <button type="button" class="param-row" data-open-control="temp" data-control-printer="${esc(p.id)}">
+              <div><div class="param-row-label">Bàn in</div><div class="param-row-sub">Chạm để đặt nhiệt độ bàn gia nhiệt</div></div>
+              <span class="param-row-right">${esc(bedStr)} ›</span>
+            </button>
+            <button type="button" class="param-row" data-open-control="tuning" data-control-printer="${esc(p.id)}">
+              <div><div class="param-row-label">Tốc độ in</div><div class="param-row-sub">Chế độ yên tĩnh / tiêu chuẩn / thể thao</div></div>
+              <span class="param-row-right">${esc(speedStr)} ›</span>
+            </button>
+            <button type="button" class="param-row" data-open-control="tuning" data-control-printer="${esc(p.id)}">
+              <div><div class="param-row-label">Quạt làm mát &amp; Lưu lượng</div><div class="param-row-sub">Quạt mẫu ${esc(fanStr)} · Lưu lượng ${esc(flowStr)}</div></div>
+              <span class="param-row-right">${esc(fanStr)} ›</span>
+            </button>
+            <button type="button" class="param-row" data-open-control="filament-meta" data-control-printer="${esc(p.id)}">
+              <div><div class="param-row-label">Vật liệu đang nạp</div><div class="param-row-sub">Cập nhật loại nhựa, màu sắc &amp; thay cuộn</div></div>
+              <span class="param-row-right">${esc(filamentStr)} ›</span>
+            </button>
+          </div>
+
+          <div class="control-shortcut-grid">
+            <button type="button" class="btn btn-soft btn-sm" data-open-control="filament-change" data-control-printer="${esc(p.id)}">Đầu in &amp; nhựa</button>
+            <button type="button" class="btn btn-soft btn-sm" data-open-control="sd-files" data-control-printer="${esc(p.id)}">Thẻ nhớ</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-control="manual" data-control-printer="${esc(p.id)}">Điều khiển thủ công</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-control="fault-rules" data-control-printer="${esc(p.id)}">Tự động tạm dừng</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-control="toolhead" data-control-printer="${esc(p.id)}">Chuyển đầu in</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-open-control="audit" data-control-printer="${esc(p.id)}">Nhật ký điều khiển</button>
+          </div>
         </div>
-        <button type="button" class="btn btn-soft-danger btn-block mt-12" data-cmd-confirm="cancelPrint" data-cmd-printer="${esc(p.id)}">Hủy lô in</button>
-        <p class="alert-note">Mọi lệnh điều khiển đều qua kiểm tra quyền &amp; xác minh thiết bị trên server.</p>
       </aside>
     </div>
   `
 }
 
 /* ============================================================
-   PAGE 7: COMMAND CONFIRMATION DIALOG
+   PAGE 7: COMMAND CONFIRMATION DIALOG & EXECUTION
    ============================================================ */
 function openCommandConfirm(printerId,action){
   const p=state.printers.find(x=>x.id===printerId)
   if(!p)return
   const meta={
-    pausePrint:{title:'Tạm dừng in?',desc:`Máy ${p.name} sẽ tạm dừng bản in hiện tại nếu thiết bị đã được xác minh lệnh.`,cta:'Tạm dừng',danger:false},
+    pausePrint:{title:'Tạm dừng in?',desc:`Máy ${p.name} sẽ tạm dừng bản in hiện tại qua dotoaicloud02.`,cta:'Tạm dừng',danger:false},
     resumePrint:{title:'Tiếp tục in?',desc:`Yêu cầu máy ${p.name} tiếp tục in bản đang tạm dừng.`,cta:'Tiếp tục in',danger:false},
     cancelPrint:{title:'Hủy cả lô in?',desc:`Hành động này sẽ hủy toàn bộ lô in trên ${p.name} và không thể hoàn tác.`,cta:'Hủy cả lô',danger:true}
   }[action]
@@ -1051,35 +1229,146 @@ function openCommandConfirm(printerId,action){
   dlg.showModal()
 }
 
-async function executeCommand(printerId,action,objects){
+function friendlyCommandError(code){
+  const map={
+    UNVERIFIED:'Máy in này chưa báo cáo khả năng điều khiển LAN trực tiếp từ dotoaicloud02 (kiểm tra kết nối LAN máy in).',
+    DENIED:'Tài khoản hiện tại không có quyền gửi lệnh điều khiển này.',
+    BAD_STATE:'Trạng thái máy in hiện tại không phù hợp để thực hiện lệnh này.',
+    GATEWAY_OFFLINE:'Máy chủ dotoaicloud02 hiện chưa kết nối tới Central.',
+    GATEWAY_TIMEOUT:'Quá thời gian chờ dotoaicloud02 phản hồi từ máy in.',
+    INVALID_MAPPING:'Danh sách vật thể bỏ qua chưa khớp hoặc không thể bỏ qua toàn bộ bàn in.',
+    BED_CHECK_REQUIRED:'Cần xác nhận đã kiểm tra bàn in trống và sạch trước khi bắt đầu in.',
+    PRINTER_OFFLINE:'Máy in đang mất kết nối trên dotoaicloud02.'
+  }
+  return map[code]||('Không thể thực hiện lệnh: '+code)
+}
+
+async function executeCommand(printerId,action,params={}){
   const fb=$('cmd-modal-result')
   try{
-    await api('/api/command',{id:printerId,action,...(objects?{objects}:{})})
-    toast('Lệnh đã được gửi.','ok')
+    const res=await api('/api/command',{id:printerId,action,params})
+    toast('Đã gửi lệnh thành công tới máy in!','ok')
     $('command-dialog')?.close()
+    if(state.selectedPrinterId===printerId)void loadPrinterControlMeta(printerId)
+    return {ok:true,res}
   }catch(err){
     const code=err.data?.error||err.message
-    const msg=code==='UNVERIFIED'
-      ? 'An toàn: Lệnh đã ghi nhật ký kiểm toán nhưng bị khóa (UNVERIFIED — chưa mở điều khiển máy in thật).'
-      : (code==='DENIED'?'Tài khoản hiện tại không có quyền gửi lệnh này (DENIED — đã ghi nhật ký).':'Không thể gửi lệnh: '+code)
+    const msg=friendlyCommandError(code)
     if(fb){fb.textContent=msg;fb.className='form-feedback error';fb.hidden=false}
     toast(msg,'warn')
+    if(state.selectedPrinterId===printerId)void loadPrinterControlMeta(printerId)
+    return {ok:false,error:code,message:msg}
   }
 }
 
 /* ============================================================
-   PAGE 8: SKIP OBJECTS PLATE VIEW (CHỌN MẪU CẦN BỎ QUA)
+   PAGE 8 & PAGE 20: SKIP OBJECTS PLATE VIEW & POST-SKIP RESULT
    ============================================================ */
+function resolvePlateObjects(p){
+  const skippedSet=new Set((p.skippedObjects||[]).map(String))
+  if(Array.isArray(p.objects)&&p.objects.length>0){
+    return {
+      source:'firmware',
+      verified:p.mappingVerified===true,
+      items:p.objects.map((o,i)=>({
+        id:String(o.id),
+        code:'#'+String(i+1).padStart(2,'0'),
+        name:o.name||('Mẫu #'+(i+1)),
+        skipped:o.skipped===true||skippedSet.has(String(o.id))||skippedSet.has(String(o.name))
+      }))
+    }
+  }
+  const matchedQueue=state.queue.find(q=>q.printerId===p.id&&q.status==='PRINTING')||state.queue.find(q=>q.printerId===p.id)
+  const matchedModel=matchedQueue?.modelId?state.models.find(m=>m.id===matchedQueue.modelId):null
+  const count=state.skipPlateOverride[p.id]||p.objectCount||matchedModel?.partsPerPlate||16
+  const safeCount=Math.max(2,Math.min(64,Number(count)||16))
+  return {
+    source:p.objectCount?'telemetry':'manual',
+    verified:false,
+    items:Array.from({length:safeCount},(_,i)=>{
+      const code='#'+String(i+1).padStart(2,'0')
+      return {id:String(i+1),code,name:'Mẫu '+code,skipped:skippedSet.has(String(i+1))||skippedSet.has(code)}
+    })
+  }
+}
+
+function bedGridClass(count){
+  if(count<=9)return 'bed-grid-3'
+  if(count<=16)return 'bed-grid-4'
+  if(count<=25)return 'bed-grid-5'
+  return 'bed-grid-6'
+}
+
 function renderSkipObjects(){
   const host=$('view-skip-objects')
   const p=state.printers.find(x=>x.id===state.selectedPrinterId)
   if(!p){setView('overview');return}
-  const matchedQueue=state.queue.find(q=>q.printerId===p.id&&q.status==='PRINTING')||state.queue.find(q=>q.printerId===p.id)
-  const matchedModel=matchedQueue?.modelId?state.models.find(m=>m.id===matchedQueue.modelId):null
-  const totalSlots=Math.max(4,Math.min(16,matchedModel?.partsPerPlate||12))
-  const slots=Array.from({length:totalSlots},(_,i)=>'#'+String(i+1).padStart(2,'0'))
+  const plate=resolvePlateObjects(p)
+  const items=plate.items
+  const totalSlots=items.length
+  const alreadySkipped=items.filter(o=>o.skipped)
+  const gridCls=bedGridClass(totalSlots)
+
+  // Page 20: Post-skip confirmation screen
+  if(state.skipShowResult&&state.lastSkipResult?.printerId===p.id){
+    const skippedIds=new Set([...alreadySkipped.map(x=>x.id),...(state.lastSkipResult.skippedIds||[])])
+    const skippedItems=items.filter(o=>skippedIds.has(o.id))
+    const remainingCount=Math.max(0,totalSlots-skippedItems.length)
+    host.innerHTML=`
+      <button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Đã bỏ qua vật thể lỗi</h1>
+          <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Bản in hiện tại')} · Đầu in sẽ bỏ qua các vị trí đã đánh dấu ở những lớp tiếp theo.</p>
+        </div>
+        <div class="page-actions">
+          <span class="pill pill-ok">Còn ${remainingCount} / ${totalSlots} mẫu đang in</span>
+        </div>
+      </div>
+
+      <div class="split-2">
+        <div class="bed-stage">
+          <div class="bed-edge-label">Mặt sau bàn in</div>
+          <div class="bed-grid ${gridCls}">
+            ${items.map(o=>{
+              const isSk=skippedIds.has(o.id)
+              return `<div class="bed-obj ${isSk?'skipped':''}">
+                <span class="bed-obj-code">${esc(o.code)}</span>
+                <span class="bed-obj-name">${esc(o.name)}</span>
+                <span class="bed-obj-tag">${isSk?'Đã bỏ qua':'Đang in'}</span>
+              </div>`
+            }).join('')}
+          </div>
+          <div class="bed-edge-label">Mặt trước bàn in</div>
+        </div>
+
+        <aside class="card">
+          <h2 class="card-title">
+            <span>Kết quả cập nhật bàn in</span>
+            <span class="pill pill-ok">Đã gửi lệnh</span>
+          </h2>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Tổng số mẫu trên bàn</span><span class="kv-val">${totalSlots} mẫu</span></div>
+            <div class="kv-row"><span class="kv-key">Đã bỏ qua</span><span class="kv-val">${skippedItems.length} mẫu</span></div>
+            <div class="kv-row"><span class="kv-key">Tiếp tục in</span><span class="kv-val"><strong>${remainingCount} / ${totalSlots} mẫu</strong></span></div>
+          </div>
+          <div class="tag-list mt-12">
+            ${skippedItems.map(o=>`<span class="pill pill-warn">${esc(o.code)} · Đã bỏ qua</span>`).join('')}
+          </div>
+          <div class="stack-form mt-20">
+            <button type="button" class="btn btn-primary btn-block" data-open-printer="${esc(p.id)}">Xem camera &amp; tiến độ</button>
+            <button type="button" class="btn btn-soft btn-block" data-reprint-skipped="${skippedItems.length}" data-reprint-printer="${esc(p.id)}">Tạo lô in bù (${skippedItems.length} mẫu)</button>
+            <button type="button" class="btn btn-ghost btn-block" data-skip-back-select="1">Chọn thêm mẫu cần bỏ qua</button>
+          </div>
+        </aside>
+      </div>
+    `
+    return
+  }
+
   const selected=[...state.skipSelection]
-  const remaining=totalSlots-selected.length
+  const activeCount=totalSlots-alreadySkipped.length
+  const remaining=activeCount-selected.length
   const canConfirm=selected.length>0&&remaining>=1
 
   host.innerHTML=`
@@ -1087,19 +1376,32 @@ function renderSkipObjects(){
     <div class="page-head">
       <div>
         <h1 class="page-title">Chọn mẫu cần bỏ qua</h1>
-        <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Chưa có bản in')} · Chạm vào từng mẫu trên bàn in để đánh dấu bỏ qua.</p>
+        <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Chưa có bản in')} · Phát hiện ${totalSlots} mẫu trên bàn in.</p>
+      </div>
+      <div class="page-actions">
+        <span class="pill ${plate.verified?'pill-ok':'pill-warn'}">${plate.verified?'Ánh xạ firmware thực tế':'Số lượng tùy chỉnh'}</span>
       </div>
     </div>
 
     <div class="split-2">
       <div class="bed-stage">
-        <div class="bed-edge-label">Mặt sau bàn in</div>
-        <div class="bed-grid">
-          ${slots.map(code=>{
-            const sel=state.skipSelection.has(code)
-            return `<button type="button" class="bed-obj ${sel?'selected':''}" data-toggle-skip="${esc(code)}">
-              <span class="bed-obj-code">${esc(code)}</span>
-              <span class="bed-obj-tag">${sel?'Đã chọn':'Đang in'}</span>
+        <div class="bed-toolbar">
+          <div class="bed-edge-label">Mặt sau bàn in (${totalSlots} mẫu)</div>
+          ${plate.source!=='firmware'?`<div class="bed-count-ctrl">
+            <span>Số mẫu trên bàn:</span>
+            <button type="button" data-skip-count-delta="-1" data-skip-printer="${esc(p.id)}" aria-label="Giảm số mẫu">−</button>
+            <strong>${totalSlots}</strong>
+            <button type="button" data-skip-count-delta="1" data-skip-printer="${esc(p.id)}" aria-label="Tăng số mẫu">+</button>
+          </div>`:'<span class="pill pill-ok">Đồng bộ tự động từ .3mf / Klipper</span>'}
+        </div>
+
+        <div class="bed-grid ${gridCls}">
+          ${items.map(o=>{
+            const sel=state.skipSelection.has(o.id)
+            return `<button type="button" class="bed-obj ${o.skipped?'skipped':(sel?'selected':'')}" data-toggle-skip="${esc(o.id)}" ${o.skipped?'disabled':''}>
+              <span class="bed-obj-code">${esc(o.code)}</span>
+              <span class="bed-obj-name" title="${esc(o.name)}">${esc(o.name)}</span>
+              <span class="bed-obj-tag">${o.skipped?'Đã bỏ qua':(sel?'Đã chọn':'Đang in')}</span>
             </button>`
           }).join('')}
         </div>
@@ -1111,13 +1413,18 @@ function renderSkipObjects(){
         <p class="small muted">Không thể bỏ qua tất cả mẫu trên bàn in. Nếu toàn bộ bàn in lỗi, hãy dùng chức năng Hủy lô in.</p>
 
         <div class="kv-list">
-          <div class="kv-row"><span class="kv-key">Mẫu đã chọn bỏ qua</span><span class="kv-val">${selected.length} mẫu</span></div>
-          <div class="kv-row"><span class="kv-key">Tiếp tục in</span><span class="kv-val">${remaining} mẫu</span></div>
-          <div class="kv-row"><span class="kv-key">Xác minh ánh xạ firmware</span><span class="kv-val"><span class="pill pill-warn">Chưa xác minh</span></span></div>
+          <div class="kv-row"><span class="kv-key">Tổng số mẫu trên bàn</span><span class="kv-val">${totalSlots} mẫu</span></div>
+          <div class="kv-row"><span class="kv-key">Đã bỏ qua trước đó</span><span class="kv-val">${alreadySkipped.length} mẫu</span></div>
+          <div class="kv-row"><span class="kv-key">Mẫu vừa chọn bỏ qua</span><span class="kv-val">${selected.length} mẫu</span></div>
+          <div class="kv-row"><span class="kv-key">Tiếp tục in</span><span class="kv-val"><strong>${remaining} mẫu</strong></span></div>
+          <div class="kv-row"><span class="kv-key">Xác minh ánh xạ firmware</span><span class="kv-val"><span class="pill ${plate.verified?'pill-ok':'pill-warn'}">${plate.verified?'Đã xác minh (.3mf / Klipper)':'Chưa có manifest từ máy'}</span></span></div>
         </div>
 
         ${selected.length?`<div class="tag-list">
-          ${selected.map(c=>`<span class="pill pill-warn">${esc(c)} · Đã chọn</span>`).join('')}
+          ${selected.map(id=>{
+            const found=items.find(x=>x.id===id)
+            return `<span class="pill pill-warn">${esc(found?found.code:id)} · Đã chọn</span>`
+          }).join('')}
         </div>`:''}
 
         <div class="stack-form mt-20">
@@ -1126,19 +1433,645 @@ function renderSkipObjects(){
           </button>
           <button type="button" class="btn btn-ghost btn-block" data-clear-skip="1" ${selected.length?'':'disabled'}>Bỏ chọn tất cả</button>
         </div>
-        <p class="alert-note">Lệnh skipObjects sẽ được gửi qua /api/command để kiểm tra an toàn &amp; ghi nhật ký.</p>
+        <p class="alert-note">Lệnh skipObjects sẽ được kiểm tra quyền, ánh xạ vật thể &amp; ghi nhật ký kiểm toán trên máy chủ.</p>
       </aside>
     </div>
   `
 }
 
 /* ============================================================
-   PAGE 5: CAMERA WALL (CAMERA XƯỞNG IN)
+   PAGES 15–19 & 21–26: COMPLETE PRINTER CONTROL SUITE
+   ============================================================ */
+function renderPrinterControl(){
+  const host=$('view-printer-control')
+  const p=state.printers.find(x=>x.id===state.selectedPrinterId)
+  if(!p){setView('overview');return}
+  const tabs=[
+    ['temp','Nhiệt độ'],
+    ['tuning','Tốc độ & Quạt'],
+    ['toolhead','Đầu in'],
+    ['filament-meta','Màu & Nhựa'],
+    ['filament-change','Thay nhựa'],
+    ['sd-files','Thẻ nhớ'],
+    ['manual','Thủ công'],
+    ['fault-rules','Tự động dừng'],
+    ['audit','Nhật ký']
+  ]
+  const st=statusMeta(p)
+  let body=''
+
+  // PAGE 15: NOZZLE & BED TEMPERATURE
+  if(state.controlTab==='temp'){
+    const d=state.tempDraft
+    const curNoz=Math.round(p.targets?.[d.tool]??p.nozzle?.[d.tool]??0)
+    const liveNoz=p.nozzle?.[d.tool]!=null?Math.round(p.nozzle[d.tool]):'—'
+    const curBed=Math.round(p.bedTarget??p.bed??0)
+    const liveBed=p.bed!=null?Math.round(p.bed):'—'
+    const nozChanged=d.nozzle!==curNoz
+    const bedChanged=d.bed!==curBed
+    const toolCount=Math.max(1,(p.nozzle||[]).length,isSnapmakerModel(p.model)||p.model==='Creator 5 Pro'?2:1)
+    body=`
+      <div class="split-2">
+        <div class="card stack-form">
+          <div class="card-title">
+            <span>Đặt nhiệt độ</span>
+            ${toolCount>1?`<div class="preset-row">
+              ${Array.from({length:toolCount},(_,i)=>`<button type="button" class="preset-chip ${d.tool===i?'active':''}" data-temp-tool="${i}">Đầu in T${i}</button>`).join('')}
+            </div>`:'<span class="pill pill-primary">Đầu in T0</span>'}
+          </div>
+
+          <div class="stepper-box">
+            <div class="stepper-head">
+              <strong>Đầu in T${d.tool}</strong>
+              <span class="small muted">Hiện tại: ${liveNoz}°C · Mục tiêu: ${curNoz}°C</span>
+            </div>
+            <div class="stepper-row">
+              <button type="button" class="step-btn" data-temp-delta="nozzle:-5">−5</button>
+              <button type="button" class="step-btn" data-temp-delta="nozzle:-1">−</button>
+              <input type="number" class="stepper-input" id="ctrl-nozzle" min="0" max="320" value="${d.nozzle}">
+              <button type="button" class="step-btn" data-temp-delta="nozzle:1">+</button>
+              <button type="button" class="step-btn" data-temp-delta="nozzle:5">+5</button>
+            </div>
+          </div>
+
+          <div class="stepper-box">
+            <div class="stepper-head">
+              <strong>Bàn in gia nhiệt</strong>
+              <span class="small muted">Hiện tại: ${liveBed}°C · Mục tiêu: ${curBed}°C</span>
+            </div>
+            <div class="stepper-row">
+              <button type="button" class="step-btn" data-temp-delta="bed:-5">−5</button>
+              <button type="button" class="step-btn" data-temp-delta="bed:-1">−</button>
+              <input type="number" class="stepper-input" id="ctrl-bed" min="0" max="130" value="${d.bed}">
+              <button type="button" class="step-btn" data-temp-delta="bed:1">+</button>
+              <button type="button" class="step-btn" data-temp-delta="bed:5">+5</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="small muted mb-6">Cài đặt nhanh theo vật liệu:</div>
+            <div class="preset-row mt-8">
+              <button type="button" class="preset-chip" data-temp-preset="210:60">PLA (210° / 60°)</button>
+              <button type="button" class="preset-chip" data-temp-preset="235:75">PETG (235° / 75°)</button>
+              <button type="button" class="preset-chip" data-temp-preset="255:100">ABS/ASA (255° / 100°)</button>
+              <button type="button" class="preset-chip" data-temp-preset="0:0">Tắt gia nhiệt (0°)</button>
+              <button type="button" class="preset-chip" data-temp-reset="1">Khôi phục thông số hiện tại</button>
+            </div>
+          </div>
+        </div>
+
+        <aside class="card">
+          <h2 class="card-title">Kiểm tra thay đổi</h2>
+          <div class="kv-list">
+            <div class="kv-row">
+              <span class="kv-key">Đầu in T${d.tool}</span>
+              <span class="kv-val">${nozChanged?`${curNoz}°C <span class="diff-arrow">→ ${d.nozzle}°C</span>`:`Giữ nguyên (${d.nozzle}°C)`}</span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Bàn in</span>
+              <span class="kv-val">${bedChanged?`${curBed}°C <span class="diff-arrow">→ ${d.bed}°C</span>`:`Giữ nguyên (${d.bed}°C)`}</span>
+            </div>
+            <div class="kv-row"><span class="kv-key">Giới hạn an toàn</span><span class="kv-val">Đầu phun ≤ 320°C · Bàn ≤ 130°C</span></div>
+          </div>
+          <div class="stack-form mt-20">
+            <button type="button" class="btn btn-primary btn-lg btn-block" data-apply-temp="${esc(p.id)}">Áp dụng nhiệt độ</button>
+            <button type="button" class="btn btn-ghost btn-block" data-open-printer="${esc(p.id)}">Hủy</button>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 16: SPEED, FAN & FLOW
+  else if(state.controlTab==='tuning'){
+    const d=state.tuningDraft
+    const curSpd=Math.round(p.speed??100)
+    const curFan=Math.round(p.fan??60)
+    const curFlow=Math.round(p.flow??100)
+    const changes=[
+      d.speed!==curSpd?`Tốc độ: ${curSpd}% → ${d.speed}%`:null,
+      d.fan!==curFan?`Quạt: ${curFan}% → ${d.fan}%`:null,
+      d.flow!==curFlow?`Lưu lượng: ${curFlow}% → ${d.flow}%`:null
+    ].filter(Boolean)
+    body=`
+      <div class="split-2">
+        <div class="card stack-form">
+          <div class="card-title">
+            <span>Tinh chỉnh khi in</span>
+            <button type="button" class="btn btn-ghost btn-sm" data-tuning-reset="1">Đặt lại theo tệp in</button>
+          </div>
+
+          <div class="stepper-box">
+            <div class="stepper-head"><strong>Tốc độ in</strong><strong>${d.speed}%</strong></div>
+            <input type="range" class="stepper-range" data-tuning-range="speed" min="25" max="200" step="5" value="${d.speed}">
+            <div class="preset-row">
+              <button type="button" class="preset-chip ${d.speed===50?'active':''}" data-tuning-set="speed:50">Yên tĩnh 50%</button>
+              <button type="button" class="preset-chip ${d.speed===100?'active':''}" data-tuning-set="speed:100">Tiêu chuẩn 100%</button>
+              <button type="button" class="preset-chip ${d.speed===124?'active':''}" data-tuning-set="speed:124">Thể thao 124%</button>
+              <button type="button" class="preset-chip ${d.speed===166?'active':''}" data-tuning-set="speed:166">Cực nhanh 166%</button>
+            </div>
+          </div>
+
+          <div class="stepper-box">
+            <div class="stepper-head"><strong>Quạt làm mát mẫu</strong><strong>${d.fan}%</strong></div>
+            <input type="range" class="stepper-range" data-tuning-range="fan" min="0" max="100" step="5" value="${d.fan}">
+            <div class="preset-row">
+              ${[0,30,60,80,100].map(v=>`<button type="button" class="preset-chip ${d.fan===v?'active':''}" data-tuning-set="fan:${v}">${v}%</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="stepper-box">
+            <div class="stepper-head"><strong>Lưu lượng nhựa (Flow)</strong><strong>${d.flow}%</strong></div>
+            <input type="range" class="stepper-range" data-tuning-range="flow" min="50" max="150" step="1" value="${d.flow}">
+            <div class="preset-row">
+              ${[90,95,100,105,110].map(v=>`<button type="button" class="preset-chip ${d.flow===v?'active':''}" data-tuning-set="flow:${v}">${v}%</button>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <aside class="card">
+          <h2 class="card-title">So với cài đặt hiện tại</h2>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Tốc độ in</span><span class="kv-val">${d.speed!==curSpd?`${curSpd}% <span class="diff-arrow">→ ${d.speed}%</span>`:`Giữ nguyên (${d.speed}%)`}</span></div>
+            <div class="kv-row"><span class="kv-key">Quạt làm mát</span><span class="kv-val">${d.fan!==curFan?`${curFan}% <span class="diff-arrow">→ ${d.fan}%</span>`:`Giữ nguyên (${d.fan}%)`}</span></div>
+            <div class="kv-row"><span class="kv-key">Lưu lượng nhựa</span><span class="kv-val">${d.flow!==curFlow?`${curFlow}% <span class="diff-arrow">→ ${d.flow}%</span>`:`Giữ nguyên (${d.flow}%)`}</span></div>
+          </div>
+          <div class="stack-form mt-20">
+            <button type="button" class="btn btn-primary btn-lg btn-block" data-apply-tuning="${esc(p.id)}">
+              Áp dụng ${changes.length||3} thay đổi
+            </button>
+            <button type="button" class="btn btn-ghost btn-block" data-open-printer="${esc(p.id)}">Quay lại</button>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 17: SWITCH TOOLHEAD MID-BATCH
+  else if(state.controlTab==='toolhead'){
+    const curToolIdx=Number(String(p.activeTool||'T0').replace(/\D/g,''))||0
+    const count=Math.max(2,(p.nozzle||[]).length,isSnapmakerModel(p.model)?4:2)
+    const heads=Array.from({length:count},(_,i)=>{
+      const slotId='T'+i
+      const sp=state.printerSpools.find(s=>s.slotId===slotId)
+      return {
+        idx:i,id:slotId,
+        material:sp?.material||(i===0?'PETG':'PLA'),
+        colorName:sp?.colorName||(i===0?'Xanh dương':'Trắng'),
+        colorHex:sp?.colorHex||(i===0?'#2563EB':'#F8FAFC'),
+        temp:p.nozzle?.[i]!=null?Math.round(p.nozzle[i])+'°C':'Sẵn sàng'
+      }
+    })
+    const target=heads.find(h=>h.idx===state.toolDraft.targetTool)||heads[0]
+    body=`
+      <div class="split-2">
+        <div class="card">
+          <h2 class="card-title">Chọn đầu in chuyển đổi</h2>
+          <div class="toolhead-grid">
+            ${heads.map(h=>`<button type="button" class="toolhead-card ${state.toolDraft.targetTool===h.idx?'selected':''}" data-pick-tool="${h.idx}">
+              <div class="printer-card-head">
+                <span class="toolhead-title">${esc(h.id)}</span>
+                <span class="pill ${curToolIdx===h.idx?'pill-ok':'pill-neutral'}">${curToolIdx===h.idx?'Đang dùng':'Dự phòng'}</span>
+              </div>
+              <div class="small"><span class="swatch-dot ${swatchClassForHex(h.colorHex)}"></span> ${esc(h.material)} · ${esc(h.colorName)}</div>
+              <div class="small muted">Đầu phun 0.4 mm · ${esc(h.temp)}</div>
+            </button>`).join('')}
+          </div>
+        </div>
+
+        <aside class="card">
+          <h2 class="card-title">Xác nhận đổi đầu in</h2>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Đầu in hiện tại</span><span class="kv-val">T${curToolIdx}</span></div>
+            <div class="kv-row"><span class="kv-key">Chuyển sang</span><span class="kv-val"><span class="diff-arrow">${esc(target.id)}</span></span></div>
+            <div class="kv-row"><span class="kv-key">Đường kính đầu phun</span><span class="kv-val">0.4 mm</span></div>
+            <div class="kv-row"><span class="kv-key">Vật liệu</span><span class="kv-val">${esc(target.material)} · ${esc(target.colorName)}</span></div>
+            <div class="kv-row"><span class="kv-key">Điểm chuyển</span><span class="kv-val">Ngay lập tức / sau lớp hiện tại</span></div>
+          </div>
+          <div class="stack-form mt-20">
+            <button type="button" class="btn btn-primary btn-lg btn-block" data-exec-switch-tool="${esc(p.id)}" ${curToolIdx===target.idx?'disabled':''}>
+              Yêu cầu đổi sang ${esc(target.id)}
+            </button>
+            <button type="button" class="btn btn-ghost btn-block" data-open-printer="${esc(p.id)}">Giữ T${curToolIdx}</button>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 18: FILAMENT TYPE & COLOR METADATA
+  else if(state.controlTab==='filament-meta'){
+    const d=state.spoolDraft
+    const slots=['T0','T1','T2','T3','AMS-1','AMS-2','AMS-3','AMS-4']
+    body=`
+      <div class="split-2">
+        <form id="printer-spool-form" class="card stack-form" data-spool-printer="${esc(p.id)}">
+          <h2 class="card-title">Màu và loại nhựa đang nạp</h2>
+          <div class="field-row-2">
+            <div class="field">
+              <label for="sp-slot">Đầu in / Khe AMS</label>
+              <select id="sp-slot" name="slotId">
+                ${slots.map(s=>`<option value="${s}" ${d.slotId===s?'selected':''}>${s}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="sp-material">Loại nhựa</label>
+              <select id="sp-material" name="material">
+                ${['PLA','PLA+','PETG','ABS','ASA','TPU','PA-CF','PETG-CF'].map(m=>`<option value="${m}" ${d.material===m?'selected':''}>${m}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="sp-profile">Hồ sơ vật liệu</label>
+            <input id="sp-profile" name="profile" value="${esc(d.profile)}" placeholder="VD: PETG Tiêu chuẩn 235°C">
+          </div>
+
+          <div class="field">
+            <label>Chọn màu nhanh</label>
+            <div class="swatch-grid">
+              ${SWATCHES.map(sw=>`<button type="button" class="swatch-btn ${sw.cls} ${d.colorHex.toUpperCase()===sw.hex?'selected':''}" data-pick-swatch="${sw.hex}" data-swatch-name="${esc(sw.name)}" title="${esc(sw.name)}"></button>`).join('')}
+            </div>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field">
+              <label for="sp-color-name">Tên màu</label>
+              <input id="sp-color-name" name="colorName" value="${esc(d.colorName)}" placeholder="Xanh dương" required>
+            </div>
+            <div class="field">
+              <label for="sp-color-hex">Mã màu (#HEX)</label>
+              <input id="sp-color-hex" name="colorHex" class="mono" value="${esc(d.colorHex)}" pattern="#[0-9A-Fa-f]{6}" required>
+            </div>
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-open-printer="${esc(p.id)}">Quay lại</button>
+            <button type="submit" class="btn btn-primary">Lưu thông tin cuộn</button>
+          </div>
+        </form>
+
+        <aside class="card">
+          <h2 class="card-title">Các khe nhựa đã lưu (${state.printerSpools.length})</h2>
+          ${state.printerSpools.length?`<div class="kv-list">
+            ${state.printerSpools.map(s=>`<div class="kv-row">
+              <span class="kv-key"><strong>${esc(s.slotId)}</strong> · <span class="swatch-dot ${swatchClassForHex(s.colorHex)}"></span> ${esc(s.colorName)}</span>
+              <span class="kv-val">${esc(s.material)} · ${esc(s.profile)}</span>
+            </div>`).join('')}
+          </div>`:'<p class="muted small">Chưa lưu thông tin cuộn nhựa riêng cho máy in này.</p>'}
+          <div class="mt-20">
+            <button type="button" class="btn btn-soft btn-block" data-open-control="filament-change" data-control-printer="${esc(p.id)}">Chuyển sang quy trình Thay nhựa ›</button>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 19: FILAMENT CHANGE WHILE PAUSED (4 STEPS)
+  else if(state.controlTab==='filament-change'){
+    const isReadyState=['IDLE','PAUSED'].includes(p.state)
+    const steps=[
+      {n:1,title:'Rút nhựa cũ',desc:'Gia nhiệt đầu phun và kéo cuộn nhựa cũ ra khỏi cụm đùn.',action:'unload',btn:'Rút nhựa cũ'},
+      {n:2,title:'Lắp cuộn nhựa mới',desc:'Đưa đầu sợi nhựa mới vào ống dẫn đến khi chạm bánh răng đùn.',action:null,btn:'Đã lắp cuộn mới'},
+      {n:3,title:'Nạp và xả thử',desc:'Đẩy 30mm nhựa qua đầu phun để sạch màu cũ và kiểm tra dòng chảy đều.',action:'purge',btn:'Nạp và xả thử'},
+      {n:4,title:'Tiếp tục in',desc:'Xác nhận sạch đầu phun và tiếp tục lô in đang tạm dừng.',action:'continue',btn:'Tiếp tục in'}
+    ]
+    body=`
+      <div class="split-2">
+        <div class="card stack-form">
+          <div class="card-title">
+            <span>Thay nhựa khi tạm dừng</span>
+            <span class="pill ${isReadyState?'pill-ok':'pill-warn'}">${isReadyState?'An toàn để thao tác':'Nên tạm dừng trước'}</span>
+          </div>
+          <div class="field">
+            <label for="fc-temp">Nhiệt độ gia nhiệt đầu phun khi thay nhựa (°C)</label>
+            <input id="fc-temp" type="number" min="170" max="300" value="${state.filamentTemp}">
+          </div>
+          <div class="step-list">
+            ${steps.map(s=>`<div class="step-card ${state.filamentStep===s.n?'active':(state.filamentStep>s.n?'done':'')}">
+              <div class="product-cell">
+                <span class="step-num">${state.filamentStep>s.n?'✓':s.n}</span>
+                <div><strong>${s.title}</strong><div class="small muted">${s.desc}</div></div>
+              </div>
+              <button type="button" class="btn ${state.filamentStep===s.n?'btn-primary':'btn-soft'} btn-sm"
+                data-filament-step="${s.n}" data-filament-action="${s.action||''}" data-control-printer="${esc(p.id)}">
+                ${s.btn}
+              </button>
+            </div>`).join('')}
+          </div>
+        </div>
+
+        <aside class="card">
+          <h2 class="card-title">Kiểm tra sẵn sàng</h2>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Trạng thái máy</span><span class="kv-val"><span class="pill ${st.cls}">${esc(st.label)}</span></span></div>
+            <div class="kv-row"><span class="kv-key">Nhiệt độ đầu phun</span><span class="kv-val">${p.nozzle?.[0]!=null?Math.round(p.nozzle[0])+'°C':'—'}</span></div>
+            <div class="kv-row"><span class="kv-key">Bước hiện tại</span><span class="kv-val">Bước ${state.filamentStep} / 4</span></div>
+          </div>
+          <div class="stack-form mt-20">
+            ${p.state==='PRINTING'?`<button type="button" class="btn btn-primary btn-block" data-cmd-confirm="pausePrint" data-cmd-printer="${esc(p.id)}">Tạm dừng máy trước</button>`:''}
+            <button type="button" class="btn btn-soft btn-block" data-filament-step="3" data-filament-action="purge" data-control-printer="${esc(p.id)}">Nạp và xả thử</button>
+            <button type="button" class="btn btn-ghost btn-block" data-open-printer="${esc(p.id)}">Giữ tạm dừng &amp; Quay lại</button>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGES 21, 22, 23: SD CARD FILES -> PREVIEW -> CONFIRM PRINT
+  else if(state.controlTab==='sd-files'){
+    const sd=state.sdState
+    const query=sd.search.trim().toLowerCase()
+    const filtered=[...(sd.files||[])]
+      .filter(f=>!query||String(f.name).toLowerCase().includes(query))
+      .sort((a,b)=>{
+        if(a.isDir!==b.isDir)return a.isDir?-1:1
+        if(sd.sort==='name')return a.name.localeCompare(b.name)
+        if(sd.sort==='size')return (b.size||0)-(a.size||0)
+        return String(b.modified||'').localeCompare(String(a.modified||''))
+      })
+    const sel=sd.selectedFile
+
+    if(sd.step==='confirm'&&sel){
+      // PAGE 23: Confirm SD Print
+      const isIdle=p.state==='IDLE'
+      body=`
+        <div class="split-2">
+          <div class="card stack-form">
+            <h2 class="card-title">Xác nhận in từ thẻ nhớ</h2>
+            <div class="checklist-card">
+              <div class="check-item"><span>Máy đang ở trạng thái rảnh (IDLE)</span><span class="pill ${isIdle?'pill-ok':'pill-warn'}">${isIdle?'Đạt':esc(st.label)}</span></div>
+              <div class="check-item"><span>Tệp in hợp lệ trên thẻ nhớ</span><span class="pill pill-ok mono">${esc(sel.name)}</span></div>
+              <div class="check-item"><span>Đầu phun &amp; nhựa phù hợp</span><span class="pill pill-ok">Sẵn sàng</span></div>
+            </div>
+            <label class="check-row">
+              <input type="checkbox" id="sd-bed-checked" ${sd.bedChecked?'checked':''}>
+              <span>Tôi đã kiểm tra bàn in trống và sạch hoàn toàn</span>
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="sd-bed-level" ${sd.bedLevel?'checked':''}>
+              <span>Cân bàn tự động trước khi in (Auto Bed Leveling)</span>
+            </label>
+          </div>
+
+          <aside class="card">
+            <h2 class="card-title">Tóm tắt lệnh in</h2>
+            <div class="kv-list">
+              <div class="kv-row"><span class="kv-key">Máy in</span><span class="kv-val">${esc(p.name)}</span></div>
+              <div class="kv-row"><span class="kv-key">Tệp nguồn</span><span class="kv-val mono">${esc(sel.path||sel.name)}</span></div>
+              <div class="kv-row"><span class="kv-key">Cân bàn tự động</span><span class="kv-val">${sd.bedLevel?'Có':'Không'}</span></div>
+            </div>
+            <div class="stack-form mt-20">
+              <button type="button" class="btn btn-primary btn-lg btn-block" data-exec-sd-print="${esc(p.id)}" ${sd.bedChecked&&isIdle?'':'disabled'}>
+                Bắt đầu in từ thẻ
+              </button>
+              <button type="button" class="btn btn-ghost btn-block" data-sd-step="preview">← Xem lại tệp</button>
+            </div>
+          </aside>
+        </div>
+      `
+    }else if(sd.step==='preview'&&sel){
+      // PAGE 22: SD File Preview
+      const sizeMb=sel.size?(sel.size/(1024*1024)).toFixed(2)+' MB':'—'
+      body=`
+        <div class="split-2">
+          <div class="card stack-form">
+            <div class="model-preview-box">
+              ${printerVisualSvg(p.model)}
+              <strong>${esc(sel.name)}</strong>
+              <span class="pill pill-primary">${sizeMb} · Lưu trên thẻ nhớ máy in</span>
+            </div>
+            <div class="kv-list">
+              <div class="kv-row"><span class="kv-key">Đường dẫn tệp</span><span class="kv-val mono">${esc(sel.path||sel.name)}</span></div>
+              <div class="kv-row"><span class="kv-key">Thời gian dự kiến</span><span class="kv-val">${sel.estimateSec?fmtDuration(sel.estimateSec):'Đọc khi bắt đầu in'}</span></div>
+              <div class="kv-row"><span class="kv-key">Bỏ qua từng vật thể</span><span class="kv-val">${/\.3mf$/i.test(sel.name)||isSnapmakerModel(p.model)?'Hỗ trợ':'Tùy tệp G-code'}</span></div>
+            </div>
+          </div>
+
+          <aside class="card">
+            <h2 class="card-title">Sẵn sàng kiểm tra bàn in</h2>
+            <p class="small muted">Bước tiếp theo sẽ kiểm tra điều kiện an toàn (máy rảnh, bàn in trống và sạch) trước khi gửi lệnh bắt đầu in.</p>
+            <div class="stack-form mt-20">
+              <button type="button" class="btn btn-primary btn-lg btn-block" data-sd-step="confirm">Kiểm tra trước khi in →</button>
+              <button type="button" class="btn btn-ghost btn-block" data-sd-step="list">← Chọn tệp khác</button>
+            </div>
+          </aside>
+        </div>
+      `
+    }else{
+      // PAGE 21: Browse SD Card Files
+      body=`
+        <div class="card">
+          <div class="card-title">
+            <span>Tệp trên thẻ nhớ / bộ nhớ máy (${filtered.length})</span>
+            <span class="small mono muted">/${esc(sd.dir||'')}</span>
+          </div>
+          <div class="sd-toolbar">
+            ${sd.dir?`<button type="button" class="btn btn-ghost btn-sm" data-sd-up="${esc(p.id)}">↑ Lên một cấp</button>`:''}
+            <input type="search" id="sd-search-input" value="${esc(sd.search)}" placeholder="Tìm tên tệp .3mf / .gcode…">
+            <select id="sd-sort-select">
+              <option value="newest" ${sd.sort==='newest'?'selected':''}>Mới nhất trước</option>
+              <option value="name" ${sd.sort==='name'?'selected':''}>Tên A → Z</option>
+              <option value="size" ${sd.sort==='size'?'selected':''}>Dung lượng lớn nhất</option>
+            </select>
+            <button type="button" class="btn btn-soft btn-sm" data-sd-refresh="${esc(p.id)}">${sd.loading?'Đang tải…':'Tải lại danh sách'}</button>
+          </div>
+
+          ${sd.error?`<div class="lock-banner mb-12">⚠ ${esc(friendlyCommandError(sd.error))}</div>`:''}
+
+          ${sd.loading?'<p class="muted">Đang đọc danh sách tệp từ máy in qua dotoaicloud02…</p>':(filtered.length?`<div class="stack-form">
+            ${filtered.map(f=>`<button type="button" class="sd-file-row" data-sd-pick="${esc(f.path||f.name)}" data-sd-isdir="${f.isDir?'1':'0'}" data-control-printer="${esc(p.id)}">
+              <div>
+                <strong>${f.isDir?'📁 ':'📄 '}${esc(f.name)}</strong>
+                <div class="small muted">${f.isDir?'Thư mục':((f.size?(f.size/(1024*1024)).toFixed(2)+' MB':'—')+(f.modified?' · '+esc(f.modified):''))}</div>
+              </div>
+              <span class="pill ${f.isDir?'pill-neutral':(/\.(?:3mf|gcode|gx)$/i.test(f.name)?'pill-ok':'pill-warn')}">
+                ${f.isDir?'Mở thư mục':(/\.(?:3mf|gcode|gx)$/i.test(f.name)?'Có thể in':'Cần cắt lớp')}
+              </span>
+            </button>`).join('')}
+          </div>`:`<div class="empty-state">
+            <h3>Chưa có tệp nào được liệt kê</h3>
+            <p class="muted">Nhấn "Tải lại danh sách" để dotoaicloud02 đọc thư mục thẻ nhớ (FTPS :990 / HTTP :8898 / Moonraker :7125).</p>
+          </div>`)}
+        </div>
+      `
+    }
+  }
+
+  // PAGE 24: MANUAL JOG & UTILITIES
+  else if(state.controlTab==='manual'){
+    const locked=!['IDLE','PAUSED'].includes(p.state)
+    const pos=p.pos||{}
+    body=`
+      <div class="split-2">
+        <div class="card">
+          <div class="card-title">
+            <span>Di chuyển trục thủ công</span>
+            <div class="preset-row">
+              ${[0.1,1,10].map(step=>`<button type="button" class="preset-chip ${state.jogStep===step?'active':''}" data-jog-step="${step}">${String(step).replace('.',',')} mm</button>`).join('')}
+            </div>
+          </div>
+
+          ${locked?`<div class="lock-banner mt-8">🔒 Khóa di chuyển trục khi máy đang ${esc(st.label)}. Chỉ cho phép khi máy rảnh (IDLE) hoặc đang tạm dừng (PAUSED).</div>`:''}
+
+          <div class="jog-layout">
+            <div class="jog-dpad">
+              <div class="jog-spacer"></div>
+              <button type="button" class="jog-btn" data-jog-move="Y:${state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>↑<span>Y+</span></button>
+              <div class="jog-spacer"></div>
+              <button type="button" class="jog-btn" data-jog-move="X:${-state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>←<span>X−</span></button>
+              <button type="button" class="jog-btn home" data-jog-home="ALL" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>⌂<span>Về gốc</span></button>
+              <button type="button" class="jog-btn" data-jog-move="X:${state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>→<span>X+</span></button>
+              <div class="jog-spacer"></div>
+              <button type="button" class="jog-btn" data-jog-move="Y:${-state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>↓<span>Y−</span></button>
+              <div class="jog-spacer"></div>
+            </div>
+            <div class="jog-zcol">
+              <button type="button" class="jog-btn" data-jog-move="Z:${state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>▲<span>Z+</span></button>
+              <button type="button" class="jog-btn" data-jog-home="Z" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>Z0<span>Gốc Z</span></button>
+              <button type="button" class="jog-btn" data-jog-move="Z:${-state.jogStep}" data-control-printer="${esc(p.id)}" ${locked?'disabled':''}>▼<span>Z−</span></button>
+            </div>
+          </div>
+
+          <div class="pos-strip">
+            <div class="pos-pill"><span>Trục X</span><strong class="mono">${pos.x!=null?pos.x.toFixed(1)+' mm':'—'}</strong></div>
+            <div class="pos-pill"><span>Trục Y</span><strong class="mono">${pos.y!=null?pos.y.toFixed(1)+' mm':'—'}</strong></div>
+            <div class="pos-pill"><span>Trục Z</span><strong class="mono">${pos.z!=null?pos.z.toFixed(2)+' mm':'—'}</strong></div>
+          </div>
+        </div>
+
+        <aside class="card stack-form">
+          <h2 class="card-title">Tiện ích máy in</h2>
+          <div class="status-list-row">
+            <div><strong>Đèn buồng in</strong><div class="small muted">Trạng thái: ${p.light===true?'Đang bật':(p.light===false?'Đang tắt':'Chưa rõ')}</div></div>
+            <div class="page-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-set-light="1" data-control-printer="${esc(p.id)}">Bật đèn</button>
+              <button type="button" class="btn btn-ghost btn-sm" data-set-light="0" data-control-printer="${esc(p.id)}">Tắt đèn</button>
+            </div>
+          </div>
+          <button type="button" class="btn btn-soft btn-block" data-expand-cam="${esc(p.id)}">Xem camera trực tiếp</button>
+          <button type="button" class="btn btn-ghost btn-block" data-exec-bedlevel="${esc(p.id)}" ${p.state!=='IDLE'?'disabled':''}>Cân bàn tự động (Auto Bed Level)</button>
+          <button type="button" class="btn btn-ghost btn-block" data-recheck-printer="${esc(p.id)}">Kiểm tra lại trạng thái máy</button>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 25: AUTO-PAUSE FAULT REACTION RULES
+  else if(state.controlTab==='fault-rules'){
+    const r=state.rulesDraft
+    const opts=[
+      ['AUTO_PAUSE','Tự động tạm dừng máy'],
+      ['WARN_CONFIRM','Cảnh báo & yêu cầu xác nhận'],
+      ['WARN_ONLY','Chỉ gửi cảnh báo'],
+      ['IGNORE','Bỏ qua']
+    ]
+    const renderSelect=(field,val)=>`<select name="${field}">${opts.map(([k,l])=>`<option value="${k}" ${val===k?'selected':''}>${l}</option>`).join('')}</select>`
+    body=`
+      <div class="split-2">
+        <form id="printer-rules-form" class="card stack-form" data-rules-printer="${esc(p.id)}">
+          <h2 class="card-title">Tự động tạm dừng khi có lỗi</h2>
+          <div class="rule-row">
+            <div><strong>Cảm biến báo hết nhựa</strong><div class="small muted">Phát hiện từ cảm biến filament của máy in</div></div>
+            ${renderSelect('filamentRunout',r.filamentRunout)}
+          </div>
+          <div class="rule-row">
+            <div><strong>Camera nghi mẫu bị bong</strong><div class="small muted">Phát hiện bất thường / tắc sợi từ cảnh báo giám sát</div></div>
+            ${renderSelect('aiDetachment',r.aiDetachment)}
+          </div>
+          <div class="rule-row">
+            <div><strong>Mất hình camera</strong><div class="small muted">Không nhận được khung hình mới từ dotoaicloud02</div></div>
+            ${renderSelect('cameraLost',r.cameraLost)}
+          </div>
+          <div class="rule-row">
+            <div><strong>Mất kết nối máy in</strong><div class="small muted">Máy in không phản hồi nhịp tim LAN quá 45 giây</div></div>
+            ${renderSelect('printerOffline',r.printerOffline)}
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-ghost" data-open-printer="${esc(p.id)}">Hủy</button>
+            <button type="submit" class="btn btn-primary">Lưu quy tắc</button>
+          </div>
+        </form>
+
+        <aside class="card stack-form">
+          <h2 class="card-title">Cách quy tắc vận hành an toàn</h2>
+          <div class="step-list">
+            <div class="step-card"><div class="product-cell"><span class="step-num">1</span><div><strong>Phát hiện sự kiện</strong><div class="small muted">Đọc trực tiếp từ telemetry firmware và bộ giám sát lỗi.</div></div></div></div>
+            <div class="step-card"><div class="product-cell"><span class="step-num">2</span><div><strong>Đối chiếu quy tắc từng máy</strong><div class="small muted">Mỗi máy in có bộ phản ứng riêng lưu trong PostgreSQL.</div></div></div></div>
+            <div class="step-card"><div class="product-cell"><span class="step-num">3</span><div><strong>Ghi nhật ký kiểm toán</strong><div class="small muted">Mọi hành động cảnh báo hay tạm dừng đều lưu dấu vết đầy đủ.</div></div></div></div>
+          </div>
+        </aside>
+      </div>
+    `
+  }
+
+  // PAGE 26: CONTROL AUDIT LOG
+  else{
+    const logs=state.printerAudit||[]
+    body=`
+      <div class="split-2">
+        <div class="card">
+          <div class="card-title">
+            <span>Nhật ký điều khiển (${logs.length})</span>
+            <button type="button" class="btn btn-soft btn-sm" data-refresh-audit="${esc(p.id)}">Làm mới</button>
+          </div>
+          ${logs.length?`<div class="timeline-list">
+            ${logs.map(item=>{
+              const ok=item.result==='OK'||item.result==='CONFIRMED'
+              const warn=item.result==='UNVERIFIED'||item.result==='GATEWAY_OFFLINE'
+              const dotCls=ok?'ok':(warn?'warn':'err')
+              const pillCls=ok?'pill-ok':(warn?'pill-warn':'pill-danger')
+              return `<div class="timeline-item">
+                <span class="timeline-dot ${dotCls}"></span>
+                <div>
+                  <strong>${esc(item.action)}</strong> · <span class="small muted">${esc(item.actor)} (${esc(item.source||'Dashboard')})</span>
+                  <div class="small muted">${item.previous?esc(item.previous)+' → '+esc(item.following||item.previous):esc(item.job||'—')} · ${fmtTime(item.at)}</div>
+                </div>
+                <span class="pill ${pillCls}">${esc(item.result)}</span>
+              </div>`
+            }).join('')}
+          </div>`:'<p class="muted small">Chưa có lệnh điều khiển nào được ghi nhận cho máy in này.</p>'}
+        </div>
+
+        <aside class="card stack-form">
+          <h2 class="card-title">Kiểm tra trước khi thử lại</h2>
+          <div class="kv-list">
+            <div class="kv-row"><span class="kv-key">Trạng thái máy in</span><span class="kv-val"><span class="pill ${st.cls}">${esc(st.label)}</span></span></div>
+            <div class="kv-row"><span class="kv-key">Cập nhật cuối</span><span class="kv-val">${fmtTime(p.at)}</span></div>
+            <div class="kv-row"><span class="kv-key">Điều khiển LAN</span><span class="kv-val">${p.capabilities?.setTemp==='supported'?'Đã kết nối dotoaicloud02':'Chưa kết nối'}</span></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-block mt-12" data-recheck-printer="${esc(p.id)}">Đọc lại trạng thái máy</button>
+        </aside>
+      </div>
+    `
+  }
+
+  host.innerHTML=`
+    <button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">Điều khiển · ${esc(p.name)}</h1>
+        <p class="page-subtitle">${esc(p.model)}${p.job?' · '+esc(p.job):''}${p.lanHost?' · '+esc(p.lanHost):''}</p>
+      </div>
+      <div class="page-actions">
+        <span class="pill ${st.cls}"><span class="pill-dot"></span>${esc(st.label)}</span>
+      </div>
+    </div>
+
+    <div class="control-nav-pills">
+      ${tabs.map(([key,label])=>`<button type="button" class="control-nav-pill ${state.controlTab===key?'active':''}" data-open-control="${key}" data-control-printer="${esc(p.id)}">${label}</button>`).join('')}
+    </div>
+
+    ${body}
+  `
+}
+
+/* ============================================================
+   PAGE 5: CAMERA WALL (FLASHFORGE, BAMBU LAB & SNAPMAKER)
    ============================================================ */
 function renderCameras(){
   const host=$('view-cameras')
   const cams=state.printers.filter(p=>p.camera)
-  const a1Count=state.printers.filter(p=>p.model==='A1').length
   const perPage=state.cameraLayout==='grid3'?9:(state.cameraLayout==='grid2'?4:3)
   const totalPages=Math.max(1,Math.ceil(cams.length/perPage))
   if(state.cameraPage>=totalPages)state.cameraPage=0
@@ -1152,7 +2085,7 @@ function renderCameras(){
       <img data-cam-id="${esc(p.id)}" src="${hasImg?esc(f.url):''}" alt="${esc(p.name)}" ${hasImg?'':'hidden'}>
       <div class="thumb-placeholder" ${hasImg?'hidden':''}>
         ${printerVisualSvg(p.model)}
-        <span class="small muted">Đang lấy khung hình JPEG từ dotoaicloud02…</span>
+        <span class="small muted">Đang lấy khung hình trực tiếp từ dotoaicloud02…</span>
       </div>
       <div class="cam-overlay-tl">
         <span class="cam-name-badge">${esc(p.name)}</span>
@@ -1162,7 +2095,7 @@ function renderCameras(){
         <span class="cam-time-badge" data-cam-time="${esc(p.id)}">${f?.capturedAt?'Ảnh cuối lúc '+fmtTime(f.capturedAt):'Đang chờ khung hình'}</span>
       </div>
       <div class="cam-overlay-br">
-        <button type="button" class="cam-expand-btn" data-open-printer="${esc(p.id)}" title="Chi tiết máy">i</button>
+        <button type="button" class="cam-expand-btn" data-open-printer="${esc(p.id)}" title="Điều khiển máy">i</button>
         <button type="button" class="cam-expand-btn" data-expand-cam="${esc(p.id)}" title="Phóng to">⛶</button>
       </div>
     </div>`
@@ -1171,8 +2104,9 @@ function renderCameras(){
   let bodyHtml=''
   if(!slice.length){
     bodyHtml=`<div class="empty-state">
-      <h3>Chưa có camera nào được bật hoặc cấp quyền</h3>
-      <p class="muted">Flashforge Creator 5 / 5 Pro hỗ trợ ảnh MJPEG qua dotoaicloud02. Tài khoản cần cờ camera: true.</p>
+      <h3>Chưa có camera nào được bật</h3>
+      <p class="muted">Hệ thống hỗ trợ camera Flashforge (MJPEG :8080), Bambu Lab (TLS :6000) và Snapmaker (Webcam / Moonraker). Vào mục Máy in → Sửa để bật camera cho từng máy.</p>
+      <button type="button" class="btn btn-primary btn-sm" data-nav-view="printers">Mở danh sách Máy in</button>
     </div>`
   }else if(state.cameraLayout==='bento'&&slice.length>=2){
     bodyHtml=`<div class="camera-bento">
@@ -1191,7 +2125,7 @@ function renderCameras(){
       <div>
         <h1 class="page-title">Camera xưởng in</h1>
         <p class="page-subtitle">
-          Đang theo dõi ${cams.length} camera Flashforge${a1Count?` · Camera Bambu Lab A1 (${a1Count} máy) chưa hỗ trợ trong bản hiện tại`:' · Camera Bambu Lab A1 chưa hỗ trợ trong bản hiện tại'}.
+          Đang theo dõi ${cams.length} camera trực tiếp qua dotoaicloud02 (Flashforge · Bambu Lab · Snapmaker).
         </p>
       </div>
       <div class="page-actions">
@@ -1591,9 +2525,7 @@ function renderModels(){
             <div class="field">
               <label for="mf-target">Máy đích</label>
               <select id="mf-target" name="targetModel">
-                <option value="Creator 5 Pro" ${editing.targetModel==='Creator 5 Pro'?'selected':''}>Flashforge Creator 5 Pro</option>
-                <option value="Creator 5" ${editing.targetModel==='Creator 5'?'selected':''}>Flashforge Creator 5</option>
-                <option value="A1" ${editing.targetModel==='A1'?'selected':''}>Bambu Lab A1</option>
+                ${modelOptionsHtml(editing.targetModel)}
               </select>
             </div>
           </div>
@@ -2057,10 +2989,10 @@ function renderSystem(){
       </div>
       <div class="status-list-row">
         <div>
-          <strong>Chế độ an toàn máy in</strong>
-          <div class="small muted">Tất cả lệnh điều khiển bị khóa cho đến khi hoàn tất xác minh thiết bị</div>
+          <strong>Chế độ điều khiển &amp; an toàn</strong>
+          <div class="small muted">Tài khoản ${esc(state.session?.role||'—')} · Camera: ${sys?.capabilities?.cameraAccess?'Đầy đủ':'Giới hạn'} · Sản xuất: ${sys?.capabilities?.productionAccess?'Đầy đủ':'Giới hạn'} · Điều khiển LAN: ${gw?.commandOnline?'Sẵn sàng qua dotoaicloud02':'Chờ Edge'}</div>
         </div>
-        <span class="pill pill-primary">Chỉ giám sát</span>
+        <span class="pill ${gw?.commandOnline?'pill-ok':'pill-primary'}">${gw?.commandOnline?'Điều khiển trực tiếp':'Xác minh quyền & LAN'}</span>
       </div>
     </div>`:''}
 
@@ -2126,6 +3058,10 @@ document.addEventListener('click',async ev=>{
   if(el.dataset.editPrinter){startEditPrinter(el.dataset.editPrinter);return}
   if(el.dataset.testLan){await runLanProbe();return}
   if(el.dataset.openSkip){setView('skip-objects',{printerId:el.dataset.openSkip});return}
+  if(el.dataset.openControl){
+    setView('printer-control',{printerId:el.dataset.controlPrinter||state.selectedPrinterId,controlTab:el.dataset.openControl})
+    return
+  }
   if(el.dataset.expandCam){openCameraModal(el.dataset.expandCam);return}
   if(el.dataset.openAccount){$('account-dialog').showModal();return}
   if(el.dataset.triggerLogout){await handleLogout();return}
@@ -2187,9 +3123,205 @@ document.addEventListener('click',async ev=>{
     renderSkipObjects()
     return
   }
+  if(el.dataset.skipCountDelta){
+    const pid=el.dataset.skipPrinter||state.selectedPrinterId
+    const p=state.printers.find(x=>x.id===pid)
+    if(!p)return
+    const cur=resolvePlateObjects(p).items.length
+    const next=Math.max(2,Math.min(64,cur+Number(el.dataset.skipCountDelta)))
+    state.skipPlateOverride[pid]=next
+    state.skipSelection.clear()
+    renderSkipObjects()
+    return
+  }
   if(el.dataset.clearSkip){state.skipSelection.clear();renderSkipObjects();return}
+  if(el.dataset.skipBackSelect){state.skipShowResult=false;renderSkipObjects();return}
   if(el.dataset.execSkip){
-    await executeCommand(el.dataset.execSkip,'skipObjects',[...state.skipSelection])
+    const pid=el.dataset.execSkip
+    const ids=[...state.skipSelection]
+    const r=await executeCommand(pid,'skipObjects',{objects:ids})
+    if(r.ok){
+      state.lastSkipResult={printerId:pid,skippedIds:ids}
+      state.skipSelection.clear()
+      state.skipShowResult=true
+      renderSkipObjects()
+    }
+    return
+  }
+  if(el.dataset.reprintSkipped){
+    const qty=Math.max(1,Number(el.dataset.reprintSkipped)||1)
+    const pid=el.dataset.reprintPrinter||state.selectedPrinterId
+    const p=state.printers.find(x=>x.id===pid)
+    openCreateQueueModal({
+      productName:(p?.job||'Lô in bù')+' (in bù)',
+      sku:'REPRINT',
+      quantity:qty,
+      printerId:pid
+    })
+    return
+  }
+
+  // Pages 15-26 Live Controls handlers
+  if(el.dataset.tempTool!==undefined&&el.hasAttribute('data-temp-tool')){
+    const idx=Number(el.dataset.tempTool)||0
+    const p=state.printers.find(x=>x.id===state.selectedPrinterId)
+    state.tempDraft.tool=idx
+    if(p)state.tempDraft.nozzle=Math.round(p.targets?.[idx]??p.nozzle?.[idx]??220)
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.tempDelta){
+    const [field,dStr]=el.dataset.tempDelta.split(':')
+    const delta=Number(dStr)||0
+    if(field==='nozzle')state.tempDraft.nozzle=Math.max(0,Math.min(320,Number(state.tempDraft.nozzle)+delta))
+    if(field==='bed')state.tempDraft.bed=Math.max(0,Math.min(130,Number(state.tempDraft.bed)+delta))
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.tempPreset){
+    const [noz,bed]=el.dataset.tempPreset.split(':').map(Number)
+    state.tempDraft.nozzle=noz
+    state.tempDraft.bed=bed
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.tempReset){
+    syncControlDrafts(state.selectedPrinterId)
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.applyTemp){
+    const pid=el.dataset.applyTemp
+    const d=state.tempDraft
+    await executeCommand(pid,'setTemp',{tool:d.tool,nozzle:Number(d.nozzle),bed:Number(d.bed)})
+    return
+  }
+
+  if(el.dataset.tuningSet){
+    const [field,vStr]=el.dataset.tuningSet.split(':')
+    state.tuningDraft[field]=Number(vStr)
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.tuningReset){
+    state.tuningDraft={speed:100,fan:60,flow:100}
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.applyTuning){
+    const pid=el.dataset.applyTuning
+    const p=state.printers.find(x=>x.id===pid)
+    const d=state.tuningDraft
+    const tasks=[]
+    if(!p||Math.round(p.speed??100)!==d.speed)tasks.push(executeCommand(pid,'setPrintSpeed',{speed:d.speed}))
+    if(!p||Math.round(p.fan??60)!==d.fan)tasks.push(executeCommand(pid,'setFan',{fan:d.fan}))
+    if(!p||Math.round(p.flow??100)!==d.flow)tasks.push(executeCommand(pid,'setFlow',{flow:d.flow}))
+    if(!tasks.length)tasks.push(executeCommand(pid,'setPrintSpeed',{speed:d.speed}))
+    await Promise.all(tasks)
+    return
+  }
+
+  if(el.dataset.pickTool!==undefined&&el.hasAttribute('data-pick-tool')){
+    state.toolDraft.targetTool=Number(el.dataset.pickTool)||0
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.execSwitchTool){
+    await executeCommand(el.dataset.execSwitchTool,'switchTool',{tool:state.toolDraft.targetTool})
+    return
+  }
+
+  if(el.dataset.pickSwatch){
+    state.spoolDraft.colorHex=el.dataset.pickSwatch
+    state.spoolDraft.colorName=el.dataset.swatchName||state.spoolDraft.colorName
+    renderPrinterControl()
+    return
+  }
+
+  if(el.dataset.filamentStep){
+    const step=Number(el.dataset.filamentStep)||1
+    const action=el.dataset.filamentAction
+    const pid=el.dataset.controlPrinter||state.selectedPrinterId
+    if(action){
+      const r=await executeCommand(pid,'filamentAction',{step:action,temp:Number(state.filamentTemp)||230})
+      if(r.ok)state.filamentStep=Math.min(4,step+1)
+    }else{
+      state.filamentStep=Math.min(4,step+1)
+      toast('Đã xác nhận lắp cuộn nhựa mới. Chuyển sang bước nạp và xả thử.','ok')
+    }
+    renderPrinterControl()
+    return
+  }
+
+  if(el.dataset.sdRefresh){await loadSdFiles(el.dataset.sdRefresh,state.sdState.dir);return}
+  if(el.dataset.sdUp){
+    const parts=state.sdState.dir.split('/').filter(Boolean)
+    parts.pop()
+    await loadSdFiles(el.dataset.sdUp,parts.join('/'))
+    return
+  }
+  if(el.dataset.sdPick){
+    const pid=el.dataset.controlPrinter||state.selectedPrinterId
+    const path=el.dataset.sdPick
+    if(el.dataset.sdIsdir==='1'){
+      await loadSdFiles(pid,path)
+    }else{
+      const found=state.sdState.files.find(f=>(f.path||f.name)===path)
+      if(found){
+        state.sdState={...state.sdState,selectedFile:found,step:'preview',bedChecked:false}
+        renderPrinterControl()
+      }
+    }
+    return
+  }
+  if(el.dataset.sdStep){
+    state.sdState={...state.sdState,step:el.dataset.sdStep}
+    renderPrinterControl()
+    return
+  }
+  if(el.dataset.execSdPrint){
+    const pid=el.dataset.execSdPrint
+    const sel=state.sdState.selectedFile
+    if(!sel)return
+    const r=await executeCommand(pid,'startPrint',{
+      file:sel.path||sel.name,
+      bedChecked:state.sdState.bedChecked===true,
+      bedLevel:state.sdState.bedLevel===true
+    })
+    if(r.ok){
+      state.sdState={...state.sdState,step:'list',selectedFile:null,bedChecked:false}
+      setView('printer-detail',{printerId:pid})
+    }
+    return
+  }
+
+  if(el.dataset.jogStep){state.jogStep=Number(el.dataset.jogStep)||1;renderPrinterControl();return}
+  if(el.dataset.jogMove){
+    const [axis,delta]=el.dataset.jogMove.split(':')
+    await executeCommand(el.dataset.controlPrinter||state.selectedPrinterId,'jog',{axis,delta:Number(delta)})
+    return
+  }
+  if(el.dataset.jogHome){
+    await executeCommand(el.dataset.controlPrinter||state.selectedPrinterId,'home',{axis:el.dataset.jogHome})
+    return
+  }
+  if(el.dataset.setLight!==undefined&&el.hasAttribute('data-set-light')){
+    await executeCommand(el.dataset.controlPrinter||state.selectedPrinterId,'setLight',{on:el.dataset.setLight==='1'})
+    return
+  }
+  if(el.dataset.execBedlevel){
+    await executeCommand(el.dataset.execBedlevel,'bedLevel',{})
+    return
+  }
+  if(el.dataset.recheckPrinter){
+    await refreshAllData()
+    await loadPrinterControlMeta(el.dataset.recheckPrinter)
+    toast('Đã cập nhật trạng thái mới nhất của máy in.','ok')
+    return
+  }
+  if(el.dataset.refreshAudit){
+    await loadPrinterControlMeta(el.dataset.refreshAudit)
+    toast('Đã làm mới nhật ký điều khiển.','ok')
     return
   }
 
@@ -2377,10 +3509,25 @@ document.addEventListener('change',ev=>{
   const tEl=ev.target
   if(tEl.id==='pf-model'){
     readPrinterForm()
-    if(state.printerFormData.model==='A1')state.printerFormData.camera=false
     renderPrinters()
     return
   }
+  if(tEl.id==='sp-slot'){
+    const slot=tEl.value
+    const found=state.printerSpools.find(s=>s.slotId===slot)
+    state.spoolDraft=found
+      ? {slotId:found.slotId,material:found.material,profile:found.profile,colorName:found.colorName,colorHex:found.colorHex}
+      : {...state.spoolDraft,slotId:slot}
+    renderPrinterControl()
+    return
+  }
+  if(tEl.id==='sp-material'){state.spoolDraft.material=tEl.value;return}
+  if(tEl.id==='sd-sort-select'){state.sdState.sort=tEl.value;renderPrinterControl();return}
+  if(tEl.id==='sd-bed-checked'){state.sdState.bedChecked=tEl.checked;renderPrinterControl();return}
+  if(tEl.id==='sd-bed-level'){state.sdState.bedLevel=tEl.checked;renderPrinterControl();return}
+  if(tEl.id==='ctrl-nozzle'){state.tempDraft.nozzle=Math.max(0,Math.min(320,Number(tEl.value)||0));renderPrinterControl();return}
+  if(tEl.id==='ctrl-bed'){state.tempDraft.bed=Math.max(0,Math.min(130,Number(tEl.value)||0));renderPrinterControl();return}
+  if(tEl.dataset.tuningRange){state.tuningDraft[tEl.dataset.tuningRange]=Number(tEl.value);renderPrinterControl();return}
   if(tEl.id==='qc-model'){
     const m=state.models.find(x=>x.id===tEl.value)
     if(m){
@@ -2419,6 +3566,26 @@ document.addEventListener('change',ev=>{
 
 document.addEventListener('input',ev=>{
   const tEl=ev.target
+  if(tEl.id==='ctrl-nozzle'){state.tempDraft.nozzle=Math.max(0,Math.min(320,Number(tEl.value)||0));return}
+  if(tEl.id==='ctrl-bed'){state.tempDraft.bed=Math.max(0,Math.min(130,Number(tEl.value)||0));return}
+  if(tEl.id==='fc-temp'){state.filamentTemp=Math.max(170,Math.min(300,Number(tEl.value)||230));return}
+  if(tEl.id==='sd-search-input'){
+    const pos=tEl.selectionStart
+    state.sdState.search=tEl.value
+    renderPrinterControl()
+    const next=$('sd-search-input')
+    if(next){next.focus();try{next.setSelectionRange(pos,pos)}catch{}}
+    return
+  }
+  if(tEl.id==='sp-profile'){state.spoolDraft.profile=tEl.value;return}
+  if(tEl.id==='sp-color-name'){state.spoolDraft.colorName=tEl.value;return}
+  if(tEl.id==='sp-color-hex'){state.spoolDraft.colorHex=tEl.value;return}
+  if(tEl.dataset.tuningRange){
+    state.tuningDraft[tEl.dataset.tuningRange]=Number(tEl.value)
+    const head=tEl.closest('.stepper-box')?.querySelector('.stepper-head strong:last-child')
+    if(head)head.textContent=tEl.value+'%'
+    return
+  }
   if(tEl.dataset.qcField){
     const key=tEl.dataset.qcField
     state.qcState[key]=tEl.type==='number'?Math.max(0,Number(tEl.value)||0):tEl.value
@@ -2487,7 +3654,7 @@ document.addEventListener('submit',async ev=>{
     try{
       const payload={
         id:f.id||undefined,name:f.name,model:f.model,group:f.group,camera:f.camera,
-        host:f.host,serial:f.serial,code:f.code,ca:f.ca,serverName:f.serverName
+        host:f.host,serial:f.serial,code:f.code,cameraUrl:f.cameraUrl,ca:f.ca,serverName:f.serverName
       }
       if(state.printerFormMode==='edit'){
         await api('/api/printers/update',payload)
@@ -2585,6 +3752,41 @@ document.addEventListener('submit',async ev=>{
       toast('Đã thêm cuộn nhựa mới.','ok')
       await loadProduction()
     }catch(err){toast('Không thể thêm cuộn nhựa: '+err.message,'error')}
+    return
+  }
+
+  if(form.id==='printer-spool-form'){
+    ev.preventDefault()
+    const pid=form.dataset.spoolPrinter||state.selectedPrinterId
+    const fd=new FormData(form)
+    try{
+      await api('/api/printers/'+encodeURIComponent(pid)+'/spools',{
+        slotId:fd.get('slotId'),
+        material:fd.get('material'),
+        profile:fd.get('profile'),
+        colorName:fd.get('colorName'),
+        colorHex:fd.get('colorHex')
+      })
+      toast('Đã lưu thông tin cuộn nhựa cho máy in.','ok')
+      await loadPrinterControlMeta(pid)
+    }catch(err){toast('Không thể lưu thông tin cuộn nhựa: '+err.message,'error')}
+    return
+  }
+
+  if(form.id==='printer-rules-form'){
+    ev.preventDefault()
+    const pid=form.dataset.rulesPrinter||state.selectedPrinterId
+    const fd=new FormData(form)
+    try{
+      await api('/api/printers/'+encodeURIComponent(pid)+'/rules',{
+        filamentRunout:fd.get('filamentRunout'),
+        aiDetachment:fd.get('aiDetachment'),
+        cameraLost:fd.get('cameraLost'),
+        printerOffline:fd.get('printerOffline')
+      })
+      toast('Đã lưu quy tắc tự động tạm dừng khi có lỗi.','ok')
+      await loadPrinterControlMeta(pid)
+    }catch(err){toast('Không thể lưu quy tắc: '+err.message,'error')}
     return
   }
 

@@ -1,21 +1,55 @@
 import {acceptFrame,currentFrame} from '../camera/frames.js'
 import {decryptLanConfig,encryptLanConfig} from './crypto.js'
-import {allowed,capabilities,enrollmentMetadata,fresh,hasAnyLanInput,hasLanSecretFields,printerMetadata,states,clean,number,validateLanConfig} from './model.js'
+import {actions,allowed,capabilities,enrollmentMetadata,fresh,hasAnyLanInput,hasLanSecretFields,printerMetadata,states,clean,number,validateLanConfig} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
+function sanitizeObjects(list){
+  if(!Array.isArray(list))return []
+  return list.slice(0,128).filter(o=>o&&typeof o==='object').map(o=>({
+    id:clean(String(o.id??'')),
+    name:clean(String(o.name??o.id??'')),
+    x:number(o.x),y:number(o.y),w:number(o.w),h:number(o.h),
+    skipped:o.skipped===true
+  })).filter(o=>o.id)
+}
+function sanitizePos(raw){
+  if(!raw||typeof raw!=='object')return null
+  const x=number(raw.x),y=number(raw.y),z=number(raw.z)
+  return x==null&&y==null&&z==null?null:{x,y,z}
+}
+function sanitizeCaps(raw){
+  if(!raw||typeof raw!=='object')return null
+  const out={}
+  let any=false
+  for(const k of actions){
+    if(raw[k]==='supported'||raw[k]==='unverified'||raw[k]==='unsupported'){
+      out[k]=raw[k]
+      any=true
+    }
+  }
+  return any?out:null
+}
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
   const row={id:p.id,state:p.state,at:p.at,job:clean(p.job)||null,nozzle:numbers(p.nozzle),targets:numbers(p.targets),
     flags:Array.isArray(p.flags)?p.flags.filter(v=>v==="POSSIBLE_STALL"||v==="FIRMWARE_ERROR").slice(0,2):[],
     errors:Array.isArray(p.errors)?p.errors.slice(0,32).map(clean):[],
-    slots:Array.isArray(p.slots)?p.slots.slice(0,16).map(t=>({id:clean(t.id),material:clean(t.material),color:clean(t.color)})):[]}
-  for(const k of ['percent','remaining','bed','bedTarget','chamber','layer','layers','speed'])row[k]=number(p[k])
+    slots:Array.isArray(p.slots)?p.slots.slice(0,16).map(t=>({id:clean(t.id),material:clean(t.material),color:clean(t.color)})):[],
+    objects:sanitizeObjects(p.objects),
+    skippedObjects:Array.isArray(p.skippedObjects)?p.skippedObjects.slice(0,128).map(v=>clean(String(v))).filter(Boolean):[],
+    mappingVerified:p.mappingVerified===true,
+    light:typeof p.light==='boolean'?p.light:null,
+    activeTool:clean(p.activeTool||'')||null,
+    pos:sanitizePos(p.pos)}
+  for(const k of ['percent','remaining','elapsed','bed','bedTarget','chamber','layer','layers','speed','fan','flow','objectCount'])row[k]=number(p[k])
+  const caps=sanitizeCaps(p.capabilities)
+  if(caps)row.capabilities=caps
   return row
 }
 export class Farm {
   constructor(config,repo){
     this.repo=repo
     this.cryptoKey=typeof config.key==='string'&&/^[a-f0-9]{64}$/.test(config.key)?config.key:null
-    this.devices=new Map(config.devices.map(d=>[d.id,{id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true&&d.model!=='A1'}]))
+    this.devices=new Map(config.devices.map(d=>[d.id,{id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true}]))
     this.samples=new Map()
     this.wanted=new Map()
     this.frames=new Map()
@@ -29,7 +63,7 @@ export class Farm {
     await this.repo.register([...this.devices.values()])
     for(const row of await this.repo.enrolled()){
       if(this.devices.has(row.id))continue
-      const device={id:row.id,name:row.name,model:row.model,group:row.group||'',camera:row.camera===true&&row.model!=='A1'}
+      const device={id:row.id,name:row.name,model:row.model,group:row.group||'',camera:row.camera===true}
       this.devices.set(device.id,device)
       this.enrolled.add(device.id)
       if(row.lan_config_enc&&this.cryptoKey){
@@ -65,10 +99,13 @@ export class Farm {
       const lan=this.lanConfigs.get(id)
       if(!d||!lan)continue
       devices.push({
-        id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true&&d.model!=='A1',
-        host:lan.host,code:lan.code,
+        id:d.id,name:d.name,model:d.model,group:d.group||'',camera:d.camera===true,
+        host:lan.host,
+        ...(lan.code?{code:lan.code}:{}),
         ...(lan.serial?{serial:lan.serial}:{}),
-        ...(lan.ca?{ca:lan.ca}:{}),...(lan.serverName?{serverName:lan.serverName}:{})
+        ...(lan.ca?{ca:lan.ca}:{}),
+        ...(lan.serverName?{serverName:lan.serverName}:{}),
+        ...(lan.cameraUrl?{cameraUrl:lan.cameraUrl}:{})
       })
     }
     return {devices}
@@ -90,11 +127,11 @@ export class Farm {
       name:customName||d.name,
       model:d.model,
       group:customGroup!==null?customGroup:d.group,
-      camera:customCamera===true&&d.model!=='A1'
+      camera:customCamera===true
     }
     const saved=await this.repo.enroll(candidate,actor)
     if(!saved)return false
-    this.devices.set(id,{id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true&&saved.model!=='A1'})
+    this.devices.set(id,{id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true})
     this.enrolled.add(id)
     return true
   }
@@ -106,14 +143,14 @@ export class Farm {
     const lanBlob=lan?encryptLanConfig(this.cryptoKey,lan):null
     const saved=await this.repo.create({...metadata,lan_config_enc:lanBlob},actor)
     if(!saved)return {ok:false,error:'PRINTER_EXISTS'}
-    const device={id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true&&saved.model!=='A1'}
+    const device={id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true}
     this.devices.set(device.id,device)
     this.enrolled.add(device.id)
     if(lan){
       this.lanConfigs.set(device.id,lan)
       this.lanBlobs.set(device.id,lanBlob)
     }
-    return {ok:true,printer:{...device,hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null}}
+    return {ok:true,printer:{...device,hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null,lanCameraUrl:lan?.cameraUrl||null}}
   }
   async update(input,actor) {
     if(!input||typeof input!=='object')throw Error('Invalid printer metadata')
@@ -125,7 +162,7 @@ export class Farm {
     const name=clean(input.name).trim()
     if(!name)throw Error('Invalid printer metadata')
     const group=clean(input.group).trim()
-    const camera=input.camera===true&&existing.model!=='A1'
+    const camera=input.camera===true
 
     let nextLan=this.lanConfigs.get(id)||null
     let nextBlob=this.lanBlobs.get(id)||null
@@ -142,7 +179,7 @@ export class Farm {
 
     const updated=await this.repo.update({id,name,group,camera,lan_config_enc:nextBlob},actor)
     if(!updated)return {ok:false,error:'NOT_FOUND'}
-    const device={id:updated.id,name:updated.name,model:updated.model,group:updated.group||'',camera:updated.camera===true&&updated.model!=='A1'}
+    const device={id:updated.id,name:updated.name,model:updated.model,group:updated.group||'',camera:updated.camera===true}
     this.devices.set(id,device)
     if(nextLan){
       this.lanConfigs.set(id,nextLan)
@@ -152,7 +189,7 @@ export class Farm {
       this.lanBlobs.delete(id)
     }
     if(!device.camera){this.wanted.delete(id);this.frames.delete(id)}
-    return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null}}
+    return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null,lanCameraUrl:nextLan?.cameraUrl||null}}
   }
   async remove(id,actor) {
     if(typeof id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
@@ -175,11 +212,13 @@ export class Farm {
     for(const d of this.devices.values()){
       if(!allowed(user,d,'read'))continue
       const p=this.samples.get(d.id)
+      const current=p?fresh(p,now):{state:'UNKNOWN',at:null}
       const lan=isSuper?this.lanConfigs.get(d.id):null
-      rows.push({...p?fresh(p,now):{state:'UNKNOWN',at:null},id:d.id,name:d.name,model:d.model,group:d.group||'',
-        managed:this.enrolled.has(d.id),cameraEnabled:!!(d.camera&&d.model!=='A1'),
-        ...(isSuper?{hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null}:{}),
-        camera:!!(d.camera&&d.model!=='A1'&&allowed(user,d,'camera')),capabilities:capabilities()})
+      const caps=(!current.stale&&current.capabilities)?{...capabilities(),...current.capabilities}:capabilities()
+      rows.push({...current,id:d.id,name:d.name,model:d.model,group:d.group||'',
+        managed:this.enrolled.has(d.id),cameraEnabled:!!d.camera,
+        ...(isSuper?{hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null,lanCameraUrl:lan?.cameraUrl||null}:{}),
+        camera:!!(d.camera&&allowed(user,d,'camera')),capabilities:caps})
     }
     return rows
   }
@@ -203,7 +242,7 @@ export class Farm {
   }
   snapshot(user,id) {
     const d=this.devices.get(id)
-    if(!d?.camera||d.model==='A1'||!allowed(user,d,'camera'))return null
+    if(!d?.camera||!allowed(user,d,'camera'))return null
     this.wanted.set(id,Date.now()+9000)
     const f=this.frames.get(id)
     return currentFrame(f,Date.now())?f.bytes:undefined

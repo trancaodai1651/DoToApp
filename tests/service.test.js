@@ -76,13 +76,24 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  const created=await farm.create({name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:true,host:'192.168.1.40',code:'12345678'},'admin')
  assert.equal(created.ok,true)
  assert.equal(created.printer.id,'may-ke-a1')
- assert.equal(created.printer.camera,false)
+ assert.equal(created.printer.camera,true)
  assert.equal(created.printer.hasLanConfig,true)
  assert.equal(created.printer.lanHost,'192.168.1.40')
  assert.equal(created.printer.lanSerial,null)
  assert.equal((await farm.create({id:'may-ke-a1',name:'Dup',model:'A1'},'admin')).error,'PRINTER_EXISTS')
  // Flashforge still requires serial when LAN config is supplied
  await assert.rejects(()=>farm.create({name:'Missing Serial',model:'Creator 5 Pro',host:'192.168.1.41',code:'12345678'},'admin'),/INVALID_LAN_CONFIG/)
+ // Snapmaker allows IP-only + optional private cameraUrl and rejects public cameraUrl (SSRF)
+ await assert.rejects(()=>farm.create({name:'Bad Cam',model:'Snapmaker U1',host:'192.168.1.60',cameraUrl:'http://8.8.8.8/cam'},'admin'),/INVALID_LAN_CONFIG/)
+ const snap=await farm.create({id:'snap-u1',name:'Snapmaker U1',model:'Snapmaker U1',group:'Zone C',camera:true,host:'192.168.1.61',cameraUrl:'http://192.168.1.61/webcam/stream.mjpg'},'admin')
+ assert.equal(snap.ok,true)
+ assert.equal(snap.printer.camera,true)
+ assert.equal(snap.printer.lanCameraUrl,'http://192.168.1.61/webcam/stream.mjpg')
+ // Super Admin without explicit camera:true still has full camera access (unless explicitly camera:false)
+ const bareSuper={role:'Super Admin',groups:[],printers:[],commands:[]}
+ assert.equal(farm.list(bareSuper).find(p=>p.id==='may-ke-a1').camera,true)
+ assert.equal(farm.snapshot(bareSuper,'may-ke-a1'),undefined)
+ assert.equal(farm.snapshot({...bareSuper,camera:false},'may-ke-a1'),null)
 
  const pro=await farm.create({id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'},'admin')
  assert.equal(pro.ok,true)
@@ -98,7 +109,7 @@ test('dashboard-managed printer create, encrypted LAN sync, update, remove and S
  assert.equal('code' in adminRow,false)
  assert.equal('lanHost' in viewerRow,false)
  assert.deepEqual(farm.managedConnectors().devices.find(d=>d.id==='pro-01'),{id:'pro-01',name:'Pro 01',model:'Creator 5 Pro',group:'Zone B',camera:true,host:'192.168.1.50',serial:'FFPRO001',code:'check-9999'})
- assert.deepEqual(farm.managedConnectors().devices.find(d=>d.id==='may-ke-a1'),{id:'may-ke-a1',name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:false,host:'192.168.1.40',code:'12345678'})
+ assert.deepEqual(farm.managedConnectors().devices.find(d=>d.id==='may-ke-a1'),{id:'may-ke-a1',name:'Máy Kệ A1',model:'A1',group:'Zone A',camera:true,host:'192.168.1.40',code:'12345678'})
 
  // Restart loads encrypted LAN config cleanly
  const restarted=new Farm(cfg,repo)

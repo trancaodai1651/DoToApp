@@ -1,125 +1,368 @@
 import {isIPv4} from 'node:net'
 export const states = 'UNKNOWN OFFLINE IDLE PREPARING HEATING CALIBRATING PRINTING PAUSED FAILED CANCELLED COMPLETED MAINTENANCE'.split(' ')
-export const models = ['A1','Creator 5','Creator 5 Pro']
-export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName']
-export const actions = ['startPrint','pausePrint','resumePrint','cancelPrint','skipObjects','setLight','setPrintSpeed','uploadFile']
-export function capabilities(sim = false) {
-  return Object.fromEntries(actions.map(k=>[k,sim && ['pausePrint','resumePrint','cancelPrint','skipObjects'].includes(k)?'supported':'unverified']))
-}
-export function visible(user,p) {
-  return user.printers.includes(p.id) || (p.group && user.groups.includes(p.group)) || user.role==='Super Admin'
-}
-export function allowed(user,p,op) {
-  if(!visible(user,p)) return false
-  if(op==='read') return true
-  if(op==='camera') return user.camera === true
-  return ['Super Admin','Admin','Operator','AI Agent'].includes(user.role) && user.commands.includes(op)
-}
-export function fresh(p,now) {
-  return now-p.at>45000 || p.at>now+5000 ? {...p,state:'OFFLINE',percent:null,remaining:null,stale:true} : p
-}
-export function check(user,p,c,now) {
-  if(!p || p.id!==c.id || !p.job || p.job!==c.job || p.epoch!==c.epoch) throw Error('WRONG_TARGET')
-  if(!allowed(user,p,c.action) || !c.confirmed || c.confirmed!==true) throw Error('DENIED')
-  if(!c.key || !Number.isSafeInteger(c.expires) || c.expires<=now || c.expires>now+15000) throw Error('EXPIRED')
-  if(!actions.includes(c.action) || p.capabilities[c.action]!=='supported') throw Error('UNVERIFIED')
-  const valid = {PRINTING:['pausePrint','skipObjects','cancelPrint'],PAUSED:['resumePrint','cancelPrint']}
-  if(!valid[fresh(p,now).state]?.includes(c.action)) throw Error('BAD_STATE')
-  if(c.action==='skipObjects') {
-    const ids=c.objects
-    if(!p.mappingVerified || p.mappingJob!==p.job || !Array.isArray(ids) || !ids.length ||
-      new Set(ids).size!==ids.length || ids.some(id=>!p.objects.includes(id)||p.skipped.includes(id)) ||
-      ids.length+p.skipped.length>=p.objects.length) throw Error('INVALID_MAPPING')
+export const BAMBU_MODELS = ['A1','A1 Mini','P1S','P1P','X1C']
+export const FLASHFORGE_MODELS = ['Creator 5','Creator 5 Pro']
+export const SNAPMAKER_MODELS = ['Snapmaker U1','Snapmaker J1','Snapmaker Artisan','Snapmaker 2.0']
+export const models = [...BAMBU_MODELS, ...FLASHFORGE_MODELS, ...SNAPMAKER_MODELS]
+export const isBambu = model => BAMBU_MODELS.includes(model)
+export const isFlashforge = model => FLASHFORGE_MODELS.includes(model)
+export const isSnapmaker = model => SNAPMAKER_MODELS.includes(model)
+
+export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName','cameraUrl']
+export const actions = [
+  'startPrint','pausePrint','resumePrint','cancelPrint','skipObjects',
+  'setTemp','setPrintSpeed','setFan','setFlow','switchTool',
+  'filamentAction','jog','home','setLight','bedLevel','listFiles','uploadFile'
+]
+
+export function capabilities(sim = false, supportedList = null) {
+  if (Array.isArray(supportedList)) {
+    const set = new Set(supportedList)
+    return Object.fromEntries(actions.map(k => [k, set.has(k) ? 'supported' : 'unverified']))
   }
-}
-export function clean(value) {
-  return typeof value==='string' ? value.replace(/[\x00-\x1f]/g,'').slice(0,120) : ''
-}
-export function isPrivateIPv4(ip) {
-  return typeof ip==='string'&&isIPv4(ip)&&/^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)
-}
-export function hasLanSecretFields(device) {
-  return !!device&&typeof device==='object'&&LAN_SECRET_FIELDS.some(k=>k in device)
-}
-export function hasAnyLanInput(device) {
-  return !!device&&typeof device==='object'&&LAN_SECRET_FIELDS.some(k=>typeof device[k]==='string'&&device[k].trim().length>0)
-}
-export function validateLanConfig(input,model,{existing=null}={}) {
-  if(!hasAnyLanInput(input))return null
-  const host=typeof input.host==='string'?input.host.trim():''
-  const rawSerial=typeof input.serial==='string'?input.serial.trim():''
-  const rawCode=typeof input.code==='string'?input.code:''
-  const code=rawCode||(existing?.code||'')
-  if(!isPrivateIPv4(host)||!code||code.length>128||/[\x00-\x1f\x7f]/.test(code)){
-    throw Error('INVALID_LAN_CONFIG')
-  }
-  if(model==='A1'){
-    const serial=rawSerial||(existing?.serial||'')
-    if(serial&&!/^[a-zA-Z0-9_-]{4,64}$/.test(serial))throw Error('INVALID_LAN_CONFIG')
-    const rawCa=typeof input.ca==='string'?input.ca.trim():''
-    const ca=rawCa||(existing?.ca||'')
-    const rawServer=typeof input.serverName==='string'?input.serverName.trim():''
-    const serverName=rawServer||existing?.serverName||serial||''
-    if(ca){
-      const validPath=/^\/certs\/[a-zA-Z0-9._-]{1,120}$/.test(ca)&&!ca.includes('..')
-      const validPem=ca.includes('-----BEGIN CERTIFICATE-----')&&ca.includes('-----END CERTIFICATE-----')&&ca.length<=16384&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ca)
-      if(!validPath&&!validPem)throw Error('INVALID_LAN_CONFIG')
-    }
-    if(serverName&&!/^[a-zA-Z0-9._-]{1,120}$/.test(serverName))throw Error('INVALID_LAN_CONFIG')
-    return {host,code,...(serial?{serial}:{}),...(ca?{ca}:{}),...(serverName?{serverName}:{})}
-  }
-  const serial=rawSerial||(existing?.serial||'')
-  if(!/^[a-zA-Z0-9_-]{4,64}$/.test(serial))throw Error('INVALID_LAN_CONFIG')
-  return {host,serial,code}
-}
-export function slugifyPrinterId(name) {
-  return clean(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').toLowerCase()
-    .replace(/[^a-z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48)
-}
-export function enrollmentMetadata(device) {
-  const name=clean(device?.name).trim()
-  if(typeof device?.id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(device.id)||!models.includes(device.model)||!name)throw Error('Invalid enrollment metadata')
-  return {id:device.id,name,model:device.model,group:clean(device.group).trim(),camera:device.camera===true&&device.model!=='A1'}
-}
-export function printerMetadata(device,{allowEmptyId=false}={}) {
-  if(!device||typeof device!=='object')throw Error('Invalid printer metadata')
-  const name=clean(device.name).trim()
-  const rawId=typeof device.id==='string'?device.id.trim():''
-  const id=rawId||(allowEmptyId?slugifyPrinterId(name):'')
-  if(!id||!/^[a-z0-9_-]{1,48}$/.test(id)||!models.includes(device.model)||!name)throw Error('Invalid printer metadata')
-  return {id,name,model:device.model,group:clean(device.group).trim(),camera:device.camera===true&&device.model!=='A1'}
-}
-export function number(value) {
-  return typeof value==='number' && Number.isFinite(value) ? value : null
-}
-export function normalize(config,data,at) {
-  const a=config.model==='A1'
-  const raw=a?data.gcode_state:data.status
-  const label=clean(raw).toUpperCase()
-  const state=({RUNNING:'PRINTING',PAUSE:'PAUSED',FINISH:'COMPLETED',COMPLETE:'COMPLETED',READY:'IDLE',PREPARE:'PREPARING',BUILDING:'PRINTING',ERROR:'FAILED',CANCEL:'CANCELLED'})[label] ?? label
-  const pc=number(a?data.mc_percent:data.printProgress)
-  const eta=number(a?data.mc_remaining_time:data.estimatedTime)
-  const values=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
-  const errors=(a?data.hms:data.errorCode)
-  const codes=(Array.isArray(errors)?errors:[errors]).map(e=>String(e?.code??e)).filter(e=>/^[A-Za-z0-9_-]{1,32}$/.test(e)&&!['0','null','undefined'].includes(e))
-  return {id:config.id, at, state:states.includes(state)?state:'UNKNOWN',
-    job:clean(a?data.subtask_name:data.printFileName)||null,
-    percent:pc==null||pc<0||pc>(a?100:1)?null:Math.round(pc*(a?1:100)),
-    remaining:eta!=null&&eta>=0?Math.round(eta*(a?60:1)):null,
-    layer:number(a?data.layer_num:data.printLayer),layers:number(a?data.total_layer_num:data.targetPrintLayer),
-    nozzle:a?[number(data.nozzle_temper)]:values(data.nozzleTemps),
-    targets:a?[number(data.nozzle_target_temper)]:values(data.nozzleTargetTemps),
-    bed:number(a?data.bed_temper:data.platTemp),bedTarget:number(a?data.bed_target_temper:data.platTargetTemp),
-    slots:slots(data,a),speed:number(a?data.spd_mag:data.currentPrintSpeed),chamber:config.model==="Creator 5"?null:number(a?data.chamber_temper:data.chamberTemp),errors:codes.slice(0,32)}
+  return Object.fromEntries(actions.map(k => [k, sim && ['pausePrint','resumePrint','cancelPrint','skipObjects'].includes(k) ? 'supported' : 'unverified']))
 }
 
-function slots(data,bambu){
-  const group=bambu?data.ams?.ams:data.matlStationInfo?.slotInfos
-  if(!Array.isArray(group))return []
-  const list=bambu?group.flatMap(u=>Array.isArray(u?.tray)?u.tray:[]):group
-  return list.slice(0,16).filter(Boolean).map(t=>({
-    id:clean(String((bambu?t.id:t.slotId)??'')),
-    material:clean(bambu?t.tray_type:t.materialName),
-    color:clean(bambu?t.tray_color:t.materialColor)
+export function visible(user, p) {
+  return user.printers.includes(p.id) || (p.group && user.groups.includes(p.group)) || user.role === 'Super Admin'
+}
+
+export function allowed(user, p, op) {
+  if (!visible(user, p)) return false
+  if (op === 'read') return true
+  if (op === 'camera') return user.role === 'Super Admin' ? user.camera !== false : user.camera === true
+  if (op === 'production') return user.role === 'Super Admin' && user.production !== false
+  if (user.role === 'Super Admin') return user.commandsLocked !== true
+  return ['Admin','Operator','AI Agent'].includes(user.role) && Array.isArray(user.commands) && user.commands.includes(op)
+}
+
+export function fresh(p, now) {
+  return now - p.at > 45000 || p.at > now + 5000 ? {...p, state: 'OFFLINE', percent: null, remaining: null, stale: true} : p
+}
+
+export function check(user, p, c, now) {
+  if (!p || p.id !== c.id || !p.job || p.job !== c.job || p.epoch !== c.epoch) throw Error('WRONG_TARGET')
+  if (!allowed(user, p, c.action) || !c.confirmed || c.confirmed !== true) throw Error('DENIED')
+  if (!c.key || !Number.isSafeInteger(c.expires) || c.expires <= now || c.expires > now + 15000) throw Error('EXPIRED')
+  if (!actions.includes(c.action) || p.capabilities[c.action] !== 'supported') throw Error('UNVERIFIED')
+  const valid = {PRINTING: ['pausePrint','skipObjects','cancelPrint'], PAUSED: ['resumePrint','cancelPrint']}
+  if (!valid[fresh(p, now).state]?.includes(c.action)) throw Error('BAD_STATE')
+  if (c.action === 'skipObjects') {
+    const ids = c.objects
+    if (!p.mappingVerified || p.mappingJob !== p.job || !Array.isArray(ids) || !ids.length ||
+      new Set(ids).size !== ids.length || ids.some(id => !p.objects.includes(id) || p.skipped.includes(id)) ||
+      ids.length + p.skipped.length >= p.objects.length) throw Error('INVALID_MAPPING')
+  }
+}
+
+export function clean(value) {
+  return typeof value === 'string' ? value.replace(/[\x00-\x1f]/g, '').slice(0, 120) : ''
+}
+
+export function isPrivateIPv4(ip) {
+  return typeof ip === 'string' && isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(ip)
+}
+
+export function validatePrivateCameraUrl(raw) {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  if (trimmed.length > 240 || /[\x00-\x1f\x7f\s]/.test(trimmed)) throw Error('INVALID_LAN_CONFIG')
+  let url
+  try { url = new URL(trimmed) } catch { throw Error('INVALID_LAN_CONFIG') }
+  if (url.protocol !== 'http:' || url.username || url.password || !isPrivateIPv4(url.hostname)) {
+    throw Error('INVALID_LAN_CONFIG')
+  }
+  return url.toString()
+}
+
+export function hasLanSecretFields(device) {
+  return !!device && typeof device === 'object' && LAN_SECRET_FIELDS.some(k => k in device)
+}
+
+export function hasAnyLanInput(device) {
+  return !!device && typeof device === 'object' && LAN_SECRET_FIELDS.some(k => typeof device[k] === 'string' && device[k].trim().length > 0)
+}
+
+export function validateLanConfig(input, model, {existing = null} = {}) {
+  if (!hasAnyLanInput(input)) return null
+  const host = typeof input.host === 'string' ? input.host.trim() : ''
+  const rawSerial = typeof input.serial === 'string' ? input.serial.trim() : ''
+  const rawCode = typeof input.code === 'string' ? input.code : ''
+  const code = rawCode || (existing?.code || '')
+  const rawCameraUrl = typeof input.cameraUrl === 'string' ? input.cameraUrl.trim() : ''
+  const cameraUrl = rawCameraUrl ? validatePrivateCameraUrl(rawCameraUrl) : (input.cameraUrl === '' ? '' : (existing?.cameraUrl || ''))
+
+  if (!isPrivateIPv4(host)) throw Error('INVALID_LAN_CONFIG')
+
+  if (isSnapmaker(model)) {
+    if (code && (code.length > 128 || /[\x00-\x1f\x7f]/.test(code))) throw Error('INVALID_LAN_CONFIG')
+    const serial = rawSerial || (existing?.serial || '')
+    if (serial && !/^[a-zA-Z0-9_-]{4,64}$/.test(serial)) throw Error('INVALID_LAN_CONFIG')
+    return {
+      host,
+      ...(code ? {code} : {}),
+      ...(serial ? {serial} : {}),
+      ...(cameraUrl ? {cameraUrl} : {})
+    }
+  }
+
+  if (!code || code.length > 128 || /[\x00-\x1f\x7f]/.test(code)) {
+    throw Error('INVALID_LAN_CONFIG')
+  }
+
+  if (isBambu(model)) {
+    const serial = rawSerial || (existing?.serial || '')
+    if (serial && !/^[a-zA-Z0-9_-]{4,64}$/.test(serial)) throw Error('INVALID_LAN_CONFIG')
+    const rawCa = typeof input.ca === 'string' ? input.ca.trim() : ''
+    const ca = rawCa || (existing?.ca || '')
+    const rawServer = typeof input.serverName === 'string' ? input.serverName.trim() : ''
+    const serverName = rawServer || existing?.serverName || serial || ''
+    if (ca) {
+      const validPath = /^\/certs\/[a-zA-Z0-9._-]{1,120}$/.test(ca) && !ca.includes('..')
+      const validPem = ca.includes('-----BEGIN CERTIFICATE-----') && ca.includes('-----END CERTIFICATE-----') && ca.length <= 16384 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(ca)
+      if (!validPath && !validPem) throw Error('INVALID_LAN_CONFIG')
+    }
+    if (serverName && !/^[a-zA-Z0-9._-]{1,120}$/.test(serverName)) throw Error('INVALID_LAN_CONFIG')
+    return {
+      host,
+      code,
+      ...(serial ? {serial} : {}),
+      ...(ca ? {ca} : {}),
+      ...(serverName ? {serverName} : {}),
+      ...(cameraUrl ? {cameraUrl} : {})
+    }
+  }
+
+  // Flashforge (Creator 5 / 5 Pro)
+  const serial = rawSerial || (existing?.serial || '')
+  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(serial)) throw Error('INVALID_LAN_CONFIG')
+  return {host, serial, code, ...(cameraUrl ? {cameraUrl} : {})}
+}
+
+export function slugifyPrinterId(name) {
+  return clean(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+}
+
+export function enrollmentMetadata(device) {
+  const name = clean(device?.name).trim()
+  if (typeof device?.id !== 'string' || !/^[a-z0-9_-]{1,48}$/.test(device.id) || !models.includes(device.model) || !name) throw Error('Invalid enrollment metadata')
+  return {id: device.id, name, model: device.model, group: clean(device.group).trim(), camera: device.camera === true}
+}
+
+export function printerMetadata(device, {allowEmptyId = false} = {}) {
+  if (!device || typeof device !== 'object') throw Error('Invalid printer metadata')
+  const name = clean(device.name).trim()
+  const rawId = typeof device.id === 'string' ? device.id.trim() : ''
+  const id = rawId || (allowEmptyId ? slugifyPrinterId(name) : '')
+  if (!id || !/^[a-z0-9_-]{1,48}$/.test(id) || !models.includes(device.model) || !name) throw Error('Invalid printer metadata')
+  return {id, name, model: device.model, group: clean(device.group).trim(), camera: device.camera === true}
+}
+
+export function number(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function normalizeObjects(rawList, skippedIds = []) {
+  const skipSet = new Set(Array.isArray(skippedIds) ? skippedIds.map(x => clean(String(x))) : [])
+  if (!Array.isArray(rawList)) return []
+  return rawList.slice(0, 128).filter(Boolean).map((item, idx) => {
+    if (typeof item === 'string' || typeof item === 'number') {
+      const id = clean(String(item))
+      return {id, name: id, x: null, y: null, w: null, h: null, skipped: skipSet.has(id)}
+    }
+    const id = clean(String(item.id ?? item.identify_id ?? item.name ?? idx + 1))
+    const name = clean(String(item.name || id))
+    return {
+      id,
+      name,
+      x: number(item.x),
+      y: number(item.y),
+      w: number(item.w),
+      h: number(item.h),
+      skipped: item.skipped === true || skipSet.has(id) || skipSet.has(name)
+    }
+  })
+}
+
+function normalizePos(raw) {
+  if (!raw) return null
+  if (Array.isArray(raw) && raw.length >= 3) {
+    const [x, y, z] = raw.map(number)
+    if (x == null && y == null && z == null) return null
+    return {x, y, z}
+  }
+  if (typeof raw === 'object') {
+    const x = number(raw.x), y = number(raw.y), z = number(raw.z)
+    if (x == null && y == null && z == null) return null
+    return {x, y, z}
+  }
+  return null
+}
+
+export function normalize(config, data, at) {
+  const b = isBambu(config.model)
+  const sm = isSnapmaker(config.model)
+
+  if (sm) {
+    const ps = data.print_stats || {}
+    const rawState = clean(ps.state || data.state || data.status || 'UNKNOWN').toUpperCase()
+    const state = ({
+      STANDBY: 'IDLE', READY: 'IDLE', IDLE: 'IDLE',
+      PRINTING: 'PRINTING', RUNNING: 'PRINTING',
+      PAUSED: 'PAUSED', PAUSE: 'PAUSED',
+      COMPLETE: 'COMPLETED', COMPLETED: 'COMPLETED', FINISH: 'COMPLETED',
+      CANCELLED: 'CANCELLED', CANCEL: 'CANCELLED',
+      ERROR: 'FAILED', FAILED: 'FAILED',
+      SHUTDOWN: 'OFFLINE'
+    })[rawState] ?? rawState
+    const rawPct = number(data.display_status?.progress ?? data.virtual_sdcard?.progress ?? data.progress)
+    const percent = rawPct == null ? null : Math.round(rawPct <= 1 ? rawPct * 100 : rawPct)
+    const elapsed = number(ps.print_duration ?? data.elapsed)
+    const totalEst = (percent && percent > 0 && elapsed != null) ? Math.round(elapsed / (percent / 100)) : null
+    const remaining = number(data.remaining) ?? (totalEst != null && elapsed != null ? Math.max(0, totalEst - Math.round(elapsed)) : null)
+    const nozzles = []
+    const targets = []
+    for (const k of ['extruder','extruder1','extruder2','extruder3']) {
+      if (data[k] && typeof data[k] === 'object') {
+        nozzles.push(number(data[k].temperature))
+        targets.push(number(data[k].target))
+      }
+    }
+    if (!nozzles.length && number(data.nozzleTemperature) != null) {
+      nozzles.push(number(data.nozzleTemperature))
+      targets.push(number(data.nozzleTargetTemperature))
+    }
+    const bed = number(data.heater_bed?.temperature ?? data.heatedBedTemperature)
+    const bedTarget = number(data.heater_bed?.target ?? data.heatedBedTargetTemperature)
+    const fanSpeed = number(data.fan?.speed)
+    const fan = fanSpeed != null ? Math.round(fanSpeed <= 1 ? fanSpeed * 100 : fanSpeed) : null
+    const speedFactor = number(data.gcode_move?.speed_factor)
+    const speed = speedFactor != null ? Math.round(speedFactor * 100) : number(data.speed)
+    const flowFactor = number(data.gcode_move?.extrude_factor)
+    const flow = flowFactor != null ? Math.round(flowFactor * 100) : null
+    const activeRaw = clean(data.toolhead?.extruder || 'extruder')
+    const toolMatch = /^extruder(\d*)$/.exec(activeRaw)
+    const activeTool = toolMatch ? 'T' + (toolMatch[1] || '0') : 'T0'
+    const lightPin = data['output_pin caselight'] ?? data['output_pin led'] ?? data.light
+    const light = typeof lightPin === 'boolean' ? lightPin : (lightPin && typeof lightPin.value === 'number' ? lightPin.value > 0 : null)
+    const excluded = Array.isArray(data.exclude_object?.excluded_objects)
+      ? data.exclude_object.excluded_objects.map(x => clean(String(x))).filter(Boolean)
+      : []
+    const rawObjs = Array.isArray(data.exclude_object?.objects)
+      ? data.exclude_object.objects.map(o => ({
+          id: clean(String(o.name || o.id)),
+          name: clean(String(o.name || o.id)),
+          x: Array.isArray(o.center) ? number(o.center[0]) : number(o.x),
+          y: Array.isArray(o.center) ? number(o.center[1]) : number(o.y),
+          w: null, h: null,
+          skipped: excluded.includes(clean(String(o.name || o.id)))
+        }))
+      : []
+    const objects = normalizeObjects(rawObjs, excluded)
+    const layer = number(ps.info?.current_layer ?? data.layer)
+    const layers = number(ps.info?.total_layer ?? data.layers)
+    return {
+      id: config.id, at, state: states.includes(state) ? state : 'UNKNOWN',
+      job: clean(ps.filename || data.fileName || '') || null,
+      percent: percent != null && percent >= 0 && percent <= 100 ? percent : null,
+      remaining,
+      elapsed: elapsed != null && elapsed >= 0 ? Math.round(elapsed) : null,
+      layer, layers,
+      nozzle: nozzles, targets,
+      bed, bedTarget,
+      slots: [],
+      speed, fan, flow, light, activeTool,
+      pos: normalizePos(data.toolhead?.position ?? data.pos),
+      chamber: number(data['temperature_sensor chamber']?.temperature ?? data.chamber),
+      objects,
+      skippedObjects: excluded.slice(0, 128),
+      objectCount: objects.length || null,
+      mappingVerified: objects.length > 0,
+      errors: ps.message && state === 'FAILED' ? [clean(ps.message).slice(0, 32)] : []
+    }
+  }
+
+  const raw = b ? data.gcode_state : data.status
+  const label = clean(raw).toUpperCase()
+  const state = ({
+    RUNNING: 'PRINTING', PAUSE: 'PAUSED', FINISH: 'COMPLETED', COMPLETE: 'COMPLETED',
+    READY: 'IDLE', PREPARE: 'PREPARING', BUILDING: 'PRINTING', ERROR: 'FAILED', CANCEL: 'CANCELLED'
+  })[label] ?? label
+  const pc = number(b ? data.mc_percent : data.printProgress)
+  const eta = number(b ? data.mc_remaining_time : data.estimatedTime)
+  const values = v => Array.isArray(v) ? v.slice(0, 4).map(number) : []
+  const errors = b ? data.hms : data.errorCode
+  const codes = (Array.isArray(errors) ? errors : [errors])
+    .map(e => String(e?.code ?? e))
+    .filter(e => /^[A-Za-z0-9_-]{1,32}$/.test(e) && !['0','null','undefined'].includes(e))
+
+  let fan = null
+  if (b) {
+    const rawFan = Number(data.cooling_fan_speed)
+    if (Number.isFinite(rawFan) && rawFan >= 0) fan = Math.min(100, Math.round(rawFan <= 15 ? (rawFan / 15) * 100 : rawFan))
+  } else {
+    const rawFan = number(data.coolingFanSpeed ?? data.fanSpeed)
+    if (rawFan != null && rawFan >= 0) fan = Math.min(100, Math.round(rawFan))
+  }
+
+  let light = null
+  if (b && Array.isArray(data.lights_report)) {
+    const chamberLight = data.lights_report.find(l => l?.node === 'chamber_light')
+    if (chamberLight) light = chamberLight.mode === 'on'
+  } else if (!b && data.lightStatus != null) {
+    light = data.lightStatus === 'open' || data.lightStatus === 1 || data.lightStatus === true
+  }
+
+  const skippedObjects = b && Array.isArray(data.s_obj)
+    ? data.s_obj.map(x => clean(String(x))).filter(Boolean).slice(0, 128)
+    : (Array.isArray(data.skippedObjects) ? data.skippedObjects.map(x => clean(String(x))).filter(Boolean).slice(0, 128) : [])
+  const objects = normalizeObjects(data._plateObjects || data.objects, skippedObjects)
+  const objectCount = objects.length || number(data._objectCount ?? data.objectCount) || null
+
+  const nozzleArr = b
+    ? [number(data.nozzle_temper)]
+    : (Array.isArray(data.nozzleTemps) ? values(data.nozzleTemps) : (number(data.leftTemp) != null ? [number(data.leftTemp), ...(number(data.rightTemp) != null ? [number(data.rightTemp)] : [])] : []))
+  const targetArr = b
+    ? [number(data.nozzle_target_temper)]
+    : (Array.isArray(data.nozzleTargetTemps) ? values(data.nozzleTargetTemps) : (number(data.leftTargetTemp) != null ? [number(data.leftTargetTemp), ...(number(data.rightTargetTemp) != null ? [number(data.rightTargetTemp)] : [])] : []))
+
+  return {
+    id: config.id, at, state: states.includes(state) ? state : 'UNKNOWN',
+    job: clean(b ? data.subtask_name : data.printFileName) || null,
+    percent: pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
+    remaining: eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
+    elapsed: number(b ? null : data.printDuration),
+    layer: number(b ? data.layer_num : data.printLayer),
+    layers: number(b ? data.total_layer_num : data.targetPrintLayer),
+    nozzle: nozzleArr,
+    targets: targetArr,
+    bed: number(b ? data.bed_temper : data.platTemp),
+    bedTarget: number(b ? data.bed_target_temper : data.platTargetTemp),
+    slots: slots(data, b),
+    speed: number(b ? data.spd_mag : data.currentPrintSpeed),
+    fan,
+    flow: number(data.flow ?? null),
+    light,
+    activeTool: clean(data.activeTool || (b ? 'T0' : (data.currentExtruder === 1 ? 'T1' : 'T0'))) || 'T0',
+    pos: normalizePos(data.pos),
+    chamber: config.model === 'Creator 5' ? null : number(b ? data.chamber_temper : data.chamberTemp),
+    objects,
+    skippedObjects,
+    objectCount,
+    mappingVerified: Boolean(data._mappingVerified || (objects.length > 0 && b)),
+    errors: codes.slice(0, 32)
+  }
+}
+
+function slots(data, bambu) {
+  const group = bambu ? data.ams?.ams : data.matlStationInfo?.slotInfos
+  if (!Array.isArray(group)) return []
+  const list = bambu ? group.flatMap(u => Array.isArray(u?.tray) ? u.tray : []) : group
+  return list.slice(0, 16).filter(Boolean).map(t => ({
+    id: clean(String((bambu ? t.id : t.slotId) ?? '')),
+    material: clean(bambu ? t.tray_type : t.materialName),
+    color: clean(bambu ? t.tray_color : t.materialColor)
   }))
 }

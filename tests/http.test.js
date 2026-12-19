@@ -124,6 +124,8 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   // Live LAN probe round-trip & SSRF/private route isolation
   assert.equal((await post(url+'/probe-tasks',{origin,authorization:'Bearer '+key},{})).status,401)
   assert.equal((await post('http://127.0.0.1:19771/probe-tasks',{}, {})).status,403)
+  assert.equal((await post(url+'/command-tasks',{origin,authorization:'Bearer '+key},{})).status,401)
+  assert.equal((await post('http://127.0.0.1:19771/command-tasks',{}, {})).status,403)
   assert.equal((await post(url+'/api/printers/test-connection',privileged,{model:'A1',host:'8.8.8.8',code:'12345678'})).status,400)
   const probeReq=post(url+'/api/printers/test-connection',privileged,{model:'A1',host:'192.168.1.99',code:'12345678'}).then(r=>r.json())
   let takenTasks=[]
@@ -137,6 +139,35 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   const probeDone=await probeReq
   assert.equal(probeDone.ok,true)
   assert.equal(probeDone.serial,'A1TEST99')
+
+  // Control endpoints: rules, spools, audit, RBAC (Viewer denied, unverified 409) & live Edge command round-trip
+  assert.equal((await post(url+'/api/command',headers,{id,action:'setTemp',params:{nozzle:220}})).status,403)
+  assert.equal((await post(url+'/api/command',privileged,{id:staged.id,action:'setTemp',params:{nozzle:220}})).status,409)
+  // Ingest live supported capabilities + 16 plate objects for printer id
+  await fetch('http://127.0.0.1:19771/ingest',{method:'POST',headers:{authorization:'Bearer '+key,'X-Farm-Revision':sha,'X-Farm-Pending':'0'},body:JSON.stringify([{uuid:randomUUID(),point:{
+    id,state:'PRINTING',at:Date.now(),objectCount:16,mappingVerified:true,
+    objects:Array.from({length:16},(_,i)=>({id:String(100+i),name:'Obj-'+(i+1),skipped:false})),
+    capabilities:{setTemp:'supported',skipObjects:'supported',listFiles:'supported'}
+  }}])})
+  const cmdReq=post(url+'/api/command',privileged,{id,action:'setTemp',params:{nozzle:235,bed:75}}).then(r=>r.json())
+  let cmdTasks=[]
+  for(let i=0;i<20&&!cmdTasks.length;i++){
+    const res=await post('http://127.0.0.1:19771/command-tasks',{authorization:'Bearer '+key},{})
+    cmdTasks=(await res.json()).tasks
+    if(!cmdTasks.length)await delay(40)
+  }
+  assert.equal(cmdTasks.length,1)
+  assert.equal(cmdTasks[0].action,'setTemp')
+  await post('http://127.0.0.1:19771/command-result',{authorization:'Bearer '+key},{id:cmdTasks[0].id,ok:true,latencyMs:14,state:'PRINTING'})
+  const cmdDone=await cmdReq
+  assert.equal(cmdDone.ok,true)
+
+  assert.equal((await post(url+'/api/printers/'+id+'/rules',privileged,{filamentRunout:'AUTO_PAUSE',aiDetachment:'WARN_CONFIRM',cameraLost:'WARN_ONLY',printerOffline:'WARN_ONLY'})).status,200)
+  assert.equal((await post(url+'/api/printers/'+id+'/spools',privileged,{slotId:'T0',material:'PETG',profile:'Std',colorName:'Blue',colorHex:'#2563EB'})).status,200)
+  const auditRes=await (await fetch(url+'/api/printers/'+id+'/audit',{headers:privileged})).json()
+  assert.ok(auditRes.items.some(a=>a.action==='setTemp'&&a.result==='OK'))
+  // Super Admin without explicit production:true flag still accesses /api/production
+  assert.equal((await fetch(url+'/api/production',{headers:privileged})).status,200)
 
   // Models, slice preview, queue & alerts APIs
   assert.equal((await post(url+'/api/models',headers,{sku:'NO',name:'No',fileName:'a.3mf',material:'PLA'})).status,403)

@@ -2,8 +2,8 @@ import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
-import {enrollmentMetadata,validateLanConfig} from '../modules/printers/model.js'
-import {Bambu,Flashforge,probePrinter} from '../connectors/lan.js'
+import {enrollmentMetadata,isBambu,isSnapmaker,validateLanConfig} from '../modules/printers/model.js'
+import {Bambu,Flashforge,Snapmaker,probePrinter} from '../connectors/lan.js'
 import {CameraHub} from '../modules/camera/hub.js'
 import {mjpeg} from '../modules/camera/mjpeg.js'
 const cfg=loadConfig(true)
@@ -16,11 +16,19 @@ const last=new Map()
 const staticIds=new Set(cfg.devices.map(d=>d.id))
 const staged=cfg.devices.filter(d=>d.enrollFromDashboard===true)
 const inventory=staged.map(enrollmentMetadata)
+function makeConnector(d,onPoint){
+  if(isBambu(d.model))return new Bambu(d,onPoint)
+  if(isSnapmaker(d.model))return new Snapmaker(d,onPoint)
+  return new Flashforge(d,onPoint)
+}
 async function connect(d){
   if(connected.has(d.id))return
-  const connector=new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
+  const connector=makeConnector(d,p=>{
     const old=last.get(d.id)
-    if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 || JSON.stringify(p.errors)!==JSON.stringify(old.errors)){
+    if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 ||
+       (p.objects?.length||0)!==(old.objects?.length||0) ||
+       JSON.stringify(p.errors)!==JSON.stringify(old.errors) ||
+       JSON.stringify(p.skippedObjects||[])!==JSON.stringify(old.skippedObjects||[])){
       p.flags=monitor.inspect(p)
       box.add(p)
       last.set(d.id,p)
@@ -69,7 +77,7 @@ async function syncManaged(){
           const lan=validateLanConfig(raw,meta.model)
           if(!lan)continue
           const device={...meta,...lan}
-          const fp=JSON.stringify([device.model,device.host,device.serial||'',device.code,device.ca||'',device.serverName||'',device.camera])
+          const fp=JSON.stringify([device.model,device.host,device.serial||'',device.code||'',device.ca||'',device.serverName||'',device.cameraUrl||'',device.camera])
           wanted.add(device.id)
           if(managedFingerprints.get(device.id)!==fp){
             if(connected.has(device.id))await disconnect(device.id)
@@ -98,7 +106,7 @@ async function sync(){
     if(batch.length===100) delay=200
     for(const id of result.wanted){
       const device=connected.get(id)?.config
-      if(!device?.camera||device.model==='A1')continue
+      if(!device?.camera)continue
       const slot=cameras.watch(id)
       if(slot.jpeg&&Date.now()-slot.at<4500&&!slot.busy&&slot.last!==slot.at) {
         slot.busy=true
@@ -129,11 +137,35 @@ async function syncProbes(){
   }catch{}
   setTimeout(syncProbes,2000)
 }
+async function syncCommands(){
+  try{
+    const {tasks}=await post('/command-tasks','{}')
+    if(Array.isArray(tasks)){
+      for(const task of tasks){
+        if(!task||typeof task.id!=='string'||typeof task.printerId!=='string')continue
+        const connector=connected.get(task.printerId)
+        let result
+        if(!connector||typeof connector.execute!=='function'){
+          result={ok:false,error:'PRINTER_OFFLINE'}
+        }else{
+          try{
+            result=await connector.execute(task.action,task.params||{})
+          }catch(err){
+            result={ok:false,error:'COMMAND_FAILED',detail:String(err?.message||'').slice(0,200)}
+          }
+        }
+        await post('/command-result',JSON.stringify({id:task.id,...result})).catch(()=>{})
+      }
+    }
+  }catch{}
+  setTimeout(syncCommands,1000)
+}
 setInterval(()=>cameras.prune(),2000)
 void sync()
 if(staged.length)void syncEnrollment()
 void syncManaged()
 void syncProbes()
+void syncCommands()
 
 const beat=()=>writeFileSync('/data/beat',String(Date.now()))
 beat()

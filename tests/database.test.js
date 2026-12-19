@@ -8,12 +8,13 @@ import {AccountRepository} from '../modules/access/repository.js'
 import {ModelLibrary} from '../modules/workflow/models.js'
 import {PrintQueue} from '../modules/workflow/queue.js'
 import {AlertService} from '../modules/workflow/alerts.js'
+import {PrinterControlsService} from '../modules/workflow/controls.js'
 import {hash} from '../modules/access/session.js'
 test('TC14 replay idempotency, printer lifecycle, workflow tables and account credentials on disposable database',{skip:!process.env.TEST_DB},async()=>{
   const db=new pg.Client({connectionString:process.env.TEST_DB})
   await db.connect()
   try{
-    for(const file of ['001.sql','002.sql','003.sql','004.sql','005.sql']){
+    for(const file of ['001.sql','002.sql','003.sql','004.sql','005.sql','006.sql']){
       const sql=readFileSync(new URL('../database/'+file,import.meta.url),'utf8')
       await db.query(sql)
       await db.query(sql)
@@ -69,6 +70,15 @@ test('TC14 replay idempotency, printer lifecycle, workflow tables and account cr
     const resolved=await alerts.resolve(raised[0].id,'tester',[id])
     assert.equal(resolved.ok,true)
     assert.equal(resolved.alert.status,'RESOLVED')
+
+    const controls=new PrinterControlsService(db)
+    const savedRules=await controls.saveRules(id,{filamentRunout:'AUTO_PAUSE',aiDetachment:'WARN_ONLY',cameraLost:'WARN_ONLY',printerOffline:'IGNORE'},'tester')
+    assert.equal(savedRules.ok,true)
+    assert.equal((await controls.getRules(id)).aiDetachment,'WARN_ONLY')
+    const savedSpool=await controls.saveSpool(id,{slotId:'T0',material:'PETG',profile:'High Speed',colorName:'Xanh',colorHex:'#2563EB'},'tester')
+    assert.equal(savedSpool.ok,true)
+    assert.equal((await controls.listSpools(id)).length,1)
+    assert.ok((await controls.listAudit(id,10)).length>=2)
     await db.query('ROLLBACK')
   }finally {await db.end()}
 })

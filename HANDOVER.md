@@ -1,5 +1,14 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Hoàn thiện 27 màn hình UX/UI, quyền đầy đủ Super Admin, Camera 3 hãng & Điều khiển LAN thực (migration `006.sql`)
+
+Đã hoàn tất nâng cấp toàn diện theo phiên bản 27 trang của đặc tả UX/UI và xử lý triệt để các vấn đề thực tế trên `https://3d.cloud09.id.vn/`:
+- **Tài khoản `Super Admin` (`admin`) có đầy đủ quyền:** Sửa `modules/printers/model.js`, `apps/central.js` và `scripts/bootstrap/farm.py` để `Super Admin` mặc định có đủ quyền xem camera, ghi sổ sản xuất và điều khiển máy (trừ khi cấu hình khóa tường minh `false`), không còn bị chặn bởi lỗi thiếu cờ `camera: true` / `production: true`, trong khi vẫn giữ chặt RBAC và kiểm tra capability với mọi vai trò khác.
+- **Camera trực tiếp cho cả 3 hãng:** Flashforge (`:8080` MJPEG/snapshot), Bambu Lab (`modules/camera/bambu.js` TLS `:6000` nhị phân thuần Node.js — mở lại camera cho A1/A1 Mini/P1S/P1P/X1C), và Snapmaker (`Snapmaker U1/J1/Artisan/2.0` qua Moonraker webcam `/webcam/stream.mjpg` hoặc `cameraUrl` LAN RFC1918).
+- **Nhận diện đúng số mẫu trên bàn in (16+ mẫu thay vì cố định 12):** Thêm `modules/printers/bambu-ftps.js` (FTPS `:990` đọc `.3mf` `Metadata/slice_info.config` + `plate_*.json`) và `Snapmaker` Moonraker `exclude_object` để đồng bộ số vật thể thật + ID firmware; giao diện Trang 8 & Trang 20 tự dựng lưới động (`4×4` cho 16 mẫu) kèm bộ chỉnh tay khi firmware chưa gửi manifest.
+- **Điều khiển máy in đầy đủ (Trang 14–27):** Thêm `database/006.sql` (`farm.printer_rules`, `farm.printer_spools`), `modules/printers/commands.js` (`CommandBroker`), `modules/printers/validate-command.js`, `modules/workflow/controls.js`, tuyến riêng `/command-tasks` & `/command-result` (chặn `404` trên `farm.conf`) và thực thi LAN trên `dotoaicloud02` cho nhiệt độ, tốc độ, quạt, lưu lượng, đổi đầu in, thay nhựa, thẻ nhớ, jog XYZ, đèn buồng in, cân bàn, quy tắc tự động tạm dừng và nhật ký điều khiển.
+- **Kiểm thử cục bộ (Node `v24.16.0`, mô phỏng — tách biệt phần cứng thật):** `npm test` đạt 35/35 unit test (2 bài PostgreSQL chạy đủ 37/37 trên CI Ubuntu `TEST_DB`), `.\tests\windows-commands.ps1` đạt, kiểm thử trình duyệt thực trên `http://127.0.0.1:19880/` (`1280×800` & `390×844`) đạt toàn bộ Trang 1–27 với 0 lỗi console, 0 vi phạm CSP và không tràn ngang di động.
+
 ## Thiết kế lại toàn diện 13 màn hình UX/UI (doto) + Backend đầy đủ (migration `005.sql`)
 
 Đã hoàn thiện thiết kế lại giao diện Dashboard theo đặc tả 13 trang UX/UI (logo `doto` xếp lớp màu tím `#5B3DF5`, nền trắng/xám lavender sạch, thẻ giá vốn nền tối `#161629`, thanh điều hướng 6 mục desktop + thanh 4 tab mobile `390px`, thuần HTML/CSS/JS tương thích CSP nghiêm ngặt) kèm backend đầy đủ cho từng màn hình:

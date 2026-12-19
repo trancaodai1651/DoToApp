@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {isIPv4} from 'node:net'
-import {enrollmentMetadata,models} from '../modules/printers/model.js'
+import {enrollmentMetadata,isBambu,isSnapmaker,models} from '../modules/printers/model.js'
 export function loadConfig(edge=false) {
   const c=JSON.parse(readFileSync(process.env.FARM_CONFIG||'/run/secrets/farm.json','utf8'))
   const devices=c.devices
@@ -9,8 +9,9 @@ export function loadConfig(edge=false) {
     if(!/^[a-z0-9_-]{1,48}$/.test(d.id)||!models.includes(d.model)||typeof d.name!=='string') throw Error('Invalid device')
     if(edge&&d.enrollFromDashboard===true)enrollmentMetadata(d)
     if(edge && (!isIPv4(d.host)||! /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(d.host)||
-      !/^[a-zA-Z0-9_-]{4,64}$/.test(d.serial)||!d.code|| (d.model==='A1'&&(!d.ca||!d.serverName)))) throw Error('Invalid LAN registration')
-    if(!edge && ['host','serial','code','ca','serverName'].some(k=>k in d)) throw Error('Printer secrets belong on edge')
+      (!isSnapmaker(d.model)&&!isBambu(d.model)&&(!/^[a-zA-Z0-9_-]{4,64}$/.test(d.serial)||!d.code))||
+      (isBambu(d.model)&&!d.code))) throw Error('Invalid LAN registration')
+    if(!edge && ['host','serial','code','ca','serverName','cameraUrl'].some(k=>k in d)) throw Error('Printer secrets belong on edge')
   }
   if(edge) {
     if(devices.filter(d=>d.enrollFromDashboard===true).length>100)throw Error('Too many staged devices')

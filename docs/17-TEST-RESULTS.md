@@ -1,5 +1,24 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Mở rộng 27 màn hình UX/UI, điều khiển LAN đầy đủ, camera 3 hãng & bàn in 16+ vật thể (migration `006.sql`)
+
+- **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**
+  - `node --check dashboard/app.js` và `python -m py_compile scripts/bootstrap/farm.py`: **Đạt 100%**.
+  - `npm test`: **35/35** unit test đạt (0 lỗi), gồm các bộ kiểm thử mới cho:
+    - Bộ giải mã camera Bambu Lab TLS `:6000` (`buildBambuAuthPacket`, `extractBambuFrames` tách khung JPEG nhiều mảnh) và danh sách URL camera riêng LAN cho Flashforge / Snapmaker (`tests/camera.test.js`).
+    - Bộ đọc `.3mf` ZIP thuần Node.js (`parsePlateArchive`, `parseFtpsList` trích xuất chính xác 16 vật thể kèm tọa độ từ `Metadata/slice_info.config` và `Metadata/plate_1.json`), chuẩn hóa Moonraker Snapmaker (`exclude_object` 16 mẫu, đa đầu in, quạt, tốc độ, lưu lượng, tọa độ XYZ), `CommandBroker`, `validateCommand` (biên nhiệt độ/jog/bỏ qua vật thể/xác nhận bàn in) và kiểm tra `rules`/`spools` (`tests/workflow.test.js`).
+    - Quyền mặc định đầy đủ cho `Super Admin` (camera, sản xuất, điều khiển trừ khi khóa rõ bằng cờ `false`), bật camera cho Bambu Lab A1 & Snapmaker, chống SSRF cho `cameraUrl` (`tests/service.test.js`), và xác nhận Nginx `farm.conf` chặn `command-tasks` / `command-result` (`tests/deployment.test.js`).
+  - 2 bài tích hợp PostgreSQL (`tests/database.test.js` đã mở rộng `006.sql` `farm.printer_rules`/`farm.printer_spools` và `tests/http.test.js` đã mở rộng vòng lặp `/api/command` <-> `/command-tasks` <-> `/command-result`, `/api/printers/:id/rules|spools|audit`) tạm bỏ qua cục bộ do không có PostgreSQL/Docker trên Windows và sẽ chạy đủ **37/37** trên GitHub Actions Ubuntu (`TEST_DB` PostgreSQL 17).
+  - `.\tests\windows-commands.ps1`: **Đạt 100%**.
+- **Kiểm thử trình duyệt trực quan trên máy chủ xem trước cô lập dữ liệu giả lập (`http://127.0.0.1:19880/`):**
+  - Desktop `1280×800` & Mobile `390×844` (đăng nhập `admin` KHÔNG khai báo sẵn cờ `camera: true` / `production: true` để kiểm chứng quyền mặc định `Super Admin`):
+    - Xác minh hiển thị đủ 4 camera cho cả 3 hãng (Bambu Lab A1, Flashforge Creator 5 Pro, Snapmaker U1), không còn cảnh báo chặn quyền hay `"Camera A1 chưa hỗ trợ"`.
+    - Xác minh form Thêm máy in hỗ trợ 11 mẫu thuộc 3 hãng + URL camera nội bộ tùy chọn + bật camera cho tất cả các hãng.
+    - Xác minh Trang 8 nhận diện đủ **16 mẫu** (`#01..#16`, lưới 4×4), chọn bỏ qua `#03` & `#07` chuyển sạch sang Trang 20 (`Còn 14 / 16 mẫu đang in`, nút `Tạo lô in bù`), đồng thời xác minh lại trên mobile `390×844` không tràn ngang (`scrollWidth = 375.4px <= 390px`).
+    - Xác minh Trang 14–27: chỉnh nhiệt độ đầu in/bàn in (`230 -> 235°C`), tốc độ/quạt/lưu lượng (`124%`), chọn màu & lưu cuộn nhựa (0 lỗi CSP), duyệt thẻ nhớ → xem trước → xác nhận in từ thẻ (Trang 21–23), jog thủ công (khóa khi đang in, mở khi máy rảnh), lưu quy tắc tự động tạm dừng (Trang 25) và xem nhật ký điều khiển (Trang 26).
+  - Kết quả trình duyệt: **0 lỗi console**, **0 vi phạm CSP**.
+- **Giới hạn:** Bằng chứng xem trước cục bộ dùng máy in mô phỏng, chưa gửi lệnh hay mở luồng TLS `:6000` / FTPS `:990` / Moonraker `:7125` tới máy in thật trong quá trình test; hiệu lực với phần cứng thật cần xác minh sau khi `dotoaicloud01`/`dotoaicloud02` cập nhật bản mới từ `main`.
+
 ## Thiết kế lại toàn diện UI/UX 13 màn hình theo đặc tả PDF + Backend đầy đủ (migration `005.sql`)
 
 - **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**
