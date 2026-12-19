@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kiểm thử hồi quy truyền lệnh SSH
+
+Bản sửa [060a39c](https://github.com/trancaodai1651/DoToApp/commit/060a39c8d6001ed67416d4f7d808a8e4b4dcaf82) bảo toàn biểu thức Bash `$(...)` trong bốn vị trí tạo lệnh SSH (hostname ngoài/trong sudo, Git origin và SHA). Người dùng đã clone bộ cài và SSH vào được 01 đến bước Bash, nhưng Audit bị chặn bởi lỗi cú pháp. Chưa xác minh SSH tới 02 hoặc deploy production. Môi trường Codex vẫn không khởi tạo được tiến trình Windows (CreateProcessWithLogonW 3).
+
+[CI 50524379353](https://github.com/trancaodai1651/DoToApp/actions/runs/50524379353) đạt 24/24 test Node 24, 0 lỗi, 0 bỏ qua, PostgreSQL tạm, Compose và image. Windows PowerShell 5.1 và PowerShell Core trên Ubuntu đạt kiểm tra round-trip đối số qua tiến trình Git ở cả hai vai trò. Bash trên Ubuntu đạt kiểm tra cú pháp của wrapper và lệnh bên trong, đồng thời fixture hostname chấp nhận đúng máy và từ chối sai máy. Không kết nối máy thật, không chạy lệnh sudo, không dùng dữ liệu LAN hoặc production trong bài test.
+
 ## Kiểm thử bộ cài 20/12/2026
 
 Bộ cài [7c822cc](https://github.com/trancaodai1651/DoToApp/commit/7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5) trên nhánh `ops/doto-bootstrap` đã qua [CI bộ cài](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526646). Ứng dụng vẫn ghim `v0.1.1-rc.1` tại `85e43f4bd0838bfa07903f9e594ebb666db834b4`. Chưa clone trên máy người dùng hoặc Ubuntu. Phiên Windows báo CreateProcessWithLogonW 3 trước khi chạy SSH, kể cả từ thư mục hệ thống. Chưa backup máy thật, chưa tạo tài nguyên Cloudflare, chưa kết nối máy in. [Đo công khai](https://github.com/trancaodai1651/DoToApp/actions/runs/50523073161/job/155892526846) lúc 01:22:55 ngày 20/12/2026 theo giờ Việt Nam trả lỗi phân giải DNS, curl 6.

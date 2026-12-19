@@ -3,18 +3,32 @@
 Dùng PowerShell với Git, OpenSSH Client, curl.exe và Tailscale. Chạy ngoài phiên Codex lỗi. Dùng thư mục mới để giữ nguyên thay đổi đang có. Nếu đã clone đúng commit thì đặt vị trí tại thư mục đó và bỏ qua phần clone.
 
 ```powershell
-$dir = Join-Path $HOME 'DoToApp-bootstrap-7c822cc'
+$dir = Join-Path $HOME 'DoToApp-bootstrap-060a39c'
 if (Test-Path -LiteralPath $dir) { throw 'Choose a new empty destination' }
 git clone --branch ops/doto-bootstrap --no-checkout https://github.com/trancaodai1651/DoToApp.git $dir
 if ($LASTEXITCODE) { throw 'Clone failed' }
 Set-Location -LiteralPath $dir
-git checkout --detach 7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5
-if ($LASTEXITCODE -or (git rev-parse HEAD) -ne '7c822cc7e1c0ad7bc82137113d9aca5f1c2e21f5') { throw 'Wrong tools SHA' }
+git checkout --detach 060a39c8d6001ed67416d4f7d808a8e4b4dcaf82
+if ($LASTEXITCODE -or (git rev-parse HEAD) -ne '060a39c8d6001ed67416d4f7d808a8e4b4dcaf82') { throw 'Wrong tools SHA' }
 Get-Command git, ssh, tailscale, curl.exe
 tailscale status
 ssh trancaodai@dotoaicloud01 'hostname && uptime'
 ssh trancaodai@dotoaicloud02 'hostname && uptime'
 ```
+
+Nếu đã clone bộ cài đời trước và thư mục sạch, cập nhật đến bản sửa Windows thay vì clone lại.
+
+```powershell
+git status --short
+git fetch origin refs/heads/ops/doto-bootstrap:refs/remotes/origin/ops/doto-bootstrap
+if ($LASTEXITCODE) { throw 'Fetch failed' }
+git switch --detach 060a39c8d6001ed67416d4f7d808a8e4b4dcaf82
+if ($LASTEXITCODE) { throw 'Checkout failed' }
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
+.\scripts\windows\DEPLOY-DOTO.ps1 -Action Audit
+```
+
+Dừng nếu có thay đổi cục bộ cần giữ. Nếu Group Policy cấm script thì hỏi quản trị viên.
 
 So fingerprint với console mỗi máy trước khi đồng ý khóa lần đầu. Nếu MagicDNS lỗi trên Windows, lấy IPv4 từ đúng dòng tailscale status, dùng `ssh -o HostKeyAlias=dotoaicloud01 trancaodai@IP` tương ứng. Không bỏ StrictHostKeyChecking. Trên 02 vẫn cần MagicDNS cho ứng dụng.
 
