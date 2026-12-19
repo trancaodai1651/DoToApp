@@ -1,5 +1,8 @@
 const $=id=>document.getElementById(id)
 const vocabulary={
+ production:['Sản xuất','Production'],spool:['Nhập cuộn','Register spool'],batch:['Ghi nhận lô','Record batch'],schedule:['Lên lịch','Schedule'],finishTask:['Đã bảo trì','Mark serviced'],
+ sku:['Mã SKU','SKU'],price:['Giá mua ₫','Price VND'],grams:['Khối lượng (g)','Weight (g)'],low:['Báo sắp hết (g)','Low (g)'],
+ reel:['Mã cuộn','Spool ID'],good:['Đạt','Good'],failed:['Lỗi','Rejected'],skipped:['Bỏ qua','Skipped'],electricity:['Điện','Power'],depreciation:['Khấu hao','Depreciation'],labor:['Nhân công','Labor'],parts:['Phụ kiện','Parts'],packaging:['Bao bì','Packaging'],rejects:['Phí lỗi bổ sung','Other loss'],printer:['Máy','Printer'],task:['Công việc','Task'],due:['Hạn','Due date'],expense:['Chi phí','Expense'],save:['Lưu','Save'],today:['Hôm nay','Today'],unit:['Giá vốn/đạt','Unit cost'],replace:['In bù','Reprint'],invalid:['Chưa xác nhận lưu. Kiểm tra dữ liệu và tải lại trước khi thử tiếp.','Save unconfirmed. Refresh before retrying.'],
  login:['Đăng nhập','Sign in'],account:['Tài khoản','Account'],password:['Mật khẩu','Password'],logout:['Thoát','Sign out'],
  title:['Xưởng in 3D','Print farm'],history:['Dữ liệu gần nhất','Recent readings'],all:['Tất cả','All'],
  search:['Tìm tên máy, nhóm, tệp…','Search printer, group, file…'],brand:['Dòng máy','Model'],state:['Trạng thái','State'],
@@ -40,7 +43,7 @@ function detail(p){
  const dl=node('dl','')
  const entries={state:t(p.state),file:fmt(p.job),layer:fmt(p.layer)+' / '+fmt(p.layers),left:duration(p.remaining),finish:p.remaining!=null?time(p.at+p.remaining*1000):'—',
  nozzle:p.nozzle?.map((v,i)=>temp(v)+' / '+temp(p.targets?.[i])).join(' · ')||'—',bed:temp(p.bed)+' / '+temp(p.bedTarget),chamber:temp(p.chamber),
- material:p.slots?.map(s=>[s.id,s.material,s.color].join(' ')).join(', ')||'—',error:p.errors?.join(', ')||'—',seen:time(p.at)}
+ material:p.slots?.map(s=>[s.id,s.material,s.color].join(' ')).join(', ')||'—',error:[...(p.errors||[]),...(p.flags||[])].join(', ')||'—',seen:time(p.at)}
  for(const [k,v] of Object.entries(entries))dl.append(node('dt',t(k)),node('dd',v))
  $('info').replaceChildren(dl,node('small',t('locked')))
 }
@@ -100,6 +103,7 @@ function render(){
    const el=node('article',''),top=node('div','','line'),pin=node('button',pins.has(p.id)?'★':'☆')
    pin.onclick=()=>{if(pins.has(p.id))pins.delete(p.id);else pins.add(p.id);localStorage.pins=JSON.stringify([...pins]);render()}
    top.append(pin,node('small',[p.group,p.model].filter(Boolean).join(' · ')),node('span',t(p.state),'tag '+(['FAILED','OFFLINE','UNKNOWN'].includes(p.state)?'bad':'')))
+   if(p.flags?.length)top.append(node('span',p.flags.join(' '),'tag bad'))
    const title=node('div','')
    title.append(top,node('h2',p.name))
    el.append(title)
@@ -120,6 +124,7 @@ function render(){
  $('cards').replaceChildren(...cards)
 }
 function end(){
+ $('production').hidden=true;$('ops').close();$('opbody').replaceChildren()
  session++;selected=null;clearTimeout(timer);if(ws){ws.onclose=null;ws.close()}
  $('workspace').hidden=$('out').hidden=true
  $('login').hidden=false
@@ -136,6 +141,7 @@ async function start(){
    const data=await r.json()
    if(token!==session)return
    rows=data
+   void refreshOps(token)
    $('workspace').hidden=$('out').hidden=false;$('login').hidden=true
    translate()
    ws=new WebSocket('wss://'+location.host+'/ws/')
@@ -165,5 +171,65 @@ $('wall').onclick=()=>{wall=!wall;page=0;render()}
 $('next').onclick=()=>{page++;render()}
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
 for(const id of ['search','state','brand','size'])$(id).oninput=()=>{page=0;render()}
+let summary
+async function refreshOps(token){
+ try{
+  const res=await fetch('/api/production')
+  if(!res.ok)return
+  const info=await res.json()
+  if(token!==session)return
+  summary=info
+  $('production').hidden=false
+  if($('ops').open)buildOps()
+ }catch{}
+}
+$('production').onclick=()=>{buildOps();$('ops').showModal();void refreshOps(session)}
+$('opclose').onclick=()=>$('ops').close()
+function buildOps(){
+ const root=$('opbody')
+ root.replaceChildren()
+ const tabs=node('div','','line'),area=node('div','')
+ root.append(tabs,area)
+ for(const kind of ['spool','batch','schedule']){
+   const b=node('button',t(kind))
+   b.onclick=()=>edit(kind)
+   tabs.append(b)
+ }
+ function edit(kind,id=crypto.randomUUID()){
+   const form=node('form','')
+   const fields={spool:['sku','material','grams','price','low'],batch:['sku','reel','grams','good','failed','skipped','electricity','depreciation','labor','parts','packaging','rejects'],schedule:['printer','task','due'],finish:['expense']}[kind]
+   for(const k of fields){
+     const label=node('label',t(k))
+     const e=document.createElement(['reel','printer'].includes(k)?'select':'input')
+     e.name=k==='reel'?'spool':k;e.required=true
+     if(k==='reel')for(const x of summary.spools)e.add(new Option(x.sku+' · '+x.remaining_g+'g',x.sku))
+     else if(k==='printer')for(const x of rows)e.add(new Option(x.name,x.id))
+     else if(k==='due')e.type='date'
+     else if(!['sku','material','task'].includes(k)){e.type='number';e.min=0;e.value=0}
+     label.append(e);form.append(label)
+   }
+   const button=node('button',t('save'),'primary')
+   form.append(button)
+   form.onsubmit=async event=>{
+    event.preventDefault()
+    button.disabled=true
+    const data={kind,id}
+    for(const entry of form.elements)if(entry.name)data[entry.name]=entry.type==='number'?entry.valueAsNumber:entry.value
+    try{
+      const response=await fetch('/api/production',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+      if(!response.ok)throw Error()
+      await refreshOps(session)
+    }catch{form.append(node('p',t('invalid')));button.disabled=false}
+   }
+   area.replaceChildren(form)
+ }
+ for(const x of summary.spools)root.append(node('p',x.sku+' · '+x.material+' · '+x.remaining_g+' g'+(x.low?' ⚠':'')))
+ for(const x of summary.products)root.append(node('p',x.sku+' · '+['today','good','failed','skipped','replace','unit'].map(k=>t(k)+' '+fmt(x[k])).join(' · ')+' ₫'))
+ for(const x of summary.tasks){
+   const b=node('button',t('finishTask'))
+   b.onclick=()=>edit('finish',x.id)
+   root.append(node('p',x.due+' · '+x.printer+' · '+x.task),b)
+ }
+}
 translate()
 void start()

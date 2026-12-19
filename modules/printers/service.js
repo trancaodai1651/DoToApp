@@ -3,6 +3,7 @@ const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 export function sanitize(p) {
   if(!p||!states.includes(p.state)||!Number.isSafeInteger(p.at)||p.at<0||p.at>Date.now()+5000)throw Error('BAD_SAMPLE')
   const row={id:p.id,state:p.state,at:p.at,job:clean(p.job)||null,nozzle:numbers(p.nozzle),targets:numbers(p.targets),
+    flags:Array.isArray(p.flags)?p.flags.filter(v=>v==="POSSIBLE_STALL"||v==="FIRMWARE_ERROR").slice(0,2):[],
     errors:Array.isArray(p.errors)?p.errors.slice(0,32).map(clean):[],
     slots:Array.isArray(p.slots)?p.slots.slice(0,16).map(t=>({id:clean(t.id),material:clean(t.material),color:clean(t.color)})):[]}
   for(const k of ['percent','remaining','bed','bedTarget','chamber','layer','layers','speed'])row[k]=number(p[k])

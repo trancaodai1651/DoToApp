@@ -9,3 +9,5 @@ Phase 2 · Đã viết collector MQTT TLS và HTTP chỉ đọc, SQLite lưu c�
 Phase 3–4 · API và dashboard chỉ đọc, ảnh camera theo nhu cầu và mô phỏng điều khiển tương tác. Đang chờ môi trường Node, thiết bị và trình duyệt. Không gửi lệnh thật.
 
 Phase 5 · Đã viết Docker Compose hai vai trò, scripts và unit tunnel riêng. Chưa deploy. Xem docs/deployment/CLOUDFLARE_TUNNEL.md. Không thay đổi DNS, dịch vụ hoặc DB hiện có.
+
+Phase 6–10 · Monitor tại edge, policy Vision, bộ lọc worker, form sản xuất và API, cổng đăng ký agent. Chưa có mô hình, slicer đã xác minh, AI Manager hoặc failover thực tế.

@@ -1,3 +1,4 @@
+import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
@@ -7,10 +8,12 @@ import {mjpeg} from '../modules/camera/mjpeg.js'
 const cfg=loadConfig(true)
 const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
 const cameras=new CameraHub((id,signal)=>mjpeg(cfg.devices.find(d=>d.id===id),signal))
+const monitor=new Monitor()
 const last=new Map()
 const devices=cfg.devices.map(d=>new (d.model==='A1'?Bambu:Flashforge)(d,p=>{
   const old=last.get(d.id)
   if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 || JSON.stringify(p.errors)!==JSON.stringify(old.errors)){
+    p.flags=monitor.inspect(p)
     box.add(p)
     last.set(d.id,p)
   }

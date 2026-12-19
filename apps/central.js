@@ -1,3 +1,4 @@
+import {Production} from '../modules/production/service.js'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {WebSocketServer} from 'ws'
@@ -12,6 +13,7 @@ const cfg=loadConfig()
 if(!process.env.DATABASE_URL)throw Error('DATABASE_URL required')
 const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,max:6,connectionTimeoutMillis:5000,query_timeout:8000})
 pool.on('error',()=>console.warn('Database connection unavailable'))
+const production=new Production(pool)
 const repo=new PrinterRepository(pool)
 const farm=new Farm(cfg,repo)
 await farm.init()
@@ -49,6 +51,10 @@ const app=createServer(safe(async(req,res)=>{
     auth.tokens.delete(auth.key(req))
     res.setHeader('Set-Cookie','__Host-farm='+cookie+'0')
     return send(res,200,{ok:true})
+  }
+  if(path==='/api/production'){
+    if(user.role!=='Super Admin'||user.production!==true)return send(res,403,{})
+    return send(res,200,get?await production.summary():await production.record(user,await body(req)))
   }
   if(get&&path==='/api/printers')return send(res,200,farm.list(user))
   const history=/^\/api\/printers\/([a-z0-9_-]+)\/history$/.exec(path)
