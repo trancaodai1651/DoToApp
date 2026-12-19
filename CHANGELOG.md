@@ -4,7 +4,7 @@
 
 Dashboard có mục **Tài khoản** để xem phiên và đăng nhập bằng tài khoản khác. Super Admin có thể thêm máy đã chuẩn bị trên Gateway. PostgreSQL lưu đăng ký, còn thông tin kết nối vật lý do Gateway giữ.
 
-[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) đạt kiểm thử Ubuntu và đăng ký máy giả lập trong môi trường cô lập.
+Đã phát hành [v0.1.1-rc.2](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.2) tại `020ab08572fe7dd100c534d99e3217e721681d49`. Đã đối chiếu Git tag và SHA256 của gói tải lại từ GitHub. Chờ xác nhận thông tin SSH qua Tailscale để cập nhật hai máy đích. [CI 50533713864 trên main](https://github.com/trancaodai1651/DoToApp/actions/runs/50533713864) đã kiểm tra Ubuntu, Windows và máy giả lập.
 
 ## Interrupted initial deployment recovery
 

@@ -2,7 +2,7 @@
 
 ## Triển khai dashboard 0.1.1-rc.2
 
-Đối chiếu hostname Tailscale, tài khoản SSH, vai trò và SHA đang chạy của hai máy đích. Sau CI thành công, ưu tiên bộ cài đã kiểm thử, xác minh backup và triển khai Central trước Edge. Kiểm tra trang, quyền tài khoản và sức khỏe Gateway. Chuẩn bị máy in theo quy trình cấu hình Gateway khi có thông tin thiết bị.
+Đối chiếu hostname Tailscale, tài khoản SSH, vai trò và SHA đang chạy của hai máy đích. Dùng [v0.1.1-rc.2](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.2) ở SHA `020ab08572fe7dd100c534d99e3217e721681d49`. Chọn bộ cài đã kiểm thử theo cấu hình công bố hiện hữu, xác minh backup và triển khai Central trước Edge. Kiểm tra trang, quyền tài khoản và sức khỏe Gateway. Chuẩn bị máy in theo quy trình cấu hình Gateway khi có thông tin thiết bị.
 
 Dùng bộ cài đã kiểm thử tại 8a0631635e92449d093e19c09131b40c98779c3f qua SSH Tailscale. Chạy Audit trước. Chỉ đánh dấu PASS khi đã quan sát được dịch vụ tương ứng. Xem docs/deployment/PRODUCTION_VERIFICATION.md.
 

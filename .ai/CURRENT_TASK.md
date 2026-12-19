@@ -4,7 +4,7 @@
 
 Đã kiểm thử 25/25 trên Node v24.24.0 với PostgreSQL thử riêng. Đã kiểm tra thao tác trong Microsoft Edge trên môi trường cô lập. Chưa xác nhận SHA đang chạy hoặc SSH đến hai máy đích trong phiên này.
 
-[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) đã xác minh Central và Gateway với máy giả lập trong mạng CI cô lập.
+[CI 50533713864 trên main](https://github.com/trancaodai1651/DoToApp/actions/runs/50533713864) đã xác minh Central và Gateway với máy giả lập trong mạng CI cô lập. Đã phát hành [v0.1.1-rc.2](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.2) tại `020ab08572fe7dd100c534d99e3217e721681d49`. Đã đối chiếu Git tag và SHA256 của gói tải lại từ GitHub. Chờ xác nhận thông tin SSH qua Tailscale để cập nhật hai máy đích.
 
 ## Interrupted initial deployment recovery
 

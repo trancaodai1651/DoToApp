@@ -6,7 +6,7 @@ Dashboard hiển thị tên, vai trò và nút **Đổi tài khoản**. **Thêm 
 
 Node 24.24.0 trên Windows với PostgreSQL 17 thử riêng đạt 25/25. Microsoft Edge ở kích thước 390 px đã kiểm tra đổi tài khoản, quyền Viewer, thêm máy và cập nhật qua WebSocket trong môi trường cô lập. Phiên này chưa xác minh SHA đang chạy vì chưa đối chiếu được tên hai máy đích với Tailscale.
 
-[CI 50533120883](https://github.com/trancaodai1651/DoToApp/actions/runs/50533120883) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
+Đã phát hành [v0.1.1-rc.2](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.2) tại `020ab08572fe7dd100c534d99e3217e721681d49`. Đã đối chiếu Git tag và SHA256 của gói tải lại từ GitHub. Chờ xác nhận thông tin SSH qua Tailscale để cập nhật hai máy đích. [CI 50533713864 trên main](https://github.com/trancaodai1651/DoToApp/actions/runs/50533713864) chạy trên Ubuntu với Node 24.24.0 và TEST_DB PostgreSQL chuyên dụng. Đạt 25/25 test, Bash bootstrap với pwsh, Compose và image. Lab hai vai trò xác nhận Gateway chỉ bắt đầu lấy trạng thái sau khi duyệt máy giả lập, Central nhận PRINTING 32%, outbox còn 0 và hai phiên camera dùng chung một nguồn.
 
 ## Interrupted initial deployment recovery
 
