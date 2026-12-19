@@ -112,3 +112,25 @@ jobs:
             code=$(curl -s --proto '=https' --connect-timeout 5 --max-time 12 -o /dev/null -w '%{http_code}' "https://3d.cloud09.id.vn$route") || rc=$?
             echo "Probe $route HTTP $code curl $rc" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+  release-lab:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Lab verification'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      LAB_SHA: 85e43f4bd0838bfa07903f9e594ebb666db834b4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.LAB_SHA }}
+          path: .lab-release
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Exercise the published dual-server build with a private printer fixture
+        run: bash tests/pair.sh
