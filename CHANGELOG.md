@@ -1,5 +1,11 @@
 # Nhật ký thay đổi
 
+## DoToPrintFarm Windows 0.1.0-beta.1
+
+Phát hành bản portable x64 có menu mở OrcaSlicer cài trên Windows và mở tệp STL/3MF. Ứng dụng lưu đường dẫn OrcaSlicer theo người dùng Windows. GitHub Actions kiểm tra khởi động trước khi phát hành ZIP và SHA-256. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)
+
+OrcaSlicer 2.5.4 trên Windows đã qua Test và Upload vào đúng danh sách tệp của máy. Preset được nạp lại sau khi mở OrcaSlicer và dùng được để kiểm tra kết nối.
+
 ## OrcaSlicer native và tổng giờ LAN của Bambu Lab
 
 Chuyển luồng cắt mặc định sang OrcaSlicer cài trên Windows hoặc macOS. Thêm địa chỉ và khóa OctoPrint bền theo máy để đưa bản đã cắt vào Kho mẫu, rồi xác nhận in qua Gateway 02. Không cần đăng ký lại máy khi cắt tệp mới. Ember ưu tiên bộ đếm giờ LAN của Bambu Lab khi có.

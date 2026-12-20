@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Bản portable Windows x64
+
+- Máy Windows cục bộ và GitHub Actions đều đóng gói Electron 45.8.2 và xác minh ứng dụng khởi động trong profile thử, renderer không có Node. Job phát hành thành công và xác minh SHA-256 của ZIP. [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50593965216)
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60, trong đó lab kiểm tra OctoPrint host lưu đúng máy và chặn bắt đầu in. Ember Python đạt 5 ca. Bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đều đạt.
+- OrcaSlicer Windows 2.5.4 thật báo “Connection to OctoPrint is working correctly”. STL hộp 8 × 8 × 4 mm cắt xong ngay trên Windows. Chọn Upload, nhận COMPLETED và thấy đúng tệp `.gcode.3mf` trong danh sách Tệp in của máy được cấp khóa. Tìm tên tệp ở máy khác cùng model trả “Chưa có tệp phù hợp”.
+- Sau khi thoát và mở lại, log của tiến trình mới xác nhận nạp preset. Dùng domain và khóa đọc từ preset gửi GET phiên bản OctoPrint, nhận 200. Công cụ Windows trả `foreground window did not report a process id` ở bước mở UI lần hai, nên kiểm tra kết nối lặp lại qua HTTP đã lưu. Bằng chứng thiết bị dừng trước bước xác nhận in qua Gateway 02.
+
 ## OrcaSlicer native và tổng giờ Bambu
 
 - Đọc MQTT LAN bằng Gateway 02 và thấy Bambu A1 trả `print.printer.print_time` trong báo cáo đầy đủ. Ca hồi quy kiểm tra trường số, trường thiếu hoặc sai và bản tin thay đổi một phần.

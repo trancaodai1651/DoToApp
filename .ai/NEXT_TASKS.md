@@ -2,7 +2,9 @@
 
 ## OrcaSlicer native và tổng giờ Bambu
 
-Đã xác nhận cùng SHA ở Central 01 và Gateway 02 và snapshot Ember dùng bộ đếm Bambu. Khi nghiệm thu trực tiếp OrcaSlicer native, lưu preset cho một máy đã đăng ký rồi thử Test và Upload, mở lại app và kiểm tra kết nối còn lưu.
+Windows x64 đã có bản portable thử nghiệm. Đã nghiệm thu Test, Upload, lọc tệp theo đúng máy và kết nối lưu qua lần mở lại. Chủ máy xác nhận in từ app Windows khi máy sẵn sàng để nghiệm thu bước gửi lô qua Gateway 02. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)
+
+Đã xác nhận cùng SHA ở Central 01 và Gateway 02 và snapshot Ember dùng bộ đếm Bambu. Nghiệm thu macOS có thể dùng cùng luồng Test, Upload và mở lại preset.
 
 ## Ember · Nghiệm thu khối lượng lô và giờ tích lũy
 

@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## DoToPrintFarm Windows 0.1.0-beta.1
+
+Bản portable x64 `ee97045` đã xuất bản cùng SHA-256. Giải nén ZIP, chạy `DoToPrintFarm.exe` rồi dùng menu OrcaSlicer để chọn chương trình cài cục bộ hoặc mở tệp STL/3MF. Electron mở `/OrcaSlicer`, lưu đường dẫn chương trình theo người dùng Windows và giữ trang trong origin của DoToPrintFarm. OrcaSlicer quản lý preset, CPU và RAM cục bộ. Gói này chưa ký Authenticode. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1) · [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50593965216)
+
+Windows local và CI đã đóng gói và kiểm tra khởi động. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Ember Python đạt 5 ca, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt. Bản Windows phát hành từ tag riêng.
+
+Nghiệm thu thật dùng OrcaSlicer Windows 2.5.4 trong profile thử riêng. Nút Test của Octo/Klipper báo thành công. OrcaSlicer cắt STL hộp 8 × 8 × 4 mm với PETG và Upload bản `.gcode.3mf`. Tệp xuất hiện trong Tệp in của máy được chọn. Tìm cùng tên trên máy thứ hai cùng model trả danh sách rỗng. Sau khi đóng và mở lại, log của tiến trình mới xác nhận đã tải preset. Kiểm tra HTTPS từ địa chỉ và khóa trong preset trả 200. Nút Test lần hai chưa được thao tác qua UI vì công cụ Windows không xác định được tiến trình cửa sổ trước màn hình. Upload lưu bản cắt ở Central. Gateway 02 nhận job khi chủ máy xác nhận in trên DoToPrintFarm. Phiên này dừng ở xác nhận Kho mẫu.
+
 ## OrcaSlicer native và tổng giờ LAN của Bambu Lab
 
 Trên Windows hoặc macOS, OrcaSlicer được cài và chạy trên máy người dùng. Trang `/OrcaSlicer` tải tệp nguồn, giữ xem lớp và đưa bản đã cắt vào Kho mẫu. Central không khởi chạy noVNC hoặc worker cắt. Printer host OctoPrint cho phép lưu bản cắt từ OrcaSlicer native vào Kho mẫu của đúng máy in đã lưu. Khóa lưu theo tài khoản và máy, băm trong PostgreSQL, có thể đổi hoặc thu hồi. Máy in tiếp tục dùng cấu hình đăng ký mã hóa và Gateway 02 để in sau xác nhận trên DoToPrintFarm.

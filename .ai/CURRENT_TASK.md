@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Windows 0.1.0-beta.1
+
+Đã phát hành ZIP portable x64 từ tag `windows-v0.1.0-beta.1` tại `ee97045`, qua build và smoke test Windows. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. OrcaSlicer 2.5.4 thật qua Test và Upload. Tệp hiện đúng máy và vắng trên máy cùng model khác. OrcaSlicer mở lại có nạp preset đã lưu. HTTPS dùng kết nối trong preset trả 200. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)
+
 ## OrcaSlicer native và bộ đếm giờ LAN Bambu
 
 Đã đổi luồng OrcaSlicer sang cắt trên máy người dùng và thêm print host lưu bản cắt vào Kho mẫu của thiết bị đã đăng ký. Đã đọc được bộ đếm tổng giờ của A1 qua Gateway 02 và ưu tiên dữ liệu máy. Chủ dự án xác nhận triển khai hai máy sau CI.
