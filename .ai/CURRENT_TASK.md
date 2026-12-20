@@ -4,6 +4,8 @@
 
 Đã nối nguồn khối lượng theo máy, giờ tích lũy và đưa vào bốn theme cùng bản sửa nhiệt độ theo khay Flashforge. Node 24 với TEST_DB đạt 59/59, Python đạt 5 ca và render lab đạt. Phạm vi 01 và 02 sau CI đã được xác nhận.
 
+`a8eb650` qua CI, gồm kiểm tra gram và thời gian qua luồng Gateway → Central. Hai máy đã kích hoạt và cài renderer. Render đủ bốn preset trên hai host đạt. Đối chiếu snapshot thật thấy gram và nguồn tổng giờ đúng ở Flashforge và Bambu. Chưa quan sát LCD vật lý. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50589836041)
+
 ## Ember · Ưu tiên số đo đầu theo khay Flashforge
 
 Bốn theme có nhãn “Đầu khay N” với nhiệt độ đầu tương ứng khi firmware chỉ báo khay. Đã kiểm tra Node 24, Python, bootstrap và render. Bản trước `442846c` đã được xác minh trên 01 và 02.

@@ -6,6 +6,8 @@ Cả bốn theme có số gram dự kiến của tệp đang in và tổng giờ
 
 Kiểm tra đọc trên hai Creator 5 Pro thật trước phát hành thấy đúng tệp đang chạy có metadata 90,5 g và trường `cumulativePrintTime`. Dữ liệu này là ước tính của cả lô. Hồi quy Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 59/59. Năm ca Python và render Pillow cả bốn theme đạt. Bản này gồm cả sửa nhiệt độ theo khay Flashforge. Chủ dự án duyệt triển khai 01 và 02 sau CI.
 
+`a8eb650` đã qua CI và kích hoạt trên Central 01 lẫn Gateway 02. Cả hai đã cài renderer đúng bản và render đủ bốn preset 480 × 320. Agent, web, timer và lần đọc snapshot mới nhất đạt. Gateway SQLite kiểm tra đạt, 0 bản ghi chờ lúc kích hoạt. Snapshot thật xác nhận hai Creator đang in với 90,5 g mỗi lô, giờ tích lũy từ máy và khay 1 hoặc 2. Bambu đang in với 87,7 g dự kiến và tổng giờ ghi nhận từ DoToPrintFarm. Chưa quan sát LCD vật lý. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50589836041)
+
 ## Ember · Nhiệt độ theo khay Flashforge
 
 Bốn theme dùng nhiệt độ của đầu tương ứng với khay Flashforge được báo và ghi “Đầu khay N” trong ô nhiệt độ chính. Khay 1–4 tương ứng T0–T3. ID đầu đang in được firmware báo trực tiếp vẫn có ưu tiên. Khi đầu tương ứng thiếu số đo, ô hiện dấu gạch.

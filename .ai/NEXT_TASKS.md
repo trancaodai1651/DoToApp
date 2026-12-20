@@ -2,7 +2,7 @@
 
 ## Ember · Nghiệm thu khối lượng lô và giờ tích lũy
 
-Sau CI, kích hoạt cùng SHA trên 01 và 02, cài Ember trên từng host rồi đối chiếu snapshot thật và render bốn preset.
+Đã kích hoạt `a8eb650` và cài Ember hai host. Khi có mặt tại máy, đối chiếu khối lượng, tổng giờ và ô nhiệt độ theo khay trên LCD vật lý.
 
 ## Ember · Nghiệm thu nhiệt độ theo khay Flashforge
 

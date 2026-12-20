@@ -4,6 +4,8 @@
 
 - Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 59/59. Kiểm tra ghép chính xác tên tệp, chọn đúng bàn, dữ liệu tạm dừng, ưu tiên bộ đếm máy và loại khoảng trống telemetry. Năm ca Python và ảnh Pillow cả bốn theme đạt.
 - Đọc hai Creator 5 Pro trước cập nhật thấy tệp đang in khớp chính xác với mục 90,5 g và có bộ đếm thời gian tích lũy. Ảnh lab dùng dữ liệu minh họa.
+- CI bản `d10ca54` phát hiện fixture Flashforge thiếu endpoint đọc danh sách tệp. Bổ sung mock chỉ đọc và xác nhận gram cùng tổng giờ đi từ Gateway đến Central. Bản `a8eb650` đã qua CI, gồm bài kiểm thử hai máy. Bootstrap và rollback mô phỏng cũng đạt. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50589836041)
+- SSH xác nhận 01 và 02 kích hoạt `a8eb650`, Gateway SQLite đạt với 0 bản ghi chờ, renderer cùng checksum và bốn preset trả khung 480 × 320 ở mỗi host. Dữ liệu thật ghi nhận Flashforge 90,5 g mỗi lô cùng tổng giờ từ máy và Bambu 87,7 g cùng tổng giờ từ lịch sử DoToPrintFarm. Chưa kiểm tra LCD vật lý.
 
 ## Ember · Nhiệt độ theo khay Flashforge
 
