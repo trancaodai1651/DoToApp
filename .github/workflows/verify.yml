@@ -48,6 +48,8 @@ jobs:
         run: |
           bash tests/bootstrap.sh
           pwsh -NoProfile -File tests/windows-commands.ps1
+      - name: Verify Ember rotation and preset upgrade
+        run: python3 -B tests/ember-theme.py
       - name: Check role-specific Compose configuration
         run: |
           export RELEASE=ci DB_PASSWORD=$(openssl rand -hex 32) CONFIG_FILE=/tmp/farm.json CERT_DIR=/tmp TAIL_IP=127.0.0.1

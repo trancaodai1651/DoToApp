@@ -1,5 +1,11 @@
 # Trạng thái triển khai
 
+## Ember · Mỗi máy in một màn hình
+
+Theme mới có vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Lưu thời gian chuyển riêng theo LCD trong Ember. Đã kiểm tra Python, render Pillow, hợp lệ cài đặt, hồi quy Node 24, bootstrap và rollback mô phỏng. Đã có phạm vi triển khai 01/02 sau CI. Cài Theme bằng sudo trên từng host sau kích hoạt.
+
+Creator 5 Pro firmware 2.0.0 thực hiện Part Skip trên Flash Studio Mobile theo báo cáo người vận hành. Tiếp tục coi giao thức LAN và khả năng đọc lại là chưa xác minh.
+
 ## Creator 5 Pro · Xác nhận nhánh Part Skip tại máy
 
 Người vận hành xác nhận bỏ một vật thể bằng màn hình máy và không thực hiện được trong Flash Studio Desktop. Đọc lại LAN đúng lô bàn 4 trên firmware 2.0.0 không thấy ID hoặc trạng thái vật thể đã bỏ. Hai vai trò giữ bản `8a87d8d`, phiên này chỉ cập nhật tài liệu.

@@ -1,8 +1,14 @@
 # PROJECT CONTEXT
 
+## Ember · Một màn hình mỗi máy in
+
+Preset `printfarm` render 480 × 320 trên Ember từ snapshot cục bộ chứa tên, trạng thái, tiến độ và cờ cảnh báo. `farmRotationSeconds` là số nguyên tùy chọn trong settings mỗi LCD, mặc định 8 và chấp nhận 3–120. Cập nhật snapshot mỗi 10 giây độc lập với chuyển màn hình. Cài đặt qua trình cài trên từng host, ngoài vòng đời container farm.
+
 ## Creator 5 Pro · Part Skip tại máy
 
 Firmware 2.0.0 đã thực hiện Part Skip trên màn hình máy theo thử nghiệm của chủ dự án. Thao tác này độc lập với giao diện Flash Studio Desktop và sơ đồ vị trí trong DoToPrintFarm. Các phản hồi LAN đã biết không cho phép theo dõi vật thể đã bỏ trong ca thử.
+
+Chủ dự án báo Flash Studio Mobile cũng thực hiện được Part Skip. Chưa xác minh đường truyền của ứng dụng hoặc API LAN cho thao tác này.
 
 ## Xem sơ đồ 3MF không lưu vào Kho mẫu
 

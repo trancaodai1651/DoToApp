@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Ember · DoTo Print Farm theo từng máy in
+
+Theme LCD 480 × 320 dùng nền than và điểm nhấn hổ phách. Mỗi màn hình hiển thị một máy, tiến độ, trạng thái, cảnh báo và đồng hồ. Vòng chuyển theo tên máy, mặc định 8 giây và chỉnh riêng từng LCD từ 3 đến 120 giây trong thẻ theme. Snapshot vẫn cập nhật mỗi 10 giây. Giữ cấu hình theme và chế độ chiếu console hiện có khi nâng cấp.
+
+Đã chạy 3 ca hồi quy Ember và render bằng bản mã Ember tương ứng trong lab với telemetry giả lập. Kiểm tra vá bản gốc, nâng cấp bản theme cũ, chạy lại trình vá và giới hạn cài đặt. Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt. Chủ dự án đã duyệt cài trên 01/02 sau khi CI đạt. Theme thuộc dịch vụ Ember trên host, cần chạy trình cài riêng có sudo sau khi ứng dụng kích hoạt.
+
+Chủ dự án bổ sung rằng Flash Studio Mobile thực hiện Part Skip được trên Creator 5 Pro. Đây là kết quả do người vận hành báo. Chưa có bằng chứng về đường truyền của ứng dụng di động hay API LAN có thể xác định và đọc lại trạng thái từng vật thể. DoToPrintFarm hiện hiển thị sơ đồ để đối chiếu.
+
 ## Creator 5 Pro 2.0.0 · Part Skip xác nhận trên màn hình máy
 
 Chủ dự án đã thử Part Skip thành công trên màn hình Creator 5 Pro. Trong cùng lần thử, Flash Studio Desktop không thực hiện được thao tác bỏ riêng. Kết quả này phù hợp với hướng dẫn của Flashforge, trong đó Desktop chuẩn bị tệp với Exclude Objects và máy in thực hiện Part Skip. [Hướng dẫn Flashforge](https://wiki.flashforge.com/en/Flash-Studio/Flash-Studio-Desktop/Parts_skip)

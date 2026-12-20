@@ -1,5 +1,11 @@
 # Nhật ký thay đổi
 
+## Ember · DoTo Print Farm
+
+Mỗi máy in có một màn hình với vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Tuỳ chỉnh 3–120 giây mỗi máy ngay trên Ember, mặc định 8 giây và lưu riêng cho từng LCD. Trình cài nâng cấp preset Ember cũ và sao lưu tệp trước khi ghi.
+
+Ghi nhận báo cáo từ người vận hành về Part Skip trên Flash Studio Mobile cho Creator 5 Pro firmware 2.0.0. Chưa xác minh giao thức LAN cho thao tác này.
+
 ## Creator 5 Pro · Bằng chứng Part Skip tại máy
 
 Ghi nhận thử nghiệm thành công trên màn hình máy của người vận hành và kết quả đọc LAN không có trạng thái bỏ riêng. Phiên bản ứng dụng giữ nguyên.

@@ -1,8 +1,12 @@
 # Tiếp theo
 
+## Ember · Nghiệm thu theme trên 01 và 02
+
+Sau khi CI và kích hoạt ứng dụng thành công, cài preset bằng trình cài Ember trên 01 và 02. Xác nhận timer, agent và preview. Kiểm tra đổi màn hình theo thời gian đã lưu khi LCD dùng DoTo Print Farm. Xem [hướng dẫn](../scripts/ember/README.md).
+
 ## Creator 5 Pro · Part Skip qua LAN
 
-Part Skip tại màn hình máy đã được người vận hành xác nhận. Trước khi tích hợp, cần giao diện LAN có xác thực để xác định lô, đọc ID và kiểm chứng kết quả bỏ riêng. Các endpoint đã đọc không cung cấp những trường này ngay cả sau thao tác tại máy. Tiếp tục dùng sơ đồ web để đối chiếu vị trí.
+Người vận hành xác nhận Part Skip tại màn hình máy và qua Flash Studio Mobile. Trước khi tích hợp, cần giao diện LAN có xác thực để xác định lô, đọc ID và kiểm chứng kết quả bỏ riêng. Các endpoint đã đọc không cung cấp những trường này ngay cả sau thao tác tại máy. Chưa xác minh đường truyền của ứng dụng di động. Tiếp tục dùng sơ đồ web để đối chiếu vị trí.
 
 ## Creator 5 Pro · Đối chiếu bàn đang in và khả năng bỏ mẫu
 
