@@ -1,10 +1,13 @@
 param(
-    [Parameter(Mandatory = $true)][string] $OutputDirectory
+    [Parameter(Mandatory = $true)][string] $OutputDirectory,
+    [string] $OrcaArchive
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $version = '45.8.2'
 $checksum = '995589212D0DACEB6E37E828DCC565765C343ABA9BF2B7ACBC4F912C8B1BE3B3'
+$orcaVersion = '2.5.4'
+$orcaChecksum = '8378DC73F1915DD7BB7DAE8FCB6C660E6E8AA875E47CDC4BA5340D344BEBCF2D'
 $work = Join-Path ([IO.Path]::GetTempPath()) ('doto-win-' + [guid]::NewGuid())
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 $assetName = 'DoToPrintFarm-Windows-x64.zip'
@@ -21,10 +24,27 @@ try {
     $appDirectory = Join-Path $payload 'resources/app'
     New-Item -ItemType Directory -Path $appDirectory | Out-Null
     Copy-Item -LiteralPath @((Join-Path $root 'apps/windows/package.json'),(Join-Path $root 'apps/windows/main.cjs')) -Destination $appDirectory
+    if (!$OrcaArchive) {
+        $OrcaArchive = Join-Path $work 'orca.zip'
+        $orcaUri = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v$orcaVersion/OrcaSlicer_Windows_V${orcaVersion}_x64_portable.zip"
+        Invoke-WebRequest -Uri $orcaUri -OutFile $OrcaArchive
+    }
+    if ((Get-FileHash -LiteralPath $OrcaArchive).Hash -ne $orcaChecksum) { throw 'OrcaSlicer SHA-256 mismatch' }
+    $orcaDirectory = Join-Path $payload 'resources/OrcaSlicer'
+    Expand-Archive -LiteralPath $OrcaArchive -DestinationPath $orcaDirectory
+    foreach ($file in 'orca-slicer.exe','OrcaSlicer.dll','LICENSE.txt','resources') {
+        if (!(Test-Path -LiteralPath (Join-Path $orcaDirectory $file))) { throw "Missing OrcaSlicer file: $file" }
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'docs/deployment/ORCA_BINARY_NOTICE.txt') -Destination $payload
+    $compiler = Join-Path $env:windir 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    $nativeHost = Join-Path $payload 'resources/OrcaHost.exe'
+    $hostSource = Join-Path $root 'apps/windows/OrcaHost.cs'
+    & $compiler /nologo /target:exe /platform:x64 /optimize+ "/out:$nativeHost" $hostSource
+    if ($LASTEXITCODE -ne 0) { throw 'Windows native host compilation failed' }
     $testProfile = Join-Path $work 'SmokeProfile'
     $process = Start-Process -FilePath (Join-Path $payload 'DoToPrintFarm.exe') -WindowStyle Hidden -PassThru `
         -ArgumentList @('--smoke-test', ('--user-data-dir="' + $testProfile + '"'))
-    if (!$process.WaitForExit(30000)) { $process.Kill(); throw 'Windows app smoke test timed out' }
+    if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Windows app smoke test timed out' }
     if ($process.ExitCode -ne 0) { throw "Windows app smoke test failed ($($process.ExitCode))" }
     $asset = Join-Path $out $assetName
     if (Test-Path -LiteralPath $asset) { throw "Artifact already exists: $asset" }

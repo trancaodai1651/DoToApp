@@ -1,0 +1,12 @@
+This Windows package includes the unmodified OrcaSlicer 2.5.4 Windows x64 portable release.
+OrcaSlicer is licensed under the GNU Affero General Public License version 3.
+Its license is shipped in resources/OrcaSlicer/LICENSE.txt.
+
+Upstream release:
+https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.4
+Corresponding source and build scripts at the release tag:
+https://github.com/OrcaSlicer/OrcaSlicer/tree/v2.5.4
+https://github.com/OrcaSlicer/OrcaSlicer/archive/refs/tags/v2.5.4.tar.gz
+
+The DoToPrintFarm host and packaging sources are in the DoToApp repository.
+The host does not modify OrcaSlicer binaries.

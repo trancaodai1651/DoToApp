@@ -1,113 +1,170 @@
-const {app, BrowserWindow, dialog, Menu, session, shell} = require('electron')
+const {app, BaseWindow, dialog, Menu, session, WebContentsView} = require('electron')
 const {spawn} = require('node:child_process')
-const {readFile, stat, writeFile} = require('node:fs/promises')
-const {basename, dirname, extname, isAbsolute, join} = require('node:path')
+const {createInterface} = require('node:readline')
+const {join} = require('node:path')
 
 const origin = 'https://3d.cloud09.id.vn'
-const releases = 'https://github.com/OrcaSlicer/OrcaSlicer/releases'
-const preferences = () => join(app.getPath('userData'), 'orca-slicer.json')
-const isOrca = path => typeof path === 'string' && isAbsolute(path) &&
-  /^(orca-slicer|orcaslicer)\.exe$/i.test(basename(path))
+const isolated = {sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false}
+const smoke = process.argv.includes('--smoke-test')
+let window
+let dashboard
+let notice
+let host
+let hostReady = false
+let showSlicer = false
+let closing = false
 
-async function findOrca() {
-  let saved
-  try {
-    saved = JSON.parse(await readFile(preferences(), 'utf8')).path
-  } catch {}
-  const paths = [saved, ...[process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean)
-    .flatMap(folder => [join(folder, 'OrcaSlicer', 'orca-slicer.exe'),
-      join(folder, 'Programs', 'OrcaSlicer', 'orca-slicer.exe')])]
-  for (const path of paths.filter(isOrca)) {
-    if (await stat(path).then(info => info.isFile(), () => false)) return path
-  }
-  return null
+function showMessage(contents, message) {
+  const html = '<!doctype html><meta charset=utf-8><title>OrcaSlicer</title>' +
+    '<style>body{display:grid;place-items:center;height:95vh;margin:0;background:#eef1f5;' +
+    'color:#15293b;font:600 17px system-ui}</style><p>' + message + '</p>'
+  return contents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {})
 }
 
-async function chooseOrca(window) {
-  const picked = await dialog.showOpenDialog(window, {
-    title: 'Chọn orca-slicer.exe', properties: ['openFile'],
-    filters: [{name: 'OrcaSlicer', extensions: ['exe']}]
+function showTab(slicer) {
+  showSlicer = slicer
+  dashboard.setVisible(!slicer)
+  notice.setVisible(slicer && !hostReady)
+  if (host && !host.stdin.destroyed) host.stdin.write(slicer ? 'show\n' : 'hide\n')
+  if (!slicer) dashboard.webContents.focus()
+}
+
+function openSlicer() {
+  showTab(true)
+  if (host) return Promise.resolve()
+  void showMessage(notice.webContents, 'Đang mở OrcaSlicer…')
+  const hwnd = window.getNativeWindowHandle().readBigUInt64LE().toString()
+  const router = join(process.resourcesPath, 'OrcaHost.exe')
+  const executable = join(process.resourcesPath, 'OrcaSlicer', 'orca-slicer.exe')
+  const profile = join(app.getPath('userData'), 'OrcaSlicer')
+  const child = spawn(router, [hwnd, executable, profile, ...(smoke ? ['--smoke-child'] : [])], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']
   })
-  if (picked.canceled) return null
-  const [path] = picked.filePaths
-  if (!isOrca(path)) throw Error('Chọn tệp orca-slicer.exe hoặc OrcaSlicer.exe.')
-  await writeFile(preferences(), JSON.stringify({path}), 'utf8')
-  return path
-}
-
-function launchOrca(executable, file) {
+  host = child
+  child.stdin.on('error', () => {})
   return new Promise((resolve, reject) => {
-    const child = spawn(executable, file ? [file] : [], {
-      cwd: dirname(executable), detached: true, stdio: 'ignore', shell: false
-    })
+    let ready = false
     child.once('error', reject)
-    child.once('spawn', () => { child.unref(); resolve() })
+    createInterface({input: child.stdout}).on('line', status => {
+      if (status !== 'ready') return
+      ready = true
+      hostReady = true
+      showTab(showSlicer)
+      resolve()
+    })
+    child.once('close', code => {
+      host = null
+      hostReady = false
+      if (!ready || code !== 0) reject(Error('Không thể mở tab OrcaSlicer.'))
+      if (smoke && code !== 0) return app.exit(1)
+      if (closing) return window.close()
+      if (!window.isDestroyed()) showTab(false)
+      if (!smoke && ready && code !== 0 && !window.isDestroyed()) {
+        dialog.showErrorBox('OrcaSlicer', 'Không thể hiển thị OrcaSlicer trong ứng dụng.')
+      }
+    })
   })
 }
 
-function useMenu(window) {
-  const run = callback => () => void callback().catch(error =>
-    dialog.showErrorBox('DoTo Print Farm', error.message))
-  const open = async (chooseFile) => {
-    const executable = await findOrca() || await chooseOrca(window)
-    if (!executable) return
-    let file
-    if (chooseFile) {
-      const picked = await dialog.showOpenDialog(window, {
-        title: 'Mở trong OrcaSlicer', defaultPath: app.getPath('downloads'), properties: ['openFile'],
-        filters: [{name: 'Mô hình 3D', extensions: ['stl', '3mf']}]
-      })
-      if (picked.canceled) return
-      file = picked.filePaths[0]
-      if (!['.stl','.3mf'].includes(extname(file).toLowerCase())) throw Error('Chọn tệp STL hoặc 3MF.')
-    }
-    await launchOrca(executable, file)
-  }
+function installMenus() {
+  const run = action => () => void Promise.resolve().then(action).catch(error =>
+    dialog.showErrorBox('DoToPrintFarm', error.message))
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    {label: 'DoTo Print Farm', submenu: [
-      {label: 'Trang chủ', click: run(() => window.loadURL(origin))},
-      {label: 'Trang OrcaSlicer', click: run(() => window.loadURL(origin + '/OrcaSlicer'))},
-      {role: 'reload', label: 'Tải lại'},
-      {type: 'separator'}, {role: 'quit', label: 'Thoát'}
+    {label: 'DoToPrintFarm', submenu: [
+      {label: 'Bảng điều khiển', accelerator: 'Ctrl+1', click: run(() => {
+        if (isSlicerLanding(dashboard.webContents.getURL())) return loadDashboard()
+        showTab(false)
+      })},
+      {label: 'Tải lại bảng điều khiển', click: run(loadDashboard)},
+      {role: 'quit', label: 'Thoát'}
     ]},
     {label: 'OrcaSlicer', submenu: [
-      {label: 'Mở OrcaSlicer trên máy', click: run(() => open(false))},
-      {label: 'Mở STL hoặc 3MF…', click: run(() => open(true))},
-      {label: 'Chọn chương trình OrcaSlicer…', click: run(() => chooseOrca(window))},
-      {label: 'Tải OrcaSlicer chính thức', click: run(() => shell.openExternal(releases))}
+      {label: 'Mở tab OrcaSlicer', accelerator: 'Ctrl+2', click: run(openSlicer)}
     ]}
   ]))
 }
 
+function isSlicerLanding(url) {
+  if (!URL.canParse(url)) return false
+  const page = new URL(url)
+  return page.origin === origin && /^\/OrcaSlicer\/?$/.test(page.pathname) && !page.search
+}
+
+function openFromDashboard() {
+  void openSlicer().catch(error => dialog.showErrorBox('OrcaSlicer', error.message))
+}
+
+async function loadDashboard() {
+  showTab(false)
+  await dashboard.webContents.loadURL(origin).catch(() =>
+    showMessage(dashboard.webContents, 'Chưa mở được bảng điều khiển. Dùng menu OrcaSlicer để cắt trên máy.'))
+}
+
 app.setName('DoTo Print Farm')
-const smoke = process.argv.includes('--smoke-test')
-app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((_window, _permission, callback) => callback(false))
+if (!app.requestSingleInstanceLock()) app.quit()
+else app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.defaultSession.setPermissionCheckHandler(() => false)
-  const window = new BrowserWindow({
-    width: 1360, height: 900, minWidth: 780, minHeight: 580, show: !smoke,
-    webPreferences: {sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false}
-  })
-  for (const name of ['will-navigate', 'will-redirect']) {
-    window.webContents.on(name, (event, url) => {
-      if (!URL.canParse(url) || new URL(url).origin !== origin) event.preventDefault()
-    })
+  window = new BaseWindow({title: 'DoToPrintFarm', width: 1400, height: 950,
+    minWidth: 860, minHeight: 660, show: !smoke})
+  dashboard = new WebContentsView({webPreferences: isolated})
+  notice = new WebContentsView({webPreferences: isolated})
+  for (const view of [dashboard, notice]) {
+    window.contentView.addChildView(view)
+    view.webContents.setWindowOpenHandler(() => ({action: 'deny'}))
+    view.webContents.on('will-attach-webview', event => event.preventDefault())
   }
-  window.webContents.on('will-attach-webview', event => event.preventDefault())
-  window.webContents.setWindowOpenHandler(({url}) => {
-    if (url === releases) void shell.openExternal(releases)
-    return {action: 'deny'}
+  for (const event of ['will-navigate', 'will-redirect']) {
+    dashboard.webContents.on(event, (navigation, url) => {
+      if (!URL.canParse(url) || new URL(url).origin !== origin) navigation.preventDefault()
+      else if (isSlicerLanding(url)) {
+        navigation.preventDefault()
+        openFromDashboard()
+      }
+    })
+    notice.webContents.on(event, navigation => navigation.preventDefault())
+  }
+  dashboard.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+    if (isMainFrame && isSlicerLanding(url)) openFromDashboard()
   })
-  useMenu(window)
+  const layout = () => {
+    const {width, height} = window.getContentBounds()
+    for (const view of [dashboard, notice]) view.setBounds({x: 0, y: 0, width, height})
+  }
+  layout()
+  window.on('resize', layout)
+  window.on('close', event => {
+    if (!host) return
+    event.preventDefault()
+    closing = true
+    showTab(true)
+    if (!host.stdin.destroyed) host.stdin.write('close\n')
+  })
+  window.on('closed', () => {
+    dashboard.webContents.close()
+    notice.webContents.close()
+    app.quit()
+  })
+  app.on('second-instance', () => {
+    if (!window.isDestroyed()) window.focus()
+  })
+  installMenus()
+  showTab(false)
   if (smoke) {
-    await window.loadURL('data:text/html,<title>Windows smoke</title>')
-    const isolated = await window.webContents.executeJavaScript('typeof require === "undefined"')
-    app.exit(isolated ? 0 : 1)
+    await dashboard.webContents.loadURL('data:text/html,<title>Windows smoke</title>')
+    const rendererIsolated = await dashboard.webContents.executeJavaScript('typeof require === "undefined"')
+    if (!rendererIsolated) throw Error('Dashboard renderer has access to Node')
+    await openSlicer()
+    window.close()
     return
   }
-  await window.loadURL(origin + '/OrcaSlicer')
+  if (process.argv.includes('--orca-slicer')) {
+    void dashboard.webContents.loadURL(origin).catch(() => {})
+    openFromDashboard()
+    return
+  }
+  await loadDashboard()
 }).catch(error => {
-  if (!smoke) dialog.showErrorBox('DoTo Print Farm', 'Không thể mở ứng dụng. ' + error.message)
+  if (!smoke) dialog.showErrorBox('DoToPrintFarm', error.message)
   app.exit(1)
 })
-app.on('window-all-closed', () => app.quit())

@@ -1,10 +1,15 @@
 # DoToPrintFarm Windows x64
 
-Bản thử nghiệm portable cho Windows. Giải nén toàn bộ ZIP rồi chạy **DoToPrintFarm.exe**. Bản thử nghiệm chưa ký Authenticode. Có thể đối chiếu ZIP với SHA256SUMS.txt.
+Giải nén toàn bộ ZIP rồi mở **DoToPrintFarm.exe**. Bản portable này đã kèm OrcaSlicer 2.5.4. Bản DoToPrintFarm thử nghiệm chưa ký Authenticode. Đối chiếu ZIP với tệp SHA256SUMS.txt.
 
-1. Đăng nhập DoToPrintFarm. Trong trang **OrcaSlicer**, chọn máy đã đăng ký qua Gateway 02.
-2. Mở **Kết nối OrcaSlicer trên máy tính**. Trong OrcaSlicer Windows 2.5.4, lưu địa chỉ và khóa API vào preset của đúng máy, với loại máy chủ **OctoPrint** hoặc **Octo/Klipper**. Giữ khóa đang dùng nếu kết nối đã được cấu hình.
-3. Dùng menu **OrcaSlicer → Mở STL hoặc 3MF…** trong app Windows để mở tệp đã tải về, hoặc **Mở OrcaSlicer trên máy**. Ở lần đầu, app có thể yêu cầu chọn `orca-slicer.exe` hoặc `OrcaSlicer.exe`. OrcaSlicer được cài riêng và sử dụng CPU, RAM, preset của máy Windows.
-4. Cắt tệp trong OrcaSlicer, chọn **Upload** để đưa bản cắt vào Kho mẫu của máy đã chọn. Với Bambu, chọn định dạng `.gcode.3mf`. Quay lại DoToPrintFarm, mở **Máy in** để chọn tệp, kiểm tra bàn và vật liệu, rồi xác nhận in. Gateway 02 thực hiện bước gửi qua LAN theo quyền hiện có.
+1. Chọn menu **OrcaSlicer → Mở tab OrcaSlicer** trong DoToPrintFarm. Giao diện Prepare, Preview, Device và cài đặt preset nằm trong cửa sổ ứng dụng. Dùng **DoToPrintFarm → Bảng điều khiển** để quay lại dashboard.
+2. Trong OrcaSlicer, chọn **Prepare → Printer** và thêm đúng model và cỡ béc. Mở cấu hình kết nối máy, thường ở biểu tượng mạng cạnh tiêu đề **Printer**.
+3. Nhập **IP LAN của từng máy in** và thông tin kết nối do máy cung cấp. Chọn **Flashforge** cho Creator 5 Pro và nhập số sê-ri cùng mã truy cập của máy. Với Snapmaker chạy Moonraker, chọn kiểu host tương ứng. Dùng luồng **Device** và phương thức ghép nối mà bản OrcaSlicer chính thức hỗ trợ cho model và firmware Bambu đang dùng. [OrcaSlicer 2.5.4](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.4) · [Kết nối Flashforge](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.4/src/slic3r/Utils/Flashforge.cpp)
+4. Chọn **Test** nếu kiểu host có nút này, rồi lưu preset cho máy. Mỗi máy vật lý có thể dùng một tên preset riêng. Dự án được lưu từ menu File. Preset và cấu hình OrcaSlicer ở thư mục con `OrcaSlicer` trong profile DoToPrintFarm của tài khoản Windows và được dùng lại sau khi mở ứng dụng.
+5. Cắt STL/3MF trong Prepare. Khi thiết bị, firmware và kết nối báo sẵn sàng, dùng thao tác gửi của chính OrcaSlicer. Vào **Bảng điều khiển → Kho mẫu** để lưu bản cắt đã xuất nếu cần dùng lại trong DoToPrintFarm.
 
-Máy chủ của app là `https://3d.cloud09.id.vn`. Người dùng có thể chọn lại đường dẫn OrcaSlicer trong menu nếu chuyển thư mục cài đặt.
+## Khả năng kết nối qua Gateway 02
+
+Windows và Gateway 02 cần ở cùng tailnet. Người quản trị cấu hình dotoaicloud02 làm subnet router và chỉ quảng bá các tuyến `/32` tới thiết bị được duyệt. Duyệt tuyến và cấp quyền tới các đích, cổng và máy Windows cần thiết trong tailnet. Khi tuyến hoạt động, OrcaSlicer kết nối tới IP LAN của máy in và Windows chuyển lưu lượng qua Gateway 02. Dò máy bằng broadcast có thể không có kết quả qua định tuyến, nên thêm máy bằng IP. [Tài liệu Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers) · [Tài liệu Tailscale về tuyến và quyền truy cập](https://tailscale.com/docs/reference/route-injection)
+
+Các tác vụ cắt dùng CPU và RAM của máy Windows. Quyền kết nối khi gửi trực tiếp áp dụng ở Tailscale và máy in. Luồng gửi từ dashboard tiếp tục dùng quyền của DoToPrintFarm.
