@@ -3,7 +3,9 @@
 ## Ember · Theme theo từng máy
 
 - Ba ca Python kiểm tra ngưỡng 3–120 giây, chuyển và quay vòng màn hình, phần trăm thực bằng 0, dữ liệu trễ hoặc rỗng, so sánh bản cài mới với bản nâng cấp và tính lặp lại của trình vá. Render thử với Pillow bằng mã Ember trong lab. Kiểm tra cú pháp JS và xác thực trường cài đặt theo mã đã vá.
+- Chrome với giao diện Ember và API giả lập xác nhận mặc định 8 giây, chặn giá trị ngoài ngưỡng và lưu riêng khi chuyển giữa hai LCD.
 - Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 riêng đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+- `34e1885` đã qua CI và kích hoạt trên 01 và 02. Gateway báo khỏe, SQLite đạt và 0 bản ghi chờ. SSH ghi nhận theme đã cài trên cả hai host, renderer và JSON trùng phát hành, có validator và ô cài đặt thời gian. Agent, web và timer đều đang chạy. Lần đọc snapshot gần nhất thành công. Renderer trên cả hai trả khung 480 × 320. Chưa kiểm tra trên LCD vật lý. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50585511115)
 - Chủ dự án báo Part Skip hoạt động trên Flash Studio Mobile. Chưa quan sát trực tiếp thao tác trong ứng dụng hoặc xác minh đường truyền và trạng thái sau lệnh. Phiên theme dùng dữ liệu màn hình, không gửi lệnh máy in.
 
 ## Creator 5 Pro 2.0.0 · Đối chiếu LAN sau Part Skip

@@ -2,7 +2,7 @@
 
 ## Ember · Mỗi máy in một màn hình
 
-Theme mới có vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Lưu thời gian chuyển riêng theo LCD trong Ember. Đã kiểm tra Python, render Pillow, hợp lệ cài đặt, hồi quy Node 24, bootstrap và rollback mô phỏng. Đã có phạm vi triển khai 01/02 sau CI. Cài Theme bằng sudo trên từng host sau kích hoạt.
+Theme mới có vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Lưu thời gian chuyển riêng theo LCD trong Ember. Đã kiểm tra Python, render Pillow, Chrome với API giả lập, hồi quy Node 24, bootstrap và rollback mô phỏng. Bản `34e1885` đã qua CI và kích hoạt cả 01 lẫn 02. Theme đã cài trên cả hai host, các dịch vụ Ember hoạt động và render 480 × 320 đạt. Chưa xem trực tiếp LCD. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50585511115)
 
 Creator 5 Pro firmware 2.0.0 thực hiện Part Skip trên Flash Studio Mobile theo báo cáo người vận hành. Tiếp tục coi giao thức LAN và khả năng đọc lại là chưa xác minh.
 

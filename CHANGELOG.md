@@ -4,6 +4,8 @@
 
 Mỗi máy in có một màn hình với vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Tuỳ chỉnh 3–120 giây mỗi máy ngay trên Ember, mặc định 8 giây và lưu riêng cho từng LCD. Trình cài nâng cấp preset Ember cũ và sao lưu tệp trước khi ghi.
 
+Bản ứng dụng `34e1885` đã đạt CI và kích hoạt trên cả Central 01 lẫn Gateway 02. Theme Ember đã cài trên cả hai host và renderer chạy đạt.
+
 Ghi nhận báo cáo từ người vận hành về Part Skip trên Flash Studio Mobile cho Creator 5 Pro firmware 2.0.0. Chưa xác minh giao thức LAN cho thao tác này.
 
 ## Creator 5 Pro · Bằng chứng Part Skip tại máy

@@ -4,7 +4,9 @@
 
 Theme LCD 480 × 320 dùng nền than và điểm nhấn hổ phách. Mỗi màn hình hiển thị một máy, tiến độ, trạng thái, cảnh báo và đồng hồ. Vòng chuyển theo tên máy, mặc định 8 giây và chỉnh riêng từng LCD từ 3 đến 120 giây trong thẻ theme. Snapshot vẫn cập nhật mỗi 10 giây. Giữ cấu hình theme và chế độ chiếu console hiện có khi nâng cấp.
 
-Đã chạy 3 ca hồi quy Ember và render bằng bản mã Ember tương ứng trong lab với telemetry giả lập. Kiểm tra vá bản gốc, nâng cấp bản theme cũ, chạy lại trình vá và giới hạn cài đặt. Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt. Chủ dự án đã duyệt cài trên 01/02 sau khi CI đạt. Theme thuộc dịch vụ Ember trên host, cần chạy trình cài riêng có sudo sau khi ứng dụng kích hoạt.
+Đã chạy 3 ca hồi quy Ember và render bằng mã Ember trong lab với telemetry giả lập. Chrome xác nhận giá trị mặc định, kiểm tra giới hạn, lưu và chuyển LCD mà vẫn giữ giá trị riêng. Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+
+Bản ứng dụng `34e1885` qua CI và kích hoạt trên Central 01 lẫn Gateway 02. SSH xác nhận Gateway khỏe, SQLite kiểm tra đạt và 0 bản ghi chờ. Theme đã được cài trên cả hai host. Renderer và JSON trùng tệp phát hành. Kiểm tra SSH xác nhận agent, web, timer đang hoạt động, lần đọc snapshot gần nhất thành công và renderer trả ảnh 480 × 320 trên cả hai máy. Kiểm tra chuyển màn hình và lưu cài đặt trong Chrome dùng dữ liệu giả lập. Chưa quan sát trực tiếp LCD thật. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50585511115)
 
 Chủ dự án bổ sung rằng Flash Studio Mobile thực hiện Part Skip được trên Creator 5 Pro. Đây là kết quả do người vận hành báo. Chưa có bằng chứng về đường truyền của ứng dụng di động hay API LAN có thể xác định và đọc lại trạng thái từng vật thể. DoToPrintFarm hiện hiển thị sơ đồ để đối chiếu.
 
