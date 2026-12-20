@@ -47,7 +47,7 @@ mounted=false
 orca_executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$embedded/Contents/Info.plist")
 native="$embedded/Contents/MacOS/$orca_executable"
 test -x "$native"
-lipo -verify_arch arm64 x86_64 "$native"
+lipo "$native" -verify_arch arm64 x86_64
 
 mkdir "$resources/app"
 cp "$root/apps/desktop/main.cjs" "$root/apps/desktop/package.json" "$resources/app/"
