@@ -4,6 +4,8 @@
 
 Mở 3MF ngay trên trang Sơ đồ vật thể, sử dụng số bàn từ lô hiện tại và báo khi gói đã cắt thuộc bàn khác. Giữ chọn tệp Kho mẫu và quyền đọc hiện có.
 
+Bản `8a87d8d` đã đạt CI và lên cả Central 01 lẫn Gateway 02.
+
 ## Kho mẫu · Gói Flashforge một bàn cắt
 
 Nhận gói 3MF Flashforge có G-code ở bàn 2 hoặc bàn khác, giữ nguyên byte và ID vật thể. Hiển thị số bàn để đối chiếu trước khi xem hoặc gửi lô. Chấp nhận metadata Flash Studio lặp cùng loại nhựa cho nhiều đầu phun, giữ kiểm tra tệp một bàn và một đầu sử dụng.

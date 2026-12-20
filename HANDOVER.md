@@ -2,6 +2,8 @@
 
 ## Creator 5 Pro · Mở sơ đồ từ tệp trên máy tính
 
+Bản `8a87d8d8c3e3c541197c4c5d9c37c7473859e0e8` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50583292493) và chạy trên Central 01 lẫn Gateway 02. Central xác nhận sao lưu và kích hoạt trong nhật ký. HTTPS trả đúng `app.js` của bản phát hành. Gateway đã sao lưu và thay container, nhưng lần ghi hồ sơ đầu dừng khi còn 1 bản ghi chờ. Người vận hành chạy bước sudo để kiểm checksum, sao lưu và đồng bộ lại hồ sơ khi hàng chờ bằng 0. SSH xác nhận container khỏe, SQLite kiểm tra đạt và hàng chờ bằng 0. Không thử tải tệp người dùng lên production.
+
 Đã tái hiện trạng thái trong ảnh. Tên lô LAN khớp, hệ thống đọc ra bàn 4 nhưng chưa có tệp tham chiếu được chọn để vẽ. Dự án Creator 5 Pro sáu bàn của người dùng đọc được 18 vật thể ở bàn 4. Bản xuất có 16 vật thể chỉ chứa G-code bàn 2 và không dùng được cho sơ đồ bàn 4 của lô này.
 
 Sơ đồ vật thể có thêm trường Tệp trên máy tính. Giữ số bàn đọc từ tên lô, cho phép chọn tệp 3MF rồi đọc vị trí mà không lưu vào Kho mẫu. Vẫn hỗ trợ chọn từ Kho mẫu. Với gói đã cắt, giới hạn sơ đồ vào các bàn có G-code, tránh lấy nhầm ảnh xem trước của bàn khác. Giới hạn tải và giải nén hiện có được giữ. Đường xem tạm dùng tuyến tải tệp hiện có, không đổi cấu hình triển khai hay DB.

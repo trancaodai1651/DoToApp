@@ -6,6 +6,7 @@
 - Chrome với API giả lập hiển thị 18 vật thể khi chọn tệp nguồn và thông báo rõ khi chọn bản cắt sai bàn.
 - SSH Tailscale qua Gateway xác nhận tên lô đang in khớp ảnh, firmware 2.0.0 và hậu tố bàn 4. Các phản hồi đọc không có ID vật thể hoặc trạng thái bỏ. Không gửi lệnh máy in.
 - Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+- [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50583292493) đạt cho `8a87d8d`. Central sao lưu và kích hoạt, HTTPS phục vụ đúng `app.js`. Gateway sao lưu và chạy container cùng SHA. Người vận hành xác nhận kích hoạt lại hồ sơ sau khi hàng chờ về 0. Kiểm tra SSH thấy container khỏe, SQLite đạt, hàng chờ 0. Chưa tải tệp người dùng lên production.
 
 ## Kho mẫu · Gói Flashforge bàn 2
 

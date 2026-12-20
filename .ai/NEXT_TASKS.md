@@ -4,6 +4,8 @@
 
 Trong Sơ đồ vật thể, mở dự án Creator sáu bàn hoặc chính tệp đã cắt của đúng bàn. Bàn 4 của dự án nguồn đọc được 18 vật thể. Bản 16 vật thể dành cho bàn 2. Để nghiệm thu bỏ mẫu qua LAN vẫn cần xác nhận API firmware đọc và xác nhận vật thể đã bỏ theo đúng lô.
 
+Đánh giá lại quy trình xác nhận cập nhật Gateway trong một việc riêng. Cần xử lý trường hợp container mới đã khỏe nhưng hàng chờ gửi một vài bản ghi trước khi ghi hồ sơ kích hoạt. Không đổi bộ cài trong bản sửa sơ đồ.
+
 ## Bản cắt Flashforge bàn 2 · Nghiệm thu thiết bị
 
 Đã xác nhận nhập và xem lớp bằng tệp thật trong lab. Gateway 02 và Central 01 đã cùng lên `b55ec2c`. Đối chiếu với đúng lô trên Creator 5 Pro 2.0.0 khi có môi trường thử được phép. Để mở bỏ riêng qua LAN, cần tài liệu endpoint hoặc dữ liệu do firmware cung cấp theo đúng lô, lệnh đã xác nhận và phản hồi đọc lại.

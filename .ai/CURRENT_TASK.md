@@ -2,7 +2,7 @@
 
 ## Creator 5 Pro · Sơ đồ bàn 4 từ tệp cục bộ
 
-Đã tái hiện tên lô trong ảnh qua LAN. Dự án nguồn có 18 vật thể ở bàn 4. Bản đã cắt có 16 vật thể thuộc bàn 2. Thêm đọc 3MF trực tiếp trong Sơ đồ vật thể, giữ số bàn, báo rõ khi khác bàn và không lưu vào Kho mẫu. Lab HTTP với tệp thật, kiểm thử Chrome, hồi quy 56/56, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt triển khai 01 và 02 sau CI. Không mở điều khiển bỏ riêng.
+Đã tái hiện tên lô trong ảnh qua LAN. Dự án nguồn có 18 vật thể ở bàn 4. Bản đã cắt có 16 vật thể thuộc bàn 2. Thêm đọc 3MF trực tiếp trong Sơ đồ vật thể, giữ số bàn, báo rõ khi khác bàn và không lưu vào Kho mẫu. Lab HTTP với tệp thật, kiểm thử Chrome, hồi quy 56/56, bootstrap và rollback mô phỏng đạt. Bản `8a87d8d` đạt CI và đã lên 01 và 02. Gateway đã xác nhận hồ sơ kích hoạt bằng sudo sau khi hàng chờ về 0. Không mở điều khiển bỏ riêng.
 
 ## Kho mẫu · Nhận bản Flashforge bàn 2
 
