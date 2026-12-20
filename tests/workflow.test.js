@@ -1,6 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {deflateRawSync,crc32} from 'node:zlib'
+import {parsePrinterCsv} from '../dashboard/printer-import.js'
 import {randomUUID} from 'node:crypto'
 import {prepareFile,digest} from '../modules/slicer/files.js'
 import {printOptions} from '../modules/slicer/print.js'
@@ -237,6 +238,13 @@ test('CommandBroker, validateCommand safety bounds, rules and spool validators',
   assert.throws(()=>validateRulesInput({filamentRunout:'HACK'}),/INVALID_RULES/)
   assert.equal(validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'#2563eb'}).colorHex,'#2563EB')
   assert.throws(()=>validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'not-hex'}),/INVALID_SPOOL/)
+})
+
+test('bulk printer CSV parses BOM, quoted values, semicolon and leading zero codes',()=>{
+  const rows=parsePrinterCsv('\uFEFFname;host;code;camera\r\n"Printer; lab";10.0.0.1;000123;false\r\nBroken;10.0.0.2;123')
+  assert.deepEqual(rows[0],{number:2,name:'Printer; lab',host:'10.0.0.1',code:'000123',camera:false})
+  assert.equal(rows[1].error,'INVALID_ROW')
+  assert.throws(()=>parsePrinterCsv('name,host\n"unfinished'),/INVALID_CSV/)
 })
 
 const code='; filament_type = PLA\n; nozzle_diameter = 0.4\n; layer_height = 0.2\nT0\nG1 X10 E5\n'

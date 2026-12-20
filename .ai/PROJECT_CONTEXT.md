@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+Chủ dự án xác nhận các bản cập nhật phải triển khai cả Central 01 và Gateway 02 qua Tailscale. Đối chiếu riêng SHA ứng dụng và SHA bộ cài, dùng bộ tự cập nhật có CI trên main. Không điều khiển máy in trong phiên triển khai. Bulk CSV chọn model mặc định và chấp nhận model khác cùng hãng tại từng dòng. API và cấu hình LAN giữ quyền Super Admin.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 DoToPrintFarm có route `/OrcaSlicer` dùng tài khoản hiện có và Import tệp trực tiếp trong Kho mẫu. Central nối worker nội bộ và lưu đầu ra vào DB. Image Linux x86-64 với OrcaSlicer 2.5.4 đã cắt STL/3MF mẫu trong container không mạng, chỉ đọc và chạy bằng UID 1000. Preset thử đạt gồm Bambu A1 PLA/PETG, Flashforge Creator 5 và Creator 5 Pro PLA, Snapmaker U1 PLA. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.

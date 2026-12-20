@@ -1,3 +1,5 @@
+import {parsePrinterCsv} from './printer-import.js'
+
 const LANG_KEY='doto_lang'
 const THEME_KEY='doto_theme'
 
@@ -185,6 +187,7 @@ const state={
   session:null,
   view:'overview',
   overviewFilter:'all',
+  overviewPage:0,
   printers:[],
   enrollment:{gatewayReady:false,devices:[]},
   alerts:{items:[],openCount:0,activeCount:0},
@@ -206,6 +209,8 @@ const state={
   systemStatus:null,
   selectedPrinterId:null,
   printerHistory:[],
+  printerSearch:'',
+  printerListPage:0,
   printerAudit:[],
   printerSpools:[],
   printerRules:null,
@@ -430,16 +435,24 @@ function bindStreamImages(root){
   }
 }
 
-function patchOverviewLive(){
-  const host=$('view-overview')
-  const list=state.printers
-  const filtered=list.filter(p=>{
+function overviewCards(list){
+  const matches=list.filter(p=>{
     if(state.overviewFilter==='printing')return p.state==='PRINTING'
     if(state.overviewFilter==='ready')return ['IDLE','COMPLETED'].includes(p.state)
     if(state.overviewFilter==='attention')return Boolean(printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state))
     return true
   })
-  const key=state.overviewFilter+'|'+filtered.map(p=>p.id+':'+(p.camera?'1':'0')).join(',')
+  const pageSize=24,pages=Math.max(1,Math.ceil(matches.length/pageSize))
+  const page=state.overviewPage=Math.min(state.overviewPage,pages-1)
+  const filtered=matches.slice(page*pageSize,(page+1)*pageSize)
+  const key=[state.overviewFilter,page,pages,filtered.map(p=>p.id+':'+(p.camera?'1':'0')).join(',')].join('|')
+  return {filtered,key,pages,page}
+}
+
+function patchOverviewLive(){
+  const host=$('view-overview')
+  const list=state.printers
+  const {filtered,key}=overviewCards(list)
   if(key!==state.renderedOverviewKey){renderOverview();return}
   const sub=host.querySelector('[data-live-shift]')
   if(sub)sub.textContent=fmtDayShift()
@@ -540,7 +553,7 @@ function connectWs(){
           if(state.view==='overview')patchOverviewLive()
           else if(state.view==='cameras')patchCamerasLive()
           else if(state.view==='printer-detail')patchPrinterDetailLive()
-          else if(state.view==='printers'&&!state.printerFormMode)renderPrinters()
+          else if(state.view==='printers'&&!state.printerFormMode&&document.activeElement?.id!=='printer-search')renderPrinters()
         }
       }catch{}
     }
@@ -842,13 +855,8 @@ function renderOverview(){
   const ready=list.filter(p=>['IDLE','COMPLETED'].includes(p.state)).length
   const attention=list.filter(p=>printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state)).length
 
-  const filtered=list.filter(p=>{
-    if(state.overviewFilter==='printing')return p.state==='PRINTING'
-    if(state.overviewFilter==='ready')return ['IDLE','COMPLETED'].includes(p.state)
-    if(state.overviewFilter==='attention')return Boolean(printerHasAlert(p)||['PAUSED','FAILED','OFFLINE'].includes(p.state))
-    return true
-  })
-  state.renderedOverviewKey=state.overviewFilter+'|'+filtered.map(p=>p.id+':'+(p.camera?'1':'0')).join(',')
+  const {filtered,key,pages,page}=overviewCards(list)
+  state.renderedOverviewKey=key
 
   host.innerHTML=`
     <div class="page-head">
@@ -880,6 +888,11 @@ function renderOverview(){
       </button>
     </div>
 
+    ${pages>1?`<div class="page-actions">
+      <button type="button" class="btn btn-ghost btn-sm" data-overview-page="${page-1}" ${!page?'disabled':''}>Trang trước</button>
+      <span class="small muted">Trang ${page+1} / ${pages}</span>
+      <button type="button" class="btn btn-ghost btn-sm" data-overview-page="${page+1}" ${page+1===pages?'disabled':''}>Trang sau</button>
+    </div>`:''}
     ${filtered.length?`<div class="printer-grid">
       ${filtered.map(p=>{
         const st=statusMeta(p)
@@ -926,6 +939,99 @@ function renderOverview(){
 /* ============================================================
    PAGE 3: PRINTERS LIST & ADD / EDIT PRINTER WITH LIVE LAN PROBE
    ============================================================ */
+const enrollmentErrors={
+  INVALID_INPUT:'Thiếu tên máy hoặc mã định danh chưa hợp lệ.',
+  INVALID_LAN_CONFIG:'Kiểm tra IP nội bộ, Serial và mã xác thực của dòng máy.',
+  PRINTER_EXISTS:'Mã định danh đã được sử dụng.',
+  LAN_HOST_EXISTS:'Địa chỉ LAN đã được đăng ký. Mở máy đã có để chỉnh sửa.',
+  PRINTER_SAVE_FAILED:'Central chưa xác nhận đã lưu. Kiểm tra danh sách trước khi thử lại.',
+  WRONG_BRAND:'Model khác hãng đã chọn.',
+  INVALID_ROW:'Số cột không khớp dòng tiêu đề CSV.',
+  INVALID_CAMERA:'Cột camera chỉ nhận true, false, yes, no, 1 hoặc 0.',
+  INVALID_HEADER:'Cần hai cột name và host. Dùng tệp mẫu để kiểm tra tên cột.',
+  INVALID_CSV:'Tệp CSV có dấu nháy chưa đóng hoặc cột không hợp lệ.',
+  IMPORT_ROW_LIMIT:'CSV cần từ 1 đến 10.000 dòng máy in.'
+}
+const enrollmentError=code=>enrollmentErrors[code]||code
+
+function openPrinterImport(){
+  const dialog=$('entity-dialog'),host=$('entity-dialog-body')
+  $('entity-dialog-title').textContent='Nhập máy in hàng loạt'
+  $('entity-dialog-sub').textContent='Chọn một hãng qua model mặc định, rồi nhập tệp CSV UTF-8.'
+  host.innerHTML=`<form id="printer-import-form" class="stack-form">
+    <div class="field-row-2">
+      <div class="field"><label for="bulk-model">Model mặc định</label>
+        <select id="bulk-model" name="model">${modelOptionsHtml('Creator 5 Pro')}</select></div>
+      <div class="field"><label for="bulk-group">Nhóm mặc định</label><input name="group" id="bulk-group" maxlength="120"></div>
+    </div>
+    <div class="field"><label for="bulk-file">Danh sách máy in (CSV)</label>
+      <input id="bulk-file" class="file-upload" name="csv" type="file" accept=".csv,text/csv" required>
+      <span class="field-hint">Tối đa 10.000 máy mỗi tệp. Giữ cột code dưới dạng văn bản để bảo toàn số 0 ở đầu.</span>
+    </div>
+    <label class="check-row"><input type="checkbox" name="camera">Bật camera cho dòng không có giá trị riêng</label>
+    <div class="page-actions">
+      <a class="btn btn-soft" href="data:text/csv;charset=utf-8,name%2Chost%2Cserial%2Ccode%2Cmodel%2Cgroup%2Ccamera%2Cid%0D%0A" download="mau-nhap-may-in.csv">Tải CSV mẫu</a>
+      <button class="btn btn-primary" type="submit">Nhập danh sách</button>
+    </div>
+    <p id="bulk-feedback" class="form-feedback" role="status" hidden></p>
+    <div id="bulk-results" class="stack-form"></div>
+  </form>`
+  const form=$('printer-import-form'),feedback=$('bulk-feedback'),result=$('bulk-results')
+  const submit=form.querySelector('button[type=submit]')
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const file=form.elements.csv.files[0]
+    if(!file||submit.disabled)return
+    submit.disabled=true
+    feedback.hidden=false
+    feedback.className='form-feedback'
+    result.replaceChildren()
+    const rowsSeen=[]
+    try{
+      if(file.size>2*1024*1024)throw Error('Tệp CSV tối đa 2 MiB.')
+      const rows=parsePrinterCsv(await file.text())
+      const settings={model:form.elements.model.value,group:form.elements.group.value.trim(),camera:form.elements.camera.checked}
+      for(let start=0;start<rows.length;start+=100){
+        if(!dialog.open||!form.isConnected)break
+        const page=rows.slice(start,start+100)
+        const valid=page.filter(row=>!row.error)
+        rowsSeen.push(...page.filter(row=>row.error).map(({number,error})=>({number,error})))
+        feedback.textContent='Đang xử lý '+Math.min(start+page.length,rows.length)+' / '+rows.length+' máy…'
+        if(!valid.length)continue
+        const reply=await api('/api/printers/import',{...settings,rows:valid})
+        rowsSeen.push(...reply.results)
+      }
+      feedback.className='form-feedback ok'
+      const done=rowsSeen.filter(row=>row.ok).length
+      feedback.textContent='Đã thêm '+done+' máy. '+(rowsSeen.length-done)+' dòng cần xem lại.'
+    }catch(err){
+      feedback.className='form-feedback error'
+      feedback.textContent=enrollmentError(err.message)+' Đã xử lý '+rowsSeen.length+' dòng. Có thể nhập lại cùng tệp để xử lý phần còn lại.'
+    }finally{
+      if(rowsSeen.length){
+        const rejected=rowsSeen.filter(row=>!row.ok).sort((a,b)=>a.number-b.number)
+        const lines=['row,status,id,error',...rowsSeen.sort((a,b)=>a.number-b.number).map(r=>[r.number,r.ok?'added':'rejected',r.id||'',r.error||''].join(','))]
+        const download=document.createElement('a')
+        download.className='btn btn-soft'
+        download.download='ket-qua-nhap-may-in.csv'
+        download.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+        download.addEventListener('click',()=>setTimeout(()=>URL.revokeObjectURL(download.href),5000),{once:true})
+        dialog.addEventListener('close',()=>URL.revokeObjectURL(download.href),{once:true})
+        result.innerHTML=rejected.length?`<ul class="small">${rejected.slice(0,30).map(row=>`<li>Dòng ${esc(row.number)} · ${esc(enrollmentError(row.error))}</li>`).join('')}</ul>`:''
+        download.textContent='Tải kết quả đầy đủ'
+        result.append(download)
+        try{
+          state.printers=await api('/api/printers')
+          if(state.view==='printers'&&!state.printerFormMode)renderPrinters()
+        }catch{}
+      }
+      submit.disabled=false
+    }
+  }
+  dialog.showModal()
+}
+
+
 function startAddPrinter(){
   state.printerFormMode='add'
   state.printerFormData={id:'',name:'',model:'Creator 5 Pro',host:'',serial:'',code:'',group:'',camera:true,cameraUrl:'',ca:'',serverName:''}
@@ -952,6 +1058,12 @@ function renderPrinters(){
     return
   }
   const staged=state.enrollment?.devices||[]
+  const query=state.printerSearch.trim().toLowerCase()
+  const matches=state.printers.filter(p=>!query||[p.name,p.model,p.group,p.id,p.lanHost,p.lanSerial].some(value=>String(value||'').toLowerCase().includes(query)))
+  const pageSize=50,totalPages=Math.max(1,Math.ceil(matches.length/pageSize))
+  state.printerListPage=Math.min(state.printerListPage,totalPages-1)
+  const page=state.printerListPage
+  const rows=matches.slice(page*pageSize,(page+1)*pageSize)
   host.innerHTML=`
     <div class="page-head">
       <div>
@@ -959,7 +1071,8 @@ function renderPrinters(){
         <p class="page-subtitle">Quản lý danh sách máy in, cấu hình LAN qua dotoaicloud02 và trạng thái giám sát.</p>
       </div>
       <div class="page-actions">
-        ${isSuper()?`<button type="button" class="btn btn-primary" data-go-add-printer="1">+ Thêm máy in</button>`:''}
+        ${isSuper()?`<button type="button" class="btn btn-soft" data-import-printers="1">Nhập CSV</button>
+        <button type="button" class="btn btn-primary" data-go-add-printer="1">+ Thêm máy in</button>`:''}
       </div>
     </div>
 
@@ -986,14 +1099,20 @@ function renderPrinters(){
 
     <div class="card mt-16">
       <div class="card-title">
-        <span>Danh sách máy in (${state.printers.length})</span>
+        <span>Danh sách máy in (${matches.length} / ${state.printers.length})</span>
         <span class="pill pill-primary">Flashforge · Bambu Lab · Snapmaker</span>
       </div>
-      ${state.printers.length?`<div class="table-wrap">
+      ${totalPages>1?`<div class="page-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-printer-list-page="${page-1}" ${!page?'disabled':''}>Trang trước</button>
+        <span class="small muted">Trang ${page+1} / ${totalPages}</span>
+        <button type="button" class="btn btn-ghost btn-sm" data-printer-list-page="${page+1}" ${page+1===totalPages?'disabled':''}>Trang sau</button>
+      </div>`:''}
+      <div class="field"><label for="printer-search">Tìm máy in</label><input type="search" id="printer-search" value="${esc(state.printerSearch)}" placeholder="Tên máy, model, nhóm hoặc địa chỉ LAN"></div>
+      ${rows.length?`<div class="table-wrap">
         <table class="data-table">
           <thead><tr><th>Máy in</th><th>Dòng máy</th><th>Kết nối LAN</th><th>Trạng thái</th><th>Tiến độ</th><th>Thao tác</th></tr></thead>
           <tbody>
-            ${state.printers.map(p=>{
+            ${rows.map(p=>{
               const st=statusMeta(p)
               return `<tr>
                 <td>
@@ -1048,7 +1167,7 @@ function renderPrinterFormView(host){
     </div>
 
     <div class="split-2">
-      <form id="printer-page-form" class="card stack-form">
+      <form id="printer-page-form" class="card stack-form" method="post" action="/api/printers">
         <h2 class="card-title">Thông tin kết nối</h2>
         <div class="field-row-2">
           <div class="field">
@@ -1066,13 +1185,13 @@ function renderPrinterFormView(host){
         <div class="field-row-2">
           <div class="field">
             <label for="pf-host">Địa chỉ LAN (RFC1918)</label>
-            <input id="pf-host" name="host" value="${esc(f.host)}" placeholder="192.168.1.50" required>
+            <input id="pf-host" value="${esc(f.host)}" placeholder="192.168.1.50" required>
             <span class="field-hint">Chỉ chấp nhận IP nội bộ 10.x, 172.16-31.x, 192.168.x</span>
           </div>
           <div class="field">
             <label for="pf-code">${isBambu?'Access Code (Bambu LAN Only)':(isSnap?'API Key / Token (tùy chọn)':'Check Code (Flashforge)')}</label>
             <div class="input-with-btn">
-              <input id="pf-code" name="code" type="password" value="${esc(f.code)}" placeholder="${isSnap?'Để trống nếu Moonraker không đặt khóa':(isEdit&&f.hasLanConfig?'Để trống để giữ mã cũ':'Nhập mã trên màn hình máy in')}" ${(isSnap||(isEdit&&f.hasLanConfig))?'':'required'}>
+              <input id="pf-code" type="password" value="${esc(f.code)}" placeholder="${isSnap?'Để trống nếu Moonraker không đặt khóa':(isEdit&&f.hasLanConfig?'Để trống để giữ mã cũ':'Nhập mã trên màn hình máy in')}" ${(isSnap||(isEdit&&f.hasLanConfig))?'':'required'}>
               <button type="button" class="icon-inside" data-toggle-pass="pf-code" aria-label="Hiện mã">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
@@ -1087,24 +1206,24 @@ function renderPrinterFormView(host){
             <div class="field-row-2">
               <div class="field">
                 <label for="pf-serial">Serial (tùy chọn)</label>
-                <input id="pf-serial" name="serial" value="${esc(f.serial)}" placeholder="Tự phát hiện">
+                <input id="pf-serial" value="${esc(f.serial)}" placeholder="Tự phát hiện">
               </div>
               <div class="field">
                 <label for="pf-serverName">TLS Server Name (tùy chọn)</label>
-                <input id="pf-serverName" name="serverName" value="${esc(f.serverName)}" placeholder="Mặc định theo Serial">
+                <input id="pf-serverName" value="${esc(f.serverName)}" placeholder="Mặc định theo Serial">
               </div>
             </div>
             <div class="field">
               <label for="pf-ca">Chứng chỉ CA PEM hoặc đường dẫn /certs/...</label>
-              <textarea id="pf-ca" name="ca" placeholder="Để trống nếu dùng TLS tự ký trong LAN">${esc(f.ca)}</textarea>
+              <textarea id="pf-ca" placeholder="Để trống nếu dùng TLS tự ký trong LAN">${esc(f.ca)}</textarea>
             </div>
           </div>
         </details>`:(isSnap?`<div class="field">
           <label for="pf-serial">Số Serial / Tên máy Klipper (tùy chọn)</label>
-          <input id="pf-serial" name="serial" value="${esc(f.serial)}" placeholder="VD: SM-U1-01 (tùy chọn)">
+          <input id="pf-serial" value="${esc(f.serial)}" placeholder="VD: SM-U1-01 (tùy chọn)">
         </div>`:`<div class="field">
           <label for="pf-serial">Số Serial (SN) — bắt buộc với Flashforge</label>
-          <input id="pf-serial" name="serial" value="${esc(f.serial)}" placeholder="VD: SNFC5P001234" required>
+          <input id="pf-serial" value="${esc(f.serial)}" placeholder="VD: SNFC5P001234" required>
         </div>`)}
 
         <div class="field-row-2">
@@ -1114,13 +1233,13 @@ function renderPrinterFormView(host){
           </div>
           <div class="field">
             <label for="pf-id">Mã định danh (tùy chọn)</label>
-            <input id="pf-id" name="id" value="${esc(f.id)}" pattern="[a-z0-9_\\-]{1,48}" placeholder="Tự tạo từ tên máy" ${isEdit?'disabled':''}>
+            <input id="pf-id" value="${esc(f.id)}" pattern="[a-z0-9_\\-]{1,48}" placeholder="Tự tạo từ kết nối LAN" ${isEdit?'disabled':''}>
           </div>
         </div>
 
         <div class="field">
           <label for="pf-camera-url">URL Camera nội bộ tùy chỉnh (tùy chọn)</label>
-          <input id="pf-camera-url" name="cameraUrl" value="${esc(f.cameraUrl||'')}" placeholder="${isSnap?'Mặc định tự dò /webcam/stream.mjpg và :8080':'Để trống để dùng camera tích hợp của máy in'}">
+          <input id="pf-camera-url" value="${esc(f.cameraUrl||'')}" placeholder="${isSnap?'Mặc định tự dò /webcam/stream.mjpg và :8080':'Để trống để dùng camera tích hợp của máy in'}">
           <span class="field-hint">Chỉ chấp nhận http:// tới IP LAN nội bộ (hữu ích khi dùng camera USB/IP gắn ngoài cho Snapmaker).</span>
         </div>
 
@@ -1180,6 +1299,42 @@ function renderPrinterFormView(host){
       </aside>
     </div>
   `
+  host.querySelector('#printer-page-form').onsubmit=savePrinterForm
+}
+
+async function savePrinterForm(ev){
+  ev.preventDefault()
+  const f=readPrinterForm()
+  const errEl=$('pf-error')
+  errEl.hidden=true
+  $('pf-save-btn').disabled=true
+  try{
+    const payload={
+      id:f.id||undefined,name:f.name,model:f.model,group:f.group,camera:f.camera,
+      host:f.host,serial:f.serial,code:f.code,cameraUrl:f.cameraUrl,ca:f.ca,serverName:f.serverName
+    }
+    if(state.printerFormMode==='edit'){
+      await api('/api/printers/update',payload)
+      toast(`Đã cập nhật máy in ${f.name}.`,'ok')
+    }else{
+      const {printer}=await api('/api/printers',payload)
+      state.printers=[printer,...state.printers.filter(p=>p.id!==printer.id)]
+      state.printerSearch=printer.id
+      state.printerListPage=0
+      toast(`Đã lưu máy in ${f.name}. Gateway sẽ kết nối trong nền.`,'ok')
+    }
+    state.printerFormMode=null
+    await refreshAllData()
+  }catch(err){
+    const map={
+      INVALID_LAN_CONFIG:'Thông số LAN chưa hợp lệ (cần IP nội bộ 10.x / 172.16-31.x / 192.168.x và đủ mã xác thực).',
+      PRINTER_EXISTS:enrollmentErrors.PRINTER_EXISTS,
+      LAN_HOST_EXISTS:enrollmentErrors.LAN_HOST_EXISTS,
+      PRINTER_SAVE_FAILED:enrollmentErrors.PRINTER_SAVE_FAILED
+    }
+    errEl.textContent=map[err.data?.error]||('Không thể lưu máy in: '+err.message)
+    errEl.hidden=false
+  }finally{const b=$('pf-save-btn');if(b)b.disabled=false}
 }
 
 function readPrinterForm(){
@@ -1205,16 +1360,21 @@ function readPrinterForm(){
 
 async function runLanProbe(){
   const f=readPrinterForm()
-  state.probeState={status:'testing',message:'Đang chờ dotoaicloud02 kiểm tra kết nối LAN tới '+(f.host||'máy in')+'…',detail:null}
+  if(state.probeState.status==='testing')return
+  const pending={status:'testing',message:'Đang chờ dotoaicloud02 kiểm tra kết nối LAN…',detail:null}
+  state.probeState=pending
   renderPrinters()
+  const form=$('printer-page-form')
+  for(const field of form.elements)field.disabled=true
   try{
     const res=await api('/api/printers/test-connection',{
       id:state.printerFormMode==='edit'?f.id:undefined,
       model:f.model,host:f.host,serial:f.serial,code:f.code,cameraUrl:f.cameraUrl,ca:f.ca,serverName:f.serverName
     })
+    if(state.probeState!==pending)return
     if(res.ok){
       if(res.serial&&!f.serial)state.printerFormData.serial=res.serial
-      state.probeState={status:'ok',message:'Kết nối LAN ổn định. Bạn có thể nhấn "Lưu máy in" để thêm vào xưởng.',detail:res}
+      state.probeState={status:'ok',message:'Máy đã phản hồi. Nhập tên máy rồi nhấn Lưu máy in.',detail:res}
       toast('Kết nối LAN thành công!','ok')
     }else{
       const map={
@@ -1227,6 +1387,7 @@ async function runLanProbe(){
       state.probeState={status:'error',message:map[res.error]||map.PRINTER_UNREACHABLE,detail:null}
     }
   }catch(err){
+    if(state.probeState!==pending)return
     state.probeState={status:'error',message:err.message==='INVALID_LAN_CONFIG'?'Thông số LAN chưa hợp lệ (cần IP nội bộ RFC1918 và đủ mã kết nối). Các thông tin vừa nhập vẫn được giữ lại.':'Không thể thực hiện kiểm tra kết nối lúc này.',detail:null}
   }
   renderPrinters()
@@ -2849,7 +3010,7 @@ function renderOrca(){
       </div>
       <div class="stack-form" id="orca-library" hidden>
         <div class="field"><label for="orca-model">Mẫu</label><select id="orca-model"><option value="">Chọn mẫu</option></select></div>
-        <div class="field"><label for="orca-source">STL / 3MF</label><select id="orca-source"></select></div>
+        <div class="field"><label for="orca-source">Tệp trong mẫu</label><select id="orca-source"></select></div>
       </div>
       <div class="field">
         <label for="orca-profile">Preset cắt lớp</label>
@@ -2872,9 +3033,18 @@ function renderOrca(){
   const method=$('orca-method'),drop=$('orca-drop'),input=$('orca-file')
   const model=$('orca-model'),source=$('orca-source'),preset=$('orca-profile')
   const result=$('orca-result'),message=$('orca-message'),worker=$('orca-worker')
-  let imported=null,busy=false
+  let imported=null,busy=false,libraryFiles=new Map()
+  const showResult=file=>{
+    const profile=file.settings
+    result.innerHTML=`<strong>${esc(file.name)}</strong>
+      <p class="muted">${esc(profile.brand+' · '+profile.model+' · '+profile.material)} · ${(file.bytes/1048576).toFixed(2)} MiB</p>
+      <div class="page-actions">
+        <a class="btn btn-primary" href="${downloadModelFile(file)}" download>Tải bản đã cắt</a>
+        <a class="btn btn-soft" href="${modelFilesLink(file.modelId)}">Mở trong Kho mẫu</a>
+      </div>`
+  }
   const updateButton=()=>{
-    const hasSource=method.value==='local'?!!input.files.length:!!source.value
+    const hasSource=method.value==='local'?!!input.files.length:libraryFiles.get(source.value)?.kind==='source'
     button.disabled=busy||!preset.value||!hasSource
   }
   const refreshPreset=async()=>{
@@ -2900,11 +3070,12 @@ function renderOrca(){
     try{
       const {files}=await api('/api/models/files?'+new URLSearchParams({modelId:id,profiles:'0'}))
       if(model.value!==id)return
-      const sources=files.filter(f=>f.kind==='source')
-      source.replaceChildren(new Option(sources.length?'Chọn tệp nguồn':'Mẫu chưa có STL / 3MF nguồn',''))
-      for(const f of sources)source.add(new Option(f.name,f.id))
-      if(sources.some(f=>f.id===selected))source.value=selected
-      else if(sources.length===1)source.value=sources[0].id
+      libraryFiles=new Map(files.map(file=>[file.id,file]))
+      source.replaceChildren(new Option(files.length?'Chọn tệp':'Mẫu chưa có tệp',''))
+      for(const file of files)source.add(new Option(file.name+(file.kind==='ready'?' · Đã cắt':''),file.id))
+      if(libraryFiles.has(selected))source.value=selected
+      else if(files.length===1)source.value=files[0].id
+      source.onchange()
     }catch(err){message.textContent=fileError(err)}
     finally{updateButton()}
   }
@@ -2916,7 +3087,18 @@ function renderOrca(){
   }
   method.onchange=showMethod
   model.onchange=()=>void loadSources()
-  source.onchange=preset.onchange=updateButton
+  source.onchange=()=>{
+    const selected=libraryFiles.get(source.value)
+    if(selected?.kind==='ready'){
+      message.className='form-feedback'
+      message.textContent='Tệp đã cắt lớp. Chọn STL hoặc 3MF nguồn để tạo bản in khác.'
+      showResult(selected)
+    }else{
+      message.textContent=''
+    }
+    updateButton()
+  }
+  preset.onchange=updateButton
   input.onchange=()=>{imported=null;updateButton()}
   drop.ondragover=ev=>{
     ev.preventDefault()
@@ -2954,15 +3136,9 @@ function renderOrca(){
       }
       message.textContent='OrcaSlicer đang cắt lớp…'
       const file=await waitForJob('slice',{...target,profile:selectPreset})
-      const settings=file.settings
       message.className='form-feedback ok'
       message.textContent='Đã cắt lớp và lưu bản in.'
-      result.innerHTML=`<strong>${esc(file.name)}</strong>
-        <p class="muted">${esc(settings.brand+' · '+settings.model+' · '+settings.material)} · ${(file.bytes/1048576).toFixed(2)} MiB</p>
-        <div class="page-actions">
-          <a class="btn btn-primary" href="${downloadModelFile(file)}" download>Tải bản đã cắt</a>
-          <a class="btn btn-soft" href="${modelFilesLink(file.modelId)}">Mở trong Kho mẫu</a>
-        </div>`
+      showResult(file)
     }catch(err){
       message.className='form-feedback error'
       message.textContent=fileError(err)
@@ -3001,8 +3177,8 @@ async function loadModelFiles(modelId){
       </div>
       <div class="file-buttons">
         ${f.kind==='ready'?`<button type="button" class="btn btn-primary btn-sm" data-print="${f.id}">Chọn máy &amp; in</button>`:''}
-        ${f.kind==='ready'?`<a class="btn btn-soft btn-sm" href="${downloadModelFile(f)}" download>Tải tệp</a>`:
-          `<a class="btn btn-soft btn-sm" href="${orcaModelLink(modelId,f.id)}">Mở trong OrcaSlicer</a>`}
+        ${f.kind==='ready'?`<a class="btn btn-soft btn-sm" href="${downloadModelFile(f)}" download>Tải tệp</a>`:''}
+        <a class="btn btn-soft btn-sm" href="${orcaModelLink(modelId,f.id)}">Mở trong OrcaSlicer</a>
         <button type="button" class="btn btn-soft-danger btn-sm" data-remove="${f.id}">Xóa tệp</button>
       </div></div>`
     panel.innerHTML=`<div class="card stack-form">
@@ -3712,7 +3888,17 @@ document.addEventListener('click',async ev=>{
   }
   if(el.dataset.view){setView(el.dataset.view);return}
   if(el.dataset.navView){setView(el.dataset.navView);return}
-  if(el.dataset.kpiFilter){state.overviewFilter=el.dataset.kpiFilter;renderOverview();return}
+  if(el.dataset.kpiFilter){
+    state.overviewFilter=el.dataset.kpiFilter
+    state.overviewPage=0
+    renderOverview()
+    return
+  }
+  if(el.dataset.overviewPage!==undefined){
+    state.overviewPage=Math.max(0,Number(el.dataset.overviewPage)||0)
+    renderOverview()
+    return
+  }
   if(el.dataset.goAddPrinter){startAddPrinter();return}
   if(el.dataset.cancelPrinterForm){state.printerFormMode=null;renderPrinters();return}
   if(el.dataset.editPrinter){startEditPrinter(el.dataset.editPrinter);return}
@@ -4063,6 +4249,12 @@ document.addEventListener('click',async ev=>{
   }
 
   if(el.dataset.importModel){void openImportModel();return}
+  if(el.dataset.importPrinters){openPrinterImport();return}
+  if(el.dataset.printerListPage!==undefined){
+    state.printerListPage=Math.max(0,Number(el.dataset.printerListPage)||0)
+    renderPrinters()
+    return
+  }
   if(el.dataset.newModel){state.editingModelId='__new__';state.modelDraft=null;state.sliceResult=null;renderModels();return}
   if(el.dataset.openModel){state.editingModelId=el.dataset.openModel;state.modelDraft=null;state.sliceResult=null;renderModels();return}
   if(el.dataset.closeModelEditor){state.editingModelId=null;state.modelDraft=null;state.sliceResult=null;renderModels();return}
@@ -4243,6 +4435,13 @@ document.addEventListener('change',ev=>{
 
 document.addEventListener('input',ev=>{
   const tEl=ev.target
+  if(tEl.id==='printer-search'){
+    state.printerSearch=tEl.value
+    state.printerListPage=0
+    renderPrinters()
+    $('printer-search')?.focus()
+    return
+  }
   if(tEl.id==='ctrl-nozzle'){state.tempDraft.nozzle=Math.max(0,Math.min(320,Number(tEl.value)||0));return}
   if(tEl.id==='ctrl-bed'){state.tempDraft.bed=Math.max(0,Math.min(130,Number(tEl.value)||0));return}
   if(tEl.id==='fc-temp'){state.filamentTemp=Math.max(170,Math.min(300,Number(tEl.value)||230));return}
@@ -4282,7 +4481,7 @@ document.addEventListener('input',ev=>{
 
 document.addEventListener('submit',async ev=>{
   const form=ev.target
-  if(form.id==='login-form'){
+  if(form.getAttribute('id')==='login-form'){
     ev.preventDefault()
     const errEl=$('login-error')
     errEl.hidden=true
@@ -4300,7 +4499,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='password-form'){
+  if(form.getAttribute('id')==='password-form'){
     ev.preventDefault()
     const fb=$('pw-feedback')
     fb.hidden=true
@@ -4322,38 +4521,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='printer-page-form'){
-    ev.preventDefault()
-    const f=readPrinterForm()
-    const errEl=$('pf-error')
-    errEl.hidden=true
-    $('pf-save-btn').disabled=true
-    try{
-      const payload={
-        id:f.id||undefined,name:f.name,model:f.model,group:f.group,camera:f.camera,
-        host:f.host,serial:f.serial,code:f.code,cameraUrl:f.cameraUrl,ca:f.ca,serverName:f.serverName
-      }
-      if(state.printerFormMode==='edit'){
-        await api('/api/printers/update',payload)
-        toast(`Đã cập nhật máy in ${f.name}.`,'ok')
-      }else{
-        await api('/api/printers',payload)
-        toast(`Đã thêm máy in ${f.name} và đồng bộ tới dotoaicloud02.`,'ok')
-      }
-      state.printerFormMode=null
-      await refreshAllData()
-    }catch(err){
-      const map={
-        INVALID_LAN_CONFIG:'Thông số LAN chưa hợp lệ (cần IP nội bộ 10.x / 172.16-31.x / 192.168.x và đủ mã xác thực).',
-        PRINTER_EXISTS:'Mã định danh máy in này đã tồn tại.'
-      }
-      errEl.textContent=map[err.data?.error]||('Không thể lưu máy in: '+err.message)
-      errEl.hidden=false
-    }finally{const b=$('pf-save-btn');if(b)b.disabled=false}
-    return
-  }
-
-  if(form.id==='queue-create-form'){
+  if(form.getAttribute('id')==='queue-create-form'){
     ev.preventDefault()
     const fd=new FormData(form)
     try{
@@ -4376,7 +4544,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='queue-update-form'){
+  if(form.getAttribute('id')==='queue-update-form'){
     ev.preventDefault()
     const fd=new FormData(form)
     try{
@@ -4394,7 +4562,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='model-editor-form'){
+  if(form.getAttribute('id')==='model-editor-form'){
     ev.preventDefault()
     const payload=readModelForm()
     const file=$('model-upload')?.files[0]
@@ -4420,7 +4588,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='spool-create-form'){
+  if(form.getAttribute('id')==='spool-create-form'){
     ev.preventDefault()
     const fd=new FormData(form)
     try{
@@ -4439,7 +4607,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='printer-spool-form'){
+  if(form.getAttribute('id')==='printer-spool-form'){
     ev.preventDefault()
     const pid=form.dataset.spoolPrinter||state.selectedPrinterId
     const fd=new FormData(form)
@@ -4457,7 +4625,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='printer-rules-form'){
+  if(form.getAttribute('id')==='printer-rules-form'){
     ev.preventDefault()
     const pid=form.dataset.rulesPrinter||state.selectedPrinterId
     const fd=new FormData(form)
@@ -4474,7 +4642,7 @@ document.addEventListener('submit',async ev=>{
     return
   }
 
-  if(form.id==='maint-create-form'){
+  if(form.getAttribute('id')==='maint-create-form'){
     ev.preventDefault()
     const fd=new FormData(form)
     try{

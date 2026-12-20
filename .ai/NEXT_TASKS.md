@@ -1,5 +1,10 @@
 # Tiếp theo
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+1. Đọc bàn giao và README module. Kiểm tra backup, CI main, SHA cả Central lẫn Gateway và trang OrcaSlicer sau cập nhật.
+2. Kiểm tra máy in lỗi ban đầu bằng form sửa. Rà tồn kho theo vùng, nhập CSV thử vài dòng rồi tăng quy mô. Đo tốc độ telemetry và camera trước khi mở hàng nghìn kết nối thực.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 1. Đọc bàn giao và [README slicer](../modules/slicer/README.md) trước khi sửa. Chờ xác thực SSH Tailscale trên Central 01, đối chiếu SHA quy trình phát hành và dung lượng. Chuẩn bị backup trước thay đổi.

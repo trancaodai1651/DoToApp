@@ -78,11 +78,22 @@ export class PrinterRepository {
       [id,actor])
     return r.rowCount===1
   }
+  async isArchived(id) {
+    const {rowCount}=await this.pool.query('SELECT 1 FROM farm.printers WHERE id=$1 AND dashboard_managed AND NOT enabled',[id])
+    return rowCount===1
+  }
   async save(id,p) {
     const r=await this.pool.query(
       'INSERT INTO farm.events(event_id,printer,observed,payload) VALUES($1,$2,to_timestamp($3::double precision/1000),$4) ON CONFLICT(event_id) DO NOTHING',
       [id,p.id,p.at,p])
     return r.rowCount===1
+  }
+  async latestForPrinters(ids) {
+    const {rows}=await this.pool.query(
+      'SELECT event.payload FROM unnest($1::text[]) AS p(id) CROSS JOIN LATERAL '+
+      '(SELECT payload FROM farm.events WHERE printer=p.id ORDER BY observed DESC,seq DESC LIMIT 1) AS event',
+      [ids])
+    return rows.map(row=>row.payload)
   }
   async latest(id,limit=1) {
     const r=await this.pool.query('SELECT payload FROM farm.events WHERE printer=$1 ORDER BY observed DESC,seq DESC LIMIT $2',[id,limit])

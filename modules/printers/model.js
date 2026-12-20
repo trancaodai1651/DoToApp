@@ -7,6 +7,7 @@ export const models = [...BAMBU_MODELS, ...FLASHFORGE_MODELS, ...SNAPMAKER_MODEL
 export const isBambu = model => BAMBU_MODELS.includes(model)
 export const isFlashforge = model => FLASHFORGE_MODELS.includes(model)
 export const isSnapmaker = model => SNAPMAKER_MODELS.includes(model)
+export const printerBrand = model => isBambu(model)?'Bambu Lab':isFlashforge(model)?'Flashforge':isSnapmaker(model)?'Snapmaker':null
 
 export const LAN_SECRET_FIELDS = ['host','serial','code','ca','serverName','cameraUrl']
 export const actions = [
@@ -86,6 +87,7 @@ export function hasAnyLanInput(device) {
 
 export function validateLanConfig(input, model, {existing = null} = {}) {
   if (!hasAnyLanInput(input)) return null
+  if(!models.includes(model))throw Error('INVALID_LAN_CONFIG')
   const host = typeof input.host === 'string' ? input.host.trim() : ''
   const rawSerial = typeof input.serial === 'string' ? input.serial.trim() : ''
   const rawCode = typeof input.code === 'string' ? input.code : ''

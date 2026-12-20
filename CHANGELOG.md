@@ -1,5 +1,11 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+- Sửa lỗi lưu máy sau bước kiểm tra kết nối và bỏ dữ liệu cấu hình khỏi URL của form. Bổ sung kiểm tra trùng IP và phản hồi lỗi lưu rõ ràng.
+- Thêm nhập CSV một hãng, kết quả từng dòng, phân trang danh sách máy và đồng bộ Gateway theo nhóm.
+- Mở STL, 3MF và các bản G-code đã lưu từ Kho mẫu trong trang OrcaSlicer.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 - Image Linux x86-64 với OrcaSlicer 2.5.4 đã cắt STL/3MF mẫu trong container không mạng, chỉ đọc và chạy bằng UID 1000. Preset thử đạt gồm Bambu A1 PLA/PETG, Flashforge Creator 5 và Creator 5 Pro PLA, Snapmaker U1 PLA.

@@ -1,6 +1,7 @@
+import {createHmac,randomUUID} from 'node:crypto'
 import {acceptFrame,currentFrame} from '../camera/frames.js'
 import {decryptLanConfig,encryptLanConfig} from './crypto.js'
-import {actions,allowed,capabilities,enrollmentMetadata,fresh,hasAnyLanInput,hasLanSecretFields,printerMetadata,states,clean,number,validateLanConfig} from './model.js'
+import {actions,allowed,capabilities,enrollmentMetadata,fresh,hasAnyLanInput,hasLanSecretFields,printerMetadata,slugifyPrinterId,states,clean,number,validateLanConfig} from './model.js'
 const numbers=v=>Array.isArray(v)?v.slice(0,4).map(number):[]
 function sanitizeObjects(list){
   if(!Array.isArray(list))return []
@@ -67,11 +68,15 @@ export class Farm {
     this.enrolled=new Set()
     this.lanConfigs=new Map()
     this.lanBlobs=new Map()
+    this.pendingHosts=new Set()
+    this.pendingIds=new Set()
+    this.managedRevision=randomUUID()
     this.offered=new Map()
     this.inventoryUntil=0
   }
   async init(){
     await this.repo.register([...this.devices.values()])
+    let unreadable=0
     for(const row of await this.repo.enrolled()){
       if(this.devices.has(row.id))continue
       const device={id:row.id,name:row.name,model:row.model,group:row.group||'',camera:row.camera===true}
@@ -84,12 +89,17 @@ export class Farm {
             this.lanConfigs.set(device.id,decrypted)
             this.lanBlobs.set(device.id,row.lan_config_enc)
           }
-        }catch{console.warn('Could not decrypt stored LAN config for printer',device.id)}
+        }catch{unreadable++}
       }
     }
-    for(const id of this.devices.keys()){
-      const [last]=await this.repo.latest(id)
-      if(last)this.samples.set(id,sanitize(last))
+    if(unreadable)console.warn('Could not open LAN configuration for %d active printers',unreadable)
+    if(this.repo.latestForPrinters){
+      for(const last of await this.repo.latestForPrinters([...this.devices.keys()]))this.samples.set(last.id,sanitize(last))
+    }else{
+      for(const id of this.devices.keys()){
+        const [last]=await this.repo.latest(id)
+        if(last)this.samples.set(id,sanitize(last))
+      }
     }
   }
   inventory(devices,now=Date.now()) {
@@ -103,9 +113,16 @@ export class Farm {
     this.inventoryUntil=now+20000
     return {active:[...offered.values()].filter(d=>this.enrolled.has(d.id)&&this.devices.get(d.id).model===d.model).map(d=>d.id)}
   }
-  managedConnectors() {
+  managedConnectors(query={}) {
+    const paged=query?.paged===true
+    if(paged&&query.revision===this.managedRevision&&query.offset==null)return {unchanged:true,revision:this.managedRevision}
+    const offset=paged?query.offset??0:0
+    if(!Number.isSafeInteger(offset)||offset<0)throw Error('INVALID_CURSOR')
+    if(offset&&query.revision!==this.managedRevision)return {retry:true}
+    const ids=[...this.enrolled].filter(id=>this.lanConfigs.has(id))
+    const end=paged?Math.min(ids.length,offset+100):ids.length
     const devices=[]
-    for(const id of this.enrolled){
+    for(const id of ids.slice(offset,end)){
       const d=this.devices.get(id)
       const lan=this.lanConfigs.get(id)
       if(!d||!lan)continue
@@ -119,7 +136,7 @@ export class Farm {
         ...(lan.cameraUrl?{cameraUrl:lan.cameraUrl}:{})
       })
     }
-    return {devices}
+    return paged?{devices,revision:this.managedRevision,next:end<ids.length?end:null}:{devices}
   }
   enrollmentOptions(now=Date.now()) {
     const gatewayReady=now<this.inventoryUntil
@@ -146,22 +163,43 @@ export class Farm {
     this.enrolled.add(id)
     return true
   }
+  hasLanHost(host,exceptId) {
+    for(const [id,lan] of this.lanConfigs)if(id!==exceptId&&lan.host===host)return true
+    return false
+  }
   async create(input,actor) {
-    const metadata=printerMetadata(input,{allowEmptyId:true})
-    const lan=validateLanConfig(input,metadata.model)
+    const lan=validateLanConfig(input,input?.model)
     if(lan&&!this.cryptoKey)throw Error('CRYPTO_KEY_REQUIRED')
-    if(this.devices.has(metadata.id))return {ok:false,error:'PRINTER_EXISTS'}
+    const customId=typeof input?.id==='string'?input.id.trim():''
+    const base=slugifyPrinterId(input?.name)
+    const idTaken=id=>this.devices.has(id)||this.pendingIds.has(id)
+    // Keep readable IDs and add a stable suffix for repeated names.
+    const suffix=lan&&(!base||idTaken(base))
+      ? createHmac('sha256',this.cryptoKey).update('printer-id\0'+lan.host).digest('hex').slice(0,24)
+      : null
+    const id=customId||(suffix?(base?base.slice(0,23):'lan')+'-'+suffix:base)
+    const metadata=printerMetadata({...input,id})
+    if(lan&&(this.pendingHosts.has(lan.host)||this.hasLanHost(lan.host)))return {ok:false,error:'LAN_HOST_EXISTS'}
+    if(idTaken(metadata.id))return {ok:false,error:'PRINTER_EXISTS'}
     const lanBlob=lan?encryptLanConfig(this.cryptoKey,lan):null
-    const saved=await this.repo.create({...metadata,lan_config_enc:lanBlob},actor)
-    if(!saved)return {ok:false,error:'PRINTER_EXISTS'}
-    const device={id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true}
-    this.devices.set(device.id,device)
-    this.enrolled.add(device.id)
-    if(lan){
-      this.lanConfigs.set(device.id,lan)
-      this.lanBlobs.set(device.id,lanBlob)
+    if(lan)this.pendingHosts.add(lan.host)
+    this.pendingIds.add(metadata.id)
+    try{
+      const saved=await this.repo.create({...metadata,lan_config_enc:lanBlob},actor)
+      if(!saved)return {ok:false,error:'PRINTER_EXISTS'}
+      const device={id:saved.id,name:saved.name,model:saved.model,group:saved.group||'',camera:saved.camera===true}
+      this.devices.set(device.id,device)
+      this.enrolled.add(device.id)
+      if(lan){
+        this.lanConfigs.set(device.id,lan)
+        this.lanBlobs.set(device.id,lanBlob)
+        this.managedRevision=randomUUID()
+      }
+      return {ok:true,printer:{...device,hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null,lanCameraUrl:lan?.cameraUrl||null}}
+    }finally{
+      if(lan)this.pendingHosts.delete(lan.host)
+      this.pendingIds.delete(metadata.id)
     }
-    return {ok:true,printer:{...device,hasLanConfig:Boolean(lan),lanHost:lan?.host||null,lanSerial:lan?.serial||null,lanCameraUrl:lan?.cameraUrl||null}}
   }
   async update(input,actor) {
     if(!input||typeof input!=='object')throw Error('Invalid printer metadata')
@@ -188,19 +226,27 @@ export class Farm {
       }
     }
 
-    const updated=await this.repo.update({id,name,group,camera,lan_config_enc:nextBlob},actor)
-    if(!updated)return {ok:false,error:'NOT_FOUND'}
-    const device={id:updated.id,name:updated.name,model:updated.model,group:updated.group||'',camera:updated.camera===true}
-    this.devices.set(id,device)
-    if(nextLan){
-      this.lanConfigs.set(id,nextLan)
-      this.lanBlobs.set(id,nextBlob)
-    }else{
-      this.lanConfigs.delete(id)
-      this.lanBlobs.delete(id)
+    const changedHost=nextLan&&nextLan.host!==this.lanConfigs.get(id)?.host?nextLan.host:null
+    if(changedHost&&(this.pendingHosts.has(changedHost)||this.hasLanHost(changedHost,id)))return {ok:false,error:'LAN_HOST_EXISTS'}
+    if(changedHost)this.pendingHosts.add(changedHost)
+    try{
+      const updated=await this.repo.update({id,name,group,camera,lan_config_enc:nextBlob},actor)
+      if(!updated)return {ok:false,error:'NOT_FOUND'}
+      const device={id:updated.id,name:updated.name,model:updated.model,group:updated.group||'',camera:updated.camera===true}
+      this.devices.set(id,device)
+      if(nextLan){
+        this.lanConfigs.set(id,nextLan)
+        this.lanBlobs.set(id,nextBlob)
+      }else{
+        this.lanConfigs.delete(id)
+        this.lanBlobs.delete(id)
+      }
+      this.managedRevision=randomUUID()
+      if(!device.camera){this.wanted.delete(id);this.frames.delete(id);this.streamListeners.delete(id)}
+      return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null,lanCameraUrl:nextLan?.cameraUrl||null}}
+    }finally{
+      if(changedHost)this.pendingHosts.delete(changedHost)
     }
-    if(!device.camera){this.wanted.delete(id);this.frames.delete(id);this.streamListeners.delete(id)}
-    return {ok:true,printer:{...device,hasLanConfig:Boolean(nextLan),lanHost:nextLan?.host||null,lanSerial:nextLan?.serial||null,lanCameraUrl:nextLan?.cameraUrl||null}}
   }
   async remove(id,actor) {
     if(typeof id!=='string'||!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('Invalid printer metadata')
@@ -210,7 +256,7 @@ export class Farm {
     if(!removed)return {ok:false,error:'NOT_FOUND'}
     this.devices.delete(id)
     this.enrolled.delete(id)
-    this.lanConfigs.delete(id)
+    if(this.lanConfigs.delete(id))this.managedRevision=randomUUID()
     this.lanBlobs.delete(id)
     this.samples.delete(id)
     this.wanted.delete(id)
@@ -244,7 +290,15 @@ export class Farm {
     if(!Array.isArray(batch)||batch.length>100)throw Error('BAD_BATCH')
     const ids=[]
     for(const {uuid,point} of batch){
-      if(!this.devices.has(point.id)||!(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(uuid)))throw Error('BAD_TARGET')
+      if(!(/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(uuid)))throw Error('BAD_TARGET')
+      if(!this.devices.has(point?.id)){
+        // Edge can still have valid samples queued for a printer that was just archived.
+        if(typeof point?.id==='string'&&await this.repo.isArchived?.(point.id)){
+          ids.push(uuid)
+          continue
+        }
+        throw Error('BAD_TARGET')
+      }
       const p=sanitize(point)
       const saved=await this.repo.save(uuid,p)
       if(saved && (this.samples.get(p.id)?.at??0)<=p.at)this.samples.set(p.id,p)

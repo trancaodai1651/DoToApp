@@ -1,5 +1,9 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+Node 24.16.0 với PostgreSQL 17 riêng đạt 44/44. Bài HTTP lưu 1.000 máy giả theo 10 nhóm, kiểm từ chối trùng IP hoặc sai hãng, phân trang nội bộ và xác nhận mẫu cũ từ máy đã ẩn. Chrome tái hiện bước kiểm tra kết nối giả rồi lưu bằng POST HTTP 201 và nhập CSV 101 dòng trong hai lượt. Trong luồng OrcaSlicer đã thử mở lại G-code từ Kho mẫu và xác nhận nút Cắt lớp bị khóa cho tệp đã cắt. Kết quả quy mô là DB, HTTP và phân trang cấu hình, chưa có 1.000 máy thật. Hạ tầng production phải xác nhận riêng.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 | Phạm vi | Kết quả |

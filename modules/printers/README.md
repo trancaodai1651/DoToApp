@@ -1,5 +1,11 @@
 # Máy in
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+Super Admin mở **Máy in → Nhập CSV**, tải tệp mẫu rồi chọn model mặc định. CSV UTF-8 nhận dấu phẩy hoặc chấm phẩy. Tiêu đề tối thiểu là `name,host`. Các cột còn lại gồm `serial,code,model,group,camera,id`. Flashforge cần Serial và Check Code, Bambu cần Access Code, Snapmaker có thể để trống API Key tùy cấu hình. Định dạng cột code là văn bản để giữ số 0 đầu. Mỗi tệp nhập cùng một hãng. Cột model có thể chứa nhiều model thuộc hãng đã chọn.
+
+Mỗi tệp tối đa 10.000 dòng và 2 MiB. Mỗi lượt API nhận tối đa 100 dòng, trả kết quả từng dòng và bỏ qua địa chỉ đã đăng ký. Gateway nhận danh sách có phiên bản theo trang và bắt đầu kết nối theo nhóm 25 máy. UI có tìm kiếm và phân trang. Nhập CSV lưu cấu hình, trạng thái kết nối đến từ telemetry sau đó. Xem [CI và kiểm thử](../../docs/17-TEST-RESULTS.md) để phân biệt quy mô mô phỏng với máy thật.
+
 1. Module máy in thuộc lớp Model, Service, Repository, phạm vi 01 và 02.
 2. Mã đặt tại modules/printers/. Kiểm thử chung nằm trong tests/.
 3. model.js kiểm tra quyền, độ mới và đơn vị. service.js lọc theo người dùng và xử lý phát lại. repository.js truy vấn SQL. outbox.js giữ mẫu chưa ACK. objects.js chỉ ghép khi job, digest, bàn, instance, ID và hình học khớp.

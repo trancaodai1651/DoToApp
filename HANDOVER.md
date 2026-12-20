@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+Form thêm máy có trường name=id che thuộc tính form.id, khiến bộ xử lý submit bỏ qua biểu mẫu và trình duyệt tải lại bằng GET. Chrome tái hiện bằng dữ liệu thử. Gắn handler ngay trên form, chuyển phương thức dự phòng sang POST, bỏ tên trường kết nối khỏi gửi mặc định, chỉ ghi đường dẫn không có query trong access log.
+
+Tên hiển thị được phép trùng. Mã tự tạo chỉ thêm hậu tố khi tên đụng mã đã có. Một IP được đăng ký một lần trong cấu hình LAN dùng chung của Gateway. CSV UTF-8 có tối đa 10.000 dòng mỗi lần, gửi từng 100 dòng, trả kết quả theo dòng. Gateway nhận danh sách theo trang, giới hạn mỗi lượt bắt đầu kết nối 25 máy. Tệp từ Kho mẫu có liên kết mở trong OrcaSlicer. Tệp đã cắt có thể xem thông số và tải về trong trang đó.
+
+Node 24.16.0 với PostgreSQL 17 riêng đạt 44/44. Bài HTTP lưu 1.000 máy giả theo 10 nhóm, kiểm từ chối trùng IP hoặc sai hãng, phân trang nội bộ và xác nhận mẫu cũ từ máy đã ẩn. Chrome tái hiện bước kiểm tra kết nối giả rồi lưu bằng POST HTTP 201 và nhập CSV 101 dòng trong hai lượt. Đây là kết quả dữ liệu tổng hợp. Chưa đo hàng nghìn kết nối LAN/camera thật. Chủ dự án xác nhận các bản cập nhật phải triển khai cả Central 01 và Gateway 02 qua Tailscale. Đối chiếu riêng SHA ứng dụng và SHA bộ cài, dùng bộ tự cập nhật có CI trên main. Không điều khiển máy in trong phiên triển khai. SSH 01 đã xác thực qua khóa tạm. Đã đặt gói preset đã kiểm checksum vào thư mục staging trên máy 01. Chủ dự án thực hiện bước sudo sao lưu và chuẩn bị worker.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 Người dùng yêu cầu trang riêng `/OrcaSlicer` và nút **Import tệp** ở trang chính Kho mẫu. Central phục vụ route và giữ phiên khi đăng nhập từ đường dẫn trực tiếp. OrcaSlicer nhận STL/3MF từ trình duyệt hoặc từ Kho mẫu, gọi worker đã duyệt và trả bản in để tải về. Kho mẫu nhận STL, 3MF, G-code vào mẫu có sẵn hoặc lưu mẫu mới cùng tệp trong một giao dịch. Xem [README module](modules/slicer/README.md).

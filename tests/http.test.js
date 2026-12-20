@@ -101,6 +101,54 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal(afterDelete.some(p=>p.id===manualId),false)
   const managedAfterDelete=await (await post('http://127.0.0.1:19771/managed-printers',{authorization:'Bearer '+key},{})).json()
   assert.equal(managedAfterDelete.devices.some(d=>d.id===manualId),false)
+  const archivedUUID=randomUUID()
+  const archivedAck=await post('http://127.0.0.1:19771/ingest',{authorization:'Bearer '+key,'X-Farm-Revision':sha},[
+    {uuid:archivedUUID,point:{id:manualId,state:'IDLE',at:Date.now()}}
+  ])
+  assert.equal(archivedAck.status,200)
+  assert.deepEqual((await archivedAck.json()).ids,[archivedUUID])
+  const prefix='10.'+parseInt(id.slice(0,2),16)+'.'
+  const printerPayload={name:'Máy cùng tên',model:'A1',host:prefix+'230.1',code:'lab-code'}
+  const accepted1=await post(url+'/api/printers',privileged,printerPayload)
+  const accepted2=await post(url+'/api/printers',privileged,{...printerPayload,host:prefix+'230.2'})
+  assert.deepEqual([accepted1.status,accepted2.status],[201,201])
+  assert.notEqual((await accepted1.json()).printer.id,(await accepted2.json()).printer.id)
+  const duplicate=await post(url+'/api/printers',privileged,{...printerPayload,name:'Tên khác'})
+  assert.equal(duplicate.status,409)
+  assert.equal((await duplicate.json()).error,'LAN_HOST_EXISTS')
+  const bulk='/api/printers/import'
+  assert.equal((await post(url+bulk,headers,{model:'A1',rows:[]})).status,403)
+  const expectedIds=[]
+  for(let batch=0;batch<10;batch++){
+    const rows=Array.from({length:100},(_,i)=>({number:batch*100+i+2,name:'Máy cùng tên',
+      host:prefix+(batch+2)+'.'+(i+2),code:'00012345',model:i%2?'A1 Mini':'A1'}))
+    const response=await post(url+bulk,privileged,{model:'A1',group:'Bulk lab',rows})
+    assert.equal(response.status,200)
+    const {results}=await response.json()
+    assert.equal(results.length,100)
+    assert.ok(results.every(r=>r.ok))
+    expectedIds.push(...results.map(r=>r.id))
+  }
+  assert.equal(new Set(expectedIds).size,1000)
+  const importErrors=await (await post(url+bulk,privileged,{model:'A1',rows:[
+    {...printerPayload,number:1},
+    {...printerPayload,number:2,model:'Creator 5 Pro'},
+    {...printerPayload,number:3,host:'8.8.8.8'}
+  ]})).json()
+  assert.deepEqual(importErrors.results.map(r=>r.error),['LAN_HOST_EXISTS','WRONG_BRAND','INVALID_LAN_CONFIG'])
+  let page=await (await post('http://127.0.0.1:19771/managed-printers',{authorization:'Bearer '+key},{paged:true})).json()
+  const received=[]
+  const version=page.revision
+  for(;;){
+    assert.equal(page.revision,version)
+    assert.ok(page.devices.length<=100)
+    received.push(...page.devices.map(d=>d.id))
+    if(page.next===null)break
+    page=await (await post('http://127.0.0.1:19771/managed-printers',{authorization:'Bearer '+key},{paged:true,revision:version,offset:page.next})).json()
+  }
+  assert.ok(expectedIds.every(id=>received.includes(id)))
+  const unchanged=await (await post('http://127.0.0.1:19771/managed-printers',{authorization:'Bearer '+key},{paged:true,revision:version})).json()
+  assert.equal(unchanged.unchanged,true)
 
   // Password change flow (unique test user so DB stays clean across runs)
   const pwLogin=await post(url+'/api/login',headers,{name:pwUser,password})

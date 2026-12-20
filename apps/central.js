@@ -20,7 +20,7 @@ import {AccountRepository} from '../modules/access/repository.js'
 import {Access,hash,same,validPassword} from '../modules/access/session.js'
 import {loadConfig} from '../packages/config.js'
 import {send,body,safe} from './http.js'
-import {allowed,hasLanSecretFields,models as printerModels,validateLanConfig} from '../modules/printers/model.js'
+import {allowed,hasLanSecretFields,models as printerModels,printerBrand,validateLanConfig} from '../modules/printers/model.js'
 
 const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'))
 const cfg=loadConfig()
@@ -43,7 +43,7 @@ const startedAt=Date.now()
 await farm.init()
 const auth=new Access(cfg.users)
 auth.applyOverrides(await accounts.list())
-const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
+const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const canOperate=user=>['Super Admin','Admin','Operator'].includes(user.role)
 const hasProductionAccess=user=>user.role==='Super Admin'&&user.production!==false
 const hasCameraAccess=user=>user.role==='Super Admin'?user.camera!==false:user.camera===true
@@ -65,7 +65,7 @@ const privateServer=createServer(safe(async(req,res)=>{
     return send(res,200,result)
   }
   if(req.url==='/printer-inventory')return send(res,200,farm.inventory(await body(req,131072)))
-  if(req.url==='/managed-printers')return send(res,200,farm.managedConnectors())
+  if(req.url==='/managed-printers')return send(res,200,farm.managedConnectors(await body(req)))
   if(req.url==='/probe-tasks'){
     probes.markPoll()
     return send(res,200,{tasks:probes.take()})
@@ -159,10 +159,39 @@ const app=createServer(safe(async(req,res)=>{
     if(user.role!=='Super Admin')return send(res,403,{})
     let result
     try{result=await farm.create(await body(req,24576),user.name)}
-    catch(err){return send(res,400,{error:err.message==='INVALID_LAN_CONFIG'?'INVALID_LAN_CONFIG':'INVALID_INPUT'})}
+    catch(err){
+      const error=safeErr(err,'INVALID_INPUT')
+      if(err.code&&err.code!=='23505')return send(res,503,{error:'PRINTER_SAVE_FAILED'})
+      return send(res,400,{error})
+    }
     if(!result.ok)return send(res,409,{error:result.error})
     broadcast()
     return send(res,201,result)
+  }
+  if(!get&&path==='/api/printers/import'){
+    if(user.role!=='Super Admin')return send(res,403,{error:'DENIED'})
+    if(!auth.permit('import:'+user.name,140))return send(res,429,{error:'RATE_LIMITED'})
+    const {rows,model,group,camera}=await body(req,262144)
+    const brand=printerBrand(model)
+    if(!brand||!Array.isArray(rows)||!rows.length||rows.length>100)return send(res,400,{error:'INVALID_IMPORT'})
+    const results=[]
+    for(const [index,row] of rows.entries()){
+      const number=Number.isSafeInteger(row?.number)?row.number:index+1
+      try{
+        if(!row||typeof row.host!=='string'||!row.host.trim())throw Error('INVALID_LAN_CONFIG')
+        const selected=row.model||model
+        if(printerBrand(selected)!==brand)throw Error('WRONG_BRAND')
+        const result=await farm.create({
+          name:row.name,id:row.id,host:row.host,serial:row.serial,code:row.code,
+          model:selected,group:row.group||group,camera:typeof row.camera==='boolean'?row.camera:camera===true
+        },user.name)
+        results.push(result.ok?{number,id:result.printer.id,ok:true}:{number,error:result.error})
+      }catch(err){
+        results.push({number,error:err.code?'PRINTER_SAVE_FAILED':safeErr(err,'INVALID_INPUT')})
+      }
+    }
+    broadcast()
+    return send(res,200,{results})
   }
   if(!get&&path==='/api/printers/test-connection'){
     if(user.role!=='Super Admin')return send(res,403,{})

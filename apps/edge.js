@@ -11,6 +11,8 @@ const cfg=loadConfig(true)
 const box=new Outbox(process.env.OUTBOX||'/data/edge.sqlite')
 const connected=new Map()
 const managedFingerprints=new Map()
+let managedRevision=null
+let desiredManaged=new Map()
 const MIN_FRAME_INTERVAL_MS=33 // up to ~30 FPS live video streaming
 
 async function post(path,data,type='application/json',extra={}){
@@ -118,28 +120,40 @@ async function syncEnrollment(){
 }
 async function syncManaged(){
   try{
-    const {devices}=await post('/managed-printers','{}')
-    const wanted=new Set()
-    if(Array.isArray(devices)){
-      for(const raw of devices){
-        if(!raw||staticIds.has(raw.id))continue
-        try{
-          const meta=enrollmentMetadata(raw)
-          const lan=validateLanConfig(raw,meta.model)
-          if(!lan)continue
-          const device={...meta,...lan}
-          const fp=JSON.stringify([device.model,device.host,device.serial||'',device.code||'',device.ca||'',device.serverName||'',device.cameraUrl||'',device.camera])
-          wanted.add(device.id)
-          if(managedFingerprints.get(device.id)!==fp){
-            if(connected.has(device.id))await disconnect(device.id)
-            await connect(device)
-            managedFingerprints.set(device.id,fp)
-          }
-        }catch{console.warn('Skipped invalid managed printer config')}
+    let page=await post('/managed-printers',JSON.stringify({paged:true,revision:managedRevision}))
+    if(!page.unchanged){
+      const next=new Map(),revision=page.revision
+      for(;;){
+        if(page.retry||page.revision!==revision||!Array.isArray(page.devices))throw Error('Inventory changed')
+        for(const raw of page.devices){
+          if(!raw||staticIds.has(raw.id))continue
+          try{
+            const meta=enrollmentMetadata(raw)
+            const lan=validateLanConfig(raw,meta.model)
+            if(!lan)continue
+            const device={...meta,...lan}
+            const fp=JSON.stringify([device.model,device.host,device.serial||'',device.code||'',device.ca||'',device.serverName||'',device.cameraUrl||'',device.camera])
+            next.set(device.id,{device,fp})
+          }catch{console.warn('Skipped invalid managed printer config')}
+        }
+        if(page.next==null)break
+        page=await post('/managed-printers',JSON.stringify({paged:true,revision,offset:page.next}))
       }
+      managedRevision=revision??null
+      desiredManaged=next
     }
-    for(const id of [...managedFingerprints.keys()]){
-      if(!wanted.has(id))await disconnect(id)
+    for(const id of managedFingerprints.keys()){
+      if(!desiredManaged.has(id))await disconnect(id)
+    }
+    let started=0
+    for(const [id,{device,fp}] of desiredManaged){
+      if(managedFingerprints.get(id)===fp)continue
+      try{
+        if(connected.has(id))await disconnect(id)
+        await connect(device)
+        managedFingerprints.set(id,fp)
+      }catch{console.warn('Managed printer could not start')}
+      if(++started===25)break
     }
   }catch{console.warn('Managed printer sync delayed')}
   setTimeout(syncManaged,5000)

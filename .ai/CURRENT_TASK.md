@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
+
+Form thêm máy có trường name=id che thuộc tính form.id, khiến bộ xử lý submit bỏ qua biểu mẫu và trình duyệt tải lại bằng GET. Chrome tái hiện bằng dữ liệu thử. Gắn handler ngay trên form, chuyển phương thức dự phòng sang POST, bỏ tên trường kết nối khỏi gửi mặc định, chỉ ghi đường dẫn không có query trong access log. Node 24.16.0 với PostgreSQL 17 riêng đạt 44/44. Bài HTTP lưu 1.000 máy giả theo 10 nhóm, kiểm từ chối trùng IP hoặc sai hãng, phân trang nội bộ và xác nhận mẫu cũ từ máy đã ẩn. Chrome tái hiện bước kiểm tra kết nối giả rồi lưu bằng POST HTTP 201 và nhập CSV 101 dòng trong hai lượt. Đã chuẩn bị gói preset trên 01 và chờ kết quả sudo. Đo production qua heartbeat và route công khai.
+
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 Đã triển khai chức năng trong workspace. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.  Image Linux x86-64 với OrcaSlicer 2.5.4 đã cắt STL/3MF mẫu trong container không mạng, chỉ đọc và chạy bằng UID 1000. Preset thử đạt gồm Bambu A1 PLA/PETG, Flashforge Creator 5 và Creator 5 Pro PLA, Snapmaker U1 PLA. Production được duyệt phạm vi Central 01. Chờ xác thực SSH và đối chiếu phát hành theo HANDOVER.
