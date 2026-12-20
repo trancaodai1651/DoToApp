@@ -5,6 +5,7 @@
 - Render 480 × 320 với Pillow từ mã Ember tương ứng cho Mint, Azure, Amber và Iris. Kiểm tra tên dài, 25 ô vật liệu, khay ngoài, đầu đang in và khay Creator được báo.
 - Lab đối chiếu bản cài mới với nâng cấp từ theme đang dùng. Chrome dùng API giả lập xác nhận bốn thẻ theme, áp dụng Iris, giữ thời gian qua đổi theme và lưu độc lập theo LCD.
 - Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58. Bốn ca Python, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+- Bản `442846c` đã qua CI và kích hoạt 01/02. SSH xác nhận bốn preset trên hai host đều render 480 × 320, renderer khớp phát hành, các dịch vụ Ember đang chạy và lần lấy snapshot gần nhất thành công. Gateway khỏe, SQLite đạt và 0 bản ghi chờ lúc xác nhận. Chưa quan sát trực tiếp LCD vật lý. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50588295059)
 
 ## Ember · Telemetry và màu vật liệu
 

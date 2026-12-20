@@ -4,6 +4,8 @@
 
 Thay theme DoTo Print Farm đơn bằng bốn preset. Mint tiếp nhận cấu hình preset cũ. Mỗi preset xoay một màn hình cho mỗi máy in và dùng tùy chọn thời gian của LCD. Bố cục có vòng tiến độ, ETA, nhiệt độ và các ô vật liệu.
 
+Bản `442846c` qua CI và cả bốn preset đã được cài trên Central 01 và Gateway 02.
+
 ## Ember · Telemetry máy in trên LCD
 
 Thêm thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu từng đầu, màu khay AMS và đánh dấu nguồn nhựa đang dùng theo dữ liệu máy. Creator hiện riêng khay do firmware báo khi chưa xác nhận đầu đang đùn. Bỏ số giây chuyển khỏi LCD và giữ điều chỉnh trong Ember.

@@ -6,6 +6,8 @@ Mint, Azure, Amber và Iris thay preset DoTo Print Farm đơn theo bố cục ng
 
 Lab đã render cả bốn preset từ mã Ember thật với fixture. Kiểm tra cài mới, nâng cấp bản đang cài, chạy lại không đổi nội dung và Chrome với API giả lập xác nhận bốn theme, áp dụng Iris, lưu thời gian qua đổi theme và tách cài đặt theo LCD. Node 24.16.0 và TEST_DB PostgreSQL 17.12 đạt 58/58. Bốn ca Python, bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt. Bản theme đơn ở đợt telemetry được thay bằng bản bốn preset.
 
+Bản `442846c` đã qua CI và kích hoạt trên cả Central 01 và Gateway 02. Hồ sơ Gateway đã được đồng bộ, container khỏe và SQLite có 0 bản ghi chờ tại bước xác nhận. SSH xác nhận cả bốn theme render 480 × 320 trên hai host, renderer khớp bản phát hành, Ember agent, web và timer hoạt động, vòng đọc snapshot mới nhất thành công. Snapshot thật có ba máy đang in với ETA và nhiệt độ, một khay AMS active và hai Creator có chỉ báo khay. Chưa quan sát trực tiếp LCD vật lý. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50588295059)
+
 ## Ember · Thời gian còn lại, nhiệt độ và màu vật liệu
 
 LCD hiển thị thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu từng đầu hoặc từng khay AMS. Tô viền và ghi mã màu cho khay AMS hoặc đầu đang dùng khi firmware gửi ID rõ. Số giây chuyển màn hình chỉ còn ở trang cấu hình Ember. Thanh chuyển vẫn hiển thị trên LCD.
