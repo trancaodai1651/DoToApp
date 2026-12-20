@@ -1,4 +1,4 @@
-import {plateReference} from './plate-reference.js'
+import {creatorJobHint,creatorReference,plateReference} from './plate-reference.js'
 import {randomUUID} from 'node:crypto'
 import {body,send} from '../../apps/http.js'
 import {ModelFiles,MAX_BYTES,MAX_PROJECT,prepareFile} from './files.js'
@@ -7,6 +7,7 @@ import {ModelLibrary} from '../workflow/models.js'
 import {selectWorker} from './policy.js'
 import {printOptions,checkAccess} from './print.js'
 import {extractZipEntries} from '../printers/bambu-ftps.js'
+import {isFlashforge} from '../printers/model.js'
 
 async function workerStatus(url){
   if(!url)return null
@@ -120,14 +121,23 @@ export class LibraryController{
     const query=Object.fromEntries(url.searchParams)
     if(req.method==='GET'&&path==='plates'){
       if(!query.id){
-        const {rows}=await this.pool.query("SELECT id, model_id AS \"modelId\",kind,name FROM farm.model_files WHERE lower(name) LIKE '%.3mf' ORDER BY created_at DESC LIMIT 1000")
-        return send(res,200,rows)
+        const printer=query.printerId?this.farm.list(user).find(p=>p.id===query.printerId):null
+        if(query.printerId&&(!printer||!isFlashforge(printer.model)))return send(res,404,{error:'PRINTER_NOT_FOUND'})
+        const hint=printer?creatorJobHint(printer):null
+        const names=hint&&!hint.abbreviated?[hint.job,hint.project].filter(Boolean):[]
+        const {rows}=await this.pool.query(
+          "SELECT id, model_id AS \"modelId\",kind,name FROM farm.model_files WHERE lower(name) LIKE '%.3mf' "+
+          "ORDER BY CASE WHEN id::text=$1 THEN 0 WHEN name=ANY($2::text[]) THEN 1 "+
+          "WHEN kind='source' AND left(name,length($3::text))=$3 AND right(name,length($4::text))=$4 "+
+          "AND length(name)>length($3)+length($4) THEN 1 ELSE 2 END, created_at DESC, id LIMIT 1000",
+          [hint?.fileId||null,names,...(hint?.elision||[null,null])])
+        return send(res,200,printer?{files:rows,reference:creatorReference(rows,hint),plateHint:hint?.index||null}:rows)
       }
       if(this.readingPlate)throw Error('PREVIEW_BUSY')
       this.readingPlate=true
       try{
         const file=await this.files.get(query.id,query.modelId,query.kind)
-        return send(res,200,plateReference(file.data,Number(query.index)))
+        return send(res,200,plateReference(file.data,query.index==='auto'?null:Number(query.index)))
       }finally{this.readingPlate=false}
     }
     if(req.method==='GET'&&path==='files'){

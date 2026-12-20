@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+Central 01 và Gateway 02 được ghi nhận cùng chạy `ddd0b55` trong lần triển khai trước. Mã mới đã kiểm thử cục bộ và chưa triển khai. Không có migration hay thay đổi cấu hình Gateway.
+
+Trang Sơ đồ vật thể dùng tên tệp từ telemetry PRINTING/PAUSED còn mới. Tự đối chiếu tệp DoToPrintFarm đã gửi hoặc tên nguồn có hậu tố bàn rõ ràng. Nếu chỉ biết tên gói 3MF nhiều bàn, người dùng chọn bàn. Nếu tên bị rút gọn giữa chừng, nút gợi ý chỉ hiện khi đúng một ứng viên. Trùng tên hoặc mất kết nối thì chọn thủ công. Sơ đồ lấy vị trí từ dữ liệu 3MF và chỉ dùng để đối chiếu.
+
+Đối chiếu riêng dự án người dùng cung cấp có 6 bàn, bàn 2 có 16 vật thể. Tệp nguồn không có G-code, `exclude_object=0` và `gcode_label_objects=0`. Các giá trị này chỉ mô tả tệp nguồn, chưa xác định bản đã cắt đang in.
+
+Tài liệu công khai chưa xác nhận điểm cuối LAN bỏ từng vật thể của đúng bản firmware 2.0.0 gốc. Để triển khai cần định danh lô và bàn, ID và vị trí vật thể từ firmware, quyền theo máy, lệnh có xác thực và kiểm tra lại danh sách đã bỏ qua. Xem [ghi chú giao thức](connectors/README.md). Kiểm thử Ubuntu Node 24.16.0 và PostgreSQL 17.12 riêng đạt 54/54. Bootstrap với pwsh 7.6.9 và rollback giả lập đạt. Chưa thử trên máy thật.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Cả hai máy đã sao lưu, xác minh image và kích hoạt phiên bản ứng dụng `ddd0b557dc997c746f56f5d7484d338e5f6111bc` sau khi [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50570315115) đạt. Migration 008 nằm trong quy trình triển khai Central. HTTPS trả 200 cho /OrcaSlicer, app.js, orca-desktop.js và noVNC. Tệp công khai trùng bản phát hành. Chưa thử lưu bằng tài khoản production. Không gửi lệnh máy in.

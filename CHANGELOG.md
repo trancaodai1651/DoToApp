@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+Sơ đồ Creator 5/Pro tự đối chiếu tệp 3MF từ tên lô đang in và tìm số bàn khi tên xác định rõ. Tên bị rút gọn chỉ tạo gợi ý yêu cầu xác nhận. Gói nhiều bàn thiếu thông tin bàn cho phép chọn thủ công. Chưa xác minh khả năng bỏ từng vật thể qua LAN trên firmware gốc 2.0.0.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Bản ddd0b55 đã triển khai trên 01 và 02. /OrcaSlicer mở Desktop sau khi xác thực. /OrcaSlicer?quick=1 giữ chế độ cắt nhanh. Tệp nguồn trong Kho mẫu mở đúng dự án, bản đã cắt vẫn có xem lớp. Trong Desktop lưu dự án hoặc xuất G-code vào Home rồi chọn Lưu vào Kho mẫu. Chọn máy & in mở bước kiểm tra hiện có. Lưu preset vào tài khoản riêng, tự đồng bộ mỗi 20 giây và khi đóng bằng thanh web. Migration 008 bổ sung lưu preset và tăng giới hạn dự án 3MF lên 96 MiB. Tệp in và STL giữ 32 MiB.

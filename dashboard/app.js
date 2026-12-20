@@ -1623,39 +1623,51 @@ function resolvePlateObjects(p){
 }
 
 function creatorPlate(host,p){
-  const key=JSON.stringify([p.id,p.job,p.state])
+  const key=JSON.stringify([p.id,p.job,p.state,p.stale,canOperate()])
   if(host.dataset.plate===key)return
   host.dataset.plate=key
-  const index=Number(/_plate_(\d+)(?:\.gcode)?\.3mf$/i.exec(p.job||'')?.[1]||1)
   host.innerHTML=`<button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
     <div class="page-head"><div><h1 class="page-title">Sơ đồ vật thể</h1><p class="page-subtitle">${esc(p.job||'Chưa có lô đang in')}</p></div>
     <span class="pill pill-warn">Chỉ xem · Flashforge</span></div>
     <div class="split-2"><section class="bed-stage"><div class="bed-edge-label">Mặt sau bàn in</div>
     <div id="reference-map"></div><div class="bed-edge-label">Mặt trước bàn in</div></section>
     <aside class="card stack-form"><h2 class="card-title">Đối chiếu với tệp 3MF</h2>
-    <p>Chưa xác minh được lệnh bỏ riêng vật thể qua LAN cho ${esc(p.model)}. Nếu máy có tùy chọn này, hãy kiểm tra trực tiếp trên màn hình máy. Hủy lô sẽ dừng toàn bộ bàn.</p>
+    <p>Khi tệp được cắt với Exclude Objects, dùng Part Skip trên màn hình máy. Lệnh bỏ từng vật thể qua LAN của ${esc(p.model)} vẫn chưa được xác minh.</p>
     ${canOperate()?`<label class="field">Tệp trong Kho mẫu<select id="reference-file"></select></label>
-    <label class="field">Bàn in<input type="number" id="reference-index" min="1" max="256" value="${index}"></label>
+    <label class="field">Bàn in<input type="number" id="reference-index" min="1" max="256"></label>
+    <button type="button" class="btn btn-soft" id="reference-suggestion" hidden></button>
     <a class="btn btn-soft" href="/?view=models">Mở Kho mẫu để nhập 3MF</a>`:''}
-    <p role="status" id="reference-note">Sơ đồ từ tệp chưa được máy xác nhận. Không dùng số thứ tự trên sơ đồ làm ID điều khiển.</p></aside></div>`
+    <p role="status" id="reference-note">Số thứ tự trên sơ đồ dùng để đối chiếu vị trí.</p></aside></div>`
   const map=$('reference-map'),select=$('reference-file'),plate=$('reference-index')
+  const note=$('reference-note'),suggestion=$('reference-suggestion')
   const info=text=>{map.textContent=text}
   if(!select)return info('Cần quyền vận hành để đọc tệp Kho mẫu.')
   info('Chọn dự án 3MF và số bàn để xem vị trí.')
   let revision=0
-  void api('/api/models/plates').then(files=>{
+  void api('/api/models/plates?'+new URLSearchParams({printerId:p.id})).then(({files,reference,plateHint})=>{
     if(!select.isConnected)return
+    plate.value=plateHint??''
     select.add(new Option('Chọn tệp 3MF',''))
     for(const f of files)select.add(new Option(f.name+' · '+f.id.slice(0,8),f.id))
-    select.onchange=plate.onchange=async()=>{
+    const load=async(index,source)=>{
       const version=++revision
       const f=files.find(row=>row.id===select.value)
-      if(!f||!plate.value||!plate.checkValidity())return info('Chọn tệp và số bàn hợp lệ.')
+      suggestion.hidden=true
+      note.textContent={
+        farm:'Tệp đối chiếu theo tên DoToPrintFarm gửi lên máy.',
+        project:'Tệp dự án và số bàn đối chiếu theo tên tệp máy báo.',
+        filename:'Tệp trong Kho mẫu có cùng tên với tệp máy báo.',
+        suggestion:'Bạn đã chọn gợi ý từ tên tệp rút gọn.',
+        manual:'Bạn đã chọn tệp và bàn để đối chiếu.'
+      }[source]+' Sơ đồ thể hiện vị trí trong tệp 3MF.'
+      if(!f)return info('Chọn tệp 3MF trong Kho mẫu.')
+      if(index!=='auto'&&(!plate.value||!plate.checkValidity()))return info('Chọn số bàn hợp lệ.')
       info('Đang đọc sơ đồ…')
-      const n=plate.value
       try{
-        const {indexes,objects}=await api('/api/models/plates?'+new URLSearchParams({modelId:f.modelId,id:f.id,kind:f.kind,index:n}))
+        const {index:n,indexes,objects}=await api('/api/models/plates?'+new URLSearchParams({modelId:f.modelId,id:f.id,kind:f.kind,index}))
         if(version!==revision||!select.isConnected)return
+        plate.value=n??''
+        if(n===null)return info('Chọn bàn trong tệp'+(indexes.length?': '+indexes.join(', '):'.'))
         if(!objects.length)return info('Không đủ dữ liệu vị trí bàn '+n+(indexes.length?'. Các bàn trong tệp: '+indexes.join(', '):'.'))
         map.innerHTML=`<h3>Bàn ${Number(n)} · ${objects.length} vật thể</h3>
           <svg class="plate-map" viewBox="0 0 1000 1000" aria-label="Sơ đồ tham khảo">
@@ -1665,9 +1677,24 @@ function creatorPlate(host,p){
           </svg>`
       }catch{if(version===revision)info('Không đọc được sơ đồ. Kiểm tra lại tệp 3MF và bàn in.')}
     }
-    const job=p.job||''
-    const matches=files.filter(f=>job==='doto-'+f.id+'.gcode.3mf'||f.name===job||f.name===job.replace(/_plate_\d+(\.3mf)$/i,'$1'))
-    if(matches.length===1){select.value=matches[0].id;void select.onchange()}
+    plate.onchange=()=>void load(plate.value,'manual')
+    select.onchange=()=>void load(plate.value||'auto','manual')
+    if(!reference)return
+    if(reference.source==='suggestion'){
+      const file=files.find(f=>f.id===reference.id)
+      suggestion.textContent='Xem bàn '+reference.index+' trong '+file.name
+      suggestion.hidden=false
+      suggestion.onclick=()=>{
+        select.value=file.id
+        plate.value=reference.index
+        void load(plate.value,'suggestion')
+      }
+      note.textContent='Tên tệp máy báo đã bị rút gọn. Kiểm tra tệp gợi ý trước khi xem sơ đồ.'
+      return
+    }
+    select.value=reference.id
+    plate.value=reference.index??''
+    void load(plate.value||'auto',reference.source)
   }).catch(()=>info('Không tải được danh sách 3MF.'))
 }
 

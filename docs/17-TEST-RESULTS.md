@@ -1,5 +1,13 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+- `npm test` trên Ubuntu với Node 24.16.0, migration và TEST_DB PostgreSQL 17.12 dùng riêng qua loopback đạt 54/54, không bỏ qua. Kiểm tra quyền endpoint, tên DoToPrintFarm, tên khớp với hậu tố bàn, tên rút gọn, tệp trùng, trạng thái cũ và gói nhiều bàn.
+- `bash tests/bootstrap.sh` trên Ubuntu với Node 24.16.0 và PowerShell 7.6.9 đạt. `bash tests/rollback.sh` chạy giả lập đạt.
+- Chrome với API giả lập xác nhận bốn tình huống trên giao diện Sơ đồ vật thể. Tự mở bàn 2 với 16 ô khi khớp tên dự án. Tên rút gọn chỉ mở sau khi chọn nút gợi ý. Tên mơ hồ để trống tệp. Gói nhiều bàn chờ chọn số bàn.
+- Đọc cục bộ dự án người dùng cung cấp cho kết quả 12, 16, 1, 18, 6, 9 theo thứ tự bàn. Số bàn từ tên đầy đủ là 2, dạng tên rút gọn cho cùng bàn dưới dạng gợi ý cần xác nhận. Dự án nguồn không có G-code và lưu tùy chọn loại trừ vật thể tắt.
+- Kết quả là kiểm thử phần mềm và đối chiếu tệp. Chưa nghiệm thu trên máy thật hoặc triển khai.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Cả hai máy đã sao lưu, xác minh image và kích hoạt phiên bản ứng dụng `ddd0b557dc997c746f56f5d7484d338e5f6111bc` sau khi [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50570315115) đạt. Migration 008 nằm trong quy trình triển khai Central. HTTPS trả 200 cho /OrcaSlicer, app.js, orca-desktop.js và noVNC. Tệp công khai trùng bản phát hành. Chưa thử lưu bằng tài khoản production. Không gửi lệnh máy in.

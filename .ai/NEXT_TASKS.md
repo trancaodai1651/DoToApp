@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+Đối chiếu bản xuất đã cắt đúng bàn với lô trên Creator 5 Pro firmware gốc 2.0.0. Chỉ cần bản sao tệp ngoài Git, xác nhận đuôi tên đang hiển thị và tùy chọn Exclude Objects của bản đã cắt. Cần tài liệu hãng hoặc bằng chứng có phép trên máy thử cho endpoint LAN đọc lô, bàn, ID vật thể, trạng thái đã bỏ và thao tác bỏ một vật thể. Xác thực bằng đọc lại trước khi mở capability. Ghi phạm vi triển khai riêng khi phát hành.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Bản ddd0b55 đã kích hoạt trên 01 và 02. Kiểm tra lần lưu tiếp theo với tài khoản production và dự án nhiều bàn bằng phiên người vận hành.

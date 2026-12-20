@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+Đã kiểm tra các nguồn công khai và cập nhật nhận diện tham chiếu bàn in Creator 5/Pro. Phòng thử xác nhận bàn 2 có 16 vật thể ở dự án đối chiếu, gợi ý khi tên bị rút gọn, không tự chọn khi tên trùng hoặc gói có nhiều bàn mà tên không cho biết bàn. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 54/54. Bootstrap và rollback giả lập đạt. Mã ở workspace, chưa triển khai hoặc kiểm tra lệnh trên thiết bị.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Cả hai máy đã sao lưu, xác minh image và kích hoạt phiên bản ứng dụng `ddd0b557dc997c746f56f5d7484d338e5f6111bc` sau khi [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50570315115) đạt. Migration 008 nằm trong quy trình triển khai Central. HTTPS trả 200 cho /OrcaSlicer, app.js, orca-desktop.js và noVNC. Tệp công khai trùng bản phát hành. Chưa thử lưu bằng tài khoản production. Không gửi lệnh máy in.

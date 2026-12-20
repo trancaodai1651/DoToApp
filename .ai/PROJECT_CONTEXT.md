@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
+
+Gateway Creator đọc `/detail` và chuẩn hóa `printFileName` thành `job`. Central kiểm tra quyền xem máy, hãng và trạng thái mới, tìm tham chiếu 3MF theo UUID tệp DoToPrintFarm hoặc theo tên. Sơ đồ dùng hình vị trí trong tệp và chỉ để đối chiếu. Giao thức LAN bỏ từng vật thể trên firmware Flashforge 2.0.0 gốc chưa được xác minh. Xem [ghi chú giao thức](../connectors/README.md).
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 Ứng dụng ddd0b55 hoạt động trên cả 01 và 02 sau CI.

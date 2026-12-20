@@ -248,6 +248,13 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal(asset.data,undefined)
   assert.equal((await fetch(url+'/api/models/plates',{headers})).status,403)
   assert.equal((await fetch(url+'/api/models/plates',{headers:privileged})).status,200)
+  const creatorPlates=url+'/api/models/plates?printerId='+cameraId
+  assert.equal((await fetch(creatorPlates,{headers})).status,403)
+  assert.equal((await fetch(creatorPlates.replace(cameraId,id),{headers:privileged})).status,404)
+  const plateList=await (await fetch(creatorPlates,{headers:privileged})).json()
+  assert.ok(Array.isArray(plateList.files))
+  assert.equal(plateList.reference,null)
+  assert.equal(plateList.plateHint,null)
   const download=url+'/api/models/download?id='+asset.id+'&modelId='+mId
   assert.equal((await fetch(download,{headers})).status,403)
   const attachment=await fetch(download,{headers:privileged})

@@ -1,5 +1,12 @@
 # Giao tiếp LAN
 
+## Creator 5 Pro firmware 2.0.0
+
+- Gateway dùng `/detail` với thông tin xác thực sẵn có. `printFileName` giúp đối chiếu tệp đang in. Tài liệu hiện có chưa xác nhận trường trạng thái dành cho bàn đang in, danh sách ID vật thể hoặc danh sách đã bỏ qua trên bản firmware gốc 2.0.0 của Flashforge. Phần so sánh 2.0.0 của cộng đồng mô tả một bản đóng gói khác. [Firmware Flashforge](https://www.flashforge.com/blogs/download-firmware-1/creator-5-pro-firmware) · [Tài liệu Creator 5 Series](https://gitlab.com/parallel-7/flashforge-api-docs/-/wikis/Creator-5-Series.md)
+- `jobCtl_cmd` được ghi nhận cho tạm dừng, tiếp tục và hủy cả lô. Phản hồi `code:0` của `/control` có thể xuất hiện cả khi firmware bỏ qua tên lệnh không nhận diện được. Muốn xác nhận bỏ một vật thể cần đọc lại trạng thái từng vật thể trong đúng lô. [Tài liệu điều khiển lô](https://github.com/Parallel-7/flashforge-api-docs/wiki/Creator-5-Series#job-control) · [Mã phản hồi HTTP](https://github.com/Parallel-7/flashforge-api-docs/wiki/HTTP-REST-API#response-codes)
+- Flashforge hướng dẫn chọn **Exclude Objects** trước khi cắt, sau đó dùng **Part Skip** trên màn hình máy. Tài liệu của hãng nói ứng dụng di động không kết nối trong chế độ LAN. Tính năng trên máy hoặc ứng dụng của hãng chưa xác nhận một API LAN cho bên thứ ba. [Hướng dẫn Part Skip](https://wiki.flashforge.com/en/Flash-Studio/Flash-Studio-Desktop/Parts_skip) · [FAQ Creator 5 Pro](https://wiki.flashforge.com/en/creator-series/creator-5-series/faq_c5p)
+- Để nghiệm thu điều khiển qua LAN, cần tài liệu endpoint đọc danh sách và trạng thái đã bỏ, định danh lô và bàn, ánh xạ một-một giữa ID firmware và vị trí trong bản đã cắt, endpoint gửi lệnh có xác thực và phản hồi đọc lại. Xác nhận trên đúng bản firmware với lô thử riêng trước khi cấp capability theo máy. Sơ đồ hiện tại chỉ dùng dữ liệu trong 3MF.
+
 1. Module giao tiếp lan thuộc lớp Adapter, phạm vi 02.
 2. Mã đặt tại connectors/. Kiểm thử chung nằm trong tests/.
 3. base.js cung cấp trạng thái và từ chối chức năng chưa hỗ trợ. lan.js chỉ đăng ký MQTT và gọi /detail, tự thử lại khi ngắt. Không tự phát hiện mạng hoặc gửi lệnh in.

@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import {PNG} from 'pngjs'
-import {plateReference} from '../modules/slicer/plate-reference.js'
+import {creatorJobHint,creatorReference,plateReference} from '../modules/slicer/plate-reference.js'
 import {exportHints} from '../modules/slicer/files.js'
 import {sanitizeSnapshot} from '../apps/orca-presets.js'
 import {bambuPlateSource} from '../connectors/lan.js'
@@ -523,7 +523,31 @@ test('Creator project derives plate 2 from instance IDs, never grants skip capab
   assert.equal(ref.objects.length,16)
   assert.equal(ref.objects[0].y,0.75)
   assert.equal(ref.objects[15].x,0.75)
+  assert.deepEqual(plateReference(data,null),ref)
+  const multi=buildMinimalZip({...files,'Metadata/model_settings.config':
+    files['Metadata/model_settings.config']+'<plate><metadata key="plater_id" value="3"/></plate>'})
+  assert.deepEqual(plateReference(multi,null),{index:null,indexes:[2,3],objects:[]})
+  assert.equal(plateReference(multi,2).objects.length,16)
   assert.equal(ref.mappingVerified,undefined)
   assert.throws(()=>validateCommand({state:'PRINTING',job:'test',...ref},'skipObjects',{objects:['700'],job:'test'}),/INVALID_MAPPING/)
   assert.throws(()=>plateReference(data,0),/INVALID_PLATE/)
+})
+
+test('Creator current job resolves exact files and board suffixes without treating shortened names as a match',()=>{
+  const id='ab01cd23-4567-4678-9123-000000000001'
+  const source={id:'source',kind:'source',name:'Creator Pro Puzzle Set.3mf'}
+  const ready={id,kind:'ready',name:'Creator Pro Puzzle Set_plate_2.3mf'}
+  const files=[source,ready]
+  const hint=(job,extra={})=>creatorJobHint({job,state:'PRINTING',...extra})
+  assert.deepEqual(creatorReference(files,hint('doto-'+id+'.gcode.3mf')),{id,index:1,source:'farm'})
+  assert.deepEqual(creatorReference(files,hint(ready.name)),{id,index:null,source:'filename'})
+  assert.deepEqual(creatorReference([source],hint(ready.name)),{id:source.id,index:2,source:'project'})
+  assert.deepEqual(creatorReference(files,hint('Creator...Set_plate_2.3mf',{state:'PAUSED'})),{id:source.id,index:2,source:'suggestion'})
+  const other={...source,id:'other',name:'Creator Alternate Set.3mf'}
+  assert.equal(creatorReference([...files,other],hint('Creator…Set_plate_2.3mf')),null)
+  assert.equal(creatorReference([...files,{...ready,id:'duplicate'}],hint(ready.name)),null)
+  assert.equal(creatorReference(files,hint(ready.name,{stale:true})),null)
+  assert.equal(creatorReference(files,hint(ready.name,{state:'IDLE'})),null)
+  assert.equal(creatorReference(files,hint('Creator Pro Puzzle Set_plate_257.3mf')),null)
+  assert.equal(creatorReference([source],hint('doto-'+id+'.gcode.3mf')),null)
 })
