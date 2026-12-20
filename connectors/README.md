@@ -11,6 +11,7 @@
 - Một lần đọc `/detail` trực tiếp từ Gateway 02 trên máy firmware 2.0.0 đang in xác nhận có `printFileName`. Tên tệp có hậu tố bàn 5. Mẫu trạng thái không chứa trường riêng cho bàn hoặc danh sách vật thể. Không thực hiện phép thử điều khiển.
 - Kiểm tra bổ sung cùng firmware cho thấy `/gcodeList` có 10 mục và 10 mục chi tiết. Các phản hồi `/detail` và `/gcodeList` ở lần đọc này không trả manifest, ID hoặc trạng thái bỏ riêng vật thể. Tên tệp đang in không khớp tên gói đã cắt được cung cấp. Chỉ dùng các kết quả đó để đánh giá dữ liệu đọc được, chưa dùng để kết luận khả năng của mọi endpoint.
 - Bản xuất bàn 2 có 16 đối tượng đã xác nhận ghép tên G-code với ID số trong gói. Qua LAN, máy đang chạy lô khác. `/gcodeThumb` trả ảnh lô đang chạy và không có manifest vật thể. Các ID trong `slice_info.config` chỉ dùng đối chiếu với dữ liệu tệp cho đến khi có bằng chứng firmware dùng ánh xạ tương ứng.
+- Kiểm tra bổ sung qua Gateway 02 trên firmware 2.0.0. `/product` cũng trả thành công nhưng không có trường danh sách vật thể hay số bàn. Danh sách tệp chưa có tên khớp bản xuất bàn 2 đã kiểm. Chỉ đọc dữ liệu từ thiết bị.
 
 1. Module giao tiếp lan thuộc lớp Adapter, phạm vi 02.
 2. Mã đặt tại connectors/. Kiểm thử chung nằm trong tests/.

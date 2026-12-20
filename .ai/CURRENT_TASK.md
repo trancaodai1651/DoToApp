@@ -2,7 +2,7 @@
 
 ## Kho mẫu · Nhận bản Flashforge bàn 2
 
-Đã sửa luồng nhập, xem lớp, hiển thị số bàn và giữ nguyên gói Flashforge đã cắt ở bàn khác bàn 1. Lab HTTP với tệp thật xác nhận đủ 16 ID và tải lại từng byte khớp. Kiểm thử hồi quy đạt 56/56, bootstrap và rollback mô phỏng đạt. `b55ec2c` đạt CI, HTTPS Central trả đúng bản. Gateway 02 chờ xác minh phiên bản qua SSH hoặc trang trạng thái có xác thực. Bỏ từng vật thể qua LAN chưa đủ bằng chứng để mở.
+Đã sửa luồng nhập, xem lớp, hiển thị số bàn và giữ nguyên gói Flashforge đã cắt ở bàn khác bàn 1. Lab HTTP với tệp thật xác nhận đủ 16 ID và tải lại từng byte khớp. Kiểm thử hồi quy đạt 56/56, bootstrap và rollback mô phỏng đạt. `b55ec2c` đạt CI, HTTPS Central trả đúng bản. SSH xác nhận Gateway 02 chạy container `e5c1ea2`, SQLite đạt và hàng chờ 0 gần nhất. Bộ cập nhật dừng do hồ sơ phiên bản không khớp container. Chờ thao tác sudo để đồng bộ và chạy lại cập nhật. Bỏ từng vật thể qua LAN chưa đủ bằng chứng để mở.
 
 ## Creator 5 Pro · Xác nhận bản cắt 16 vật thể
 

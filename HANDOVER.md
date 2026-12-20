@@ -2,7 +2,9 @@
 
 ## Kho mẫu · Nhập bản cắt bàn 2 cho Creator 5 Pro
 
-Bản `b55ec2c202bc75a6ca142bf1a574a563a43c54dd` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50579901585) và lên Central 01. HTTPS `/health/` và `/OrcaSlicer` trả 200, `app.js` trùng từng byte với bản phát hành, API xem trước yêu cầu đăng nhập. Gateway 02 nằm trong quy trình tự cập nhật sau CI. Chưa xác minh SHA đang chạy ở 02 vì SSH từ chối xác thực và Chrome chưa có phiên đăng nhập để đọc trạng thái Gateway. Chưa thử nhập hoặc in trên production.
+Bản `b55ec2c202bc75a6ca142bf1a574a563a43c54dd` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50579901585) và lên Central 01. HTTPS `/health/` và `/OrcaSlicer` trả 200, `app.js` trùng từng byte với bản phát hành, API xem trước yêu cầu đăng nhập. Chưa thử nhập hoặc in trên production.
+
+Đã đối chiếu Gateway 02 qua SSH Tailscale. Container thực chạy `e5c1ea2` và khỏe. Lần cập nhật trước đã thay container, rồi bước xác nhận dừng khi SQLite còn 2 bản ghi chờ. Các lần cập nhật sau không thể sao lưu theo phiên bản ghi nhận vì lệch với container thực. Gần nhất, SQLite kiểm tra đạt, hàng chờ 0 và tín hiệu còn mới. Bộ cập nhật đã xác nhận CI của `b55ec2c`, nhưng chưa kích hoạt. Đã chuẩn bị bước sao lưu và đồng bộ lại hồ sơ sai lệch. Tài khoản SSH cần người vận hành chạy sudo.
 
 Kho mẫu nhận gói Flashforge chứa duy nhất một G-code ở `Metadata/plate_N.gcode`. Với bản bàn 2, lưu số bàn trong metadata và giữ nguyên gói nhập, gồm G-code, `slice_info.config`, ảnh và toàn bộ ID. Xem lớp dùng đúng G-code. Sơ đồ và lệnh chuyển tệp dùng số bàn đã lưu. Hộp thoại Kho mẫu hiển thị số bàn. Tệp cũ vẫn mặc định bàn 1.
 
@@ -10,7 +12,7 @@ Flash Studio có thể lặp cùng loại nhựa cho bốn đầu phun. Bản s�
 
 Lab cô lập với tệp người dùng xác nhận HTTP 201, gói tải lại giống từng byte, xem lớp lấy nguyên G-code bàn 2 và sơ đồ trả đúng 16 ID của gói. Kiểm thử Gateway giả lập xác nhận chuyển đúng gói, chưa kiểm tra in thật. Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap PowerShell 7.6.9 và rollback mô phỏng đạt.
 
-Chưa có bằng chứng đủ để bỏ từng vật thể qua LAN trên Creator 5 Pro 2.0.0. Lần đọc gần nhất đã ghi trong mục kế tiếp. Không lấy được mẫu mới qua Gateway khi SSH chưa xác thực. Mục này yêu cầu định danh lô, ánh xạ ID do firmware dùng và phản hồi đọc lại sau khi bỏ. Bản sửa không dùng ID trong gói làm lệnh điều khiển.
+Đọc lại `/detail`, `/gcodeList` và `/product` của Creator 5 Pro firmware 2.0.0 qua Gateway. Mẫu đọc không trùng lô bàn 2 đã kiểm tra. Danh sách 10 tệp chưa có tên trùng và cả ba endpoint không trả trường nhận dạng từng vật thể. Bỏ từng vật thể qua LAN cần định danh lô, ánh xạ ID do firmware dùng và phản hồi đọc lại. Không gửi lệnh điều khiển hoặc thay đổi capability.
 
 ## Creator 5 Pro 2.0.0 · Bản cắt bàn 2 có 16 vật thể
 
