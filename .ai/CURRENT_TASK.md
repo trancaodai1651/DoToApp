@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Creator 5 Pro · Xác nhận bản cắt 16 vật thể
+
+Đã xác nhận bản Flash Studio 1.7.25 chứa G-code bàn 2, Exclude Objects đã bật và 16/16 tên G-code khớp ID số trong cùng gói. Trạng thái LAN hiện là lô khác, trong khi `/detail`, `/gcodeList` và `/gcodeThumb` chưa cho danh sách ID hay trạng thái bỏ riêng. Bộ nhập hiện trả `INVALID_3MF` cho gói chỉ chứa `plate_2.gcode`. Hồi quy 55/55 và bootstrap đạt. Chỉ cập nhật bàn giao, không thay đổi bản chạy.
+
 ## Creator 5 Pro 2.0.0 · Bản xuất bàn 1 và đối chiếu LAN
 
 Tệp đính kèm là bản cắt Flash Studio cho Creator 5 Pro. G-code và `slice_info.config` chỉ thuộc bàn 1 với 12 ID khớp dự án nguồn. Ảnh bàn 2 còn trong gói nhưng không có G-code tương ứng. G-code ghi Exclude Objects tắt. LAN `/detail` và `/gcodeList` trên firmware 2.0.0 không cung cấp danh sách vật thể. Máy đang in tệp có hậu tố bàn 5, khác tên bản gửi. Node 24 với TEST_DB đạt 55/55 và bootstrap đạt. Chỉ cập nhật tài liệu.

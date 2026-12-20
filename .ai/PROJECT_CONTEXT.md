@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Creator 5 Pro · ID số trong gói và tên loại trừ trong G-code
+
+Gói xuất bàn 2 có 16 `identify_id` trong `slice_info.config`, ghép một-một theo tên đầy đủ với 16 định nghĩa loại trừ trong G-code. Tên đầy đủ phân biệt các bản sao. Sơ đồ có thể đọc đúng bàn này từ gói. Bộ nhập tệp in hiện chỉ chấp nhận gói có G-code đúng đường dẫn bàn 1. Firmware 2.0.0 chưa có ánh xạ LAN đã xác minh từ các lần đọc hiện tại.
+
 ## Creator 5 Pro · Ảnh xem trước và bàn đã cắt
 
 Gói xuất Flash Studio có thể giữ ảnh nhiều bàn dù chỉ có G-code cho một bàn. Xác định bàn bằng trường liên kết `gcode_file` và `slice_info.config` của gói. Một phản hồi `/gcodeList` từ Creator 5 Pro firmware 2.0.0 có cả danh sách và mục chi tiết, nhưng không trả manifest vật thể. Thông tin hình học thuộc tệp và cần bằng chứng riêng để ghép với ID điều khiển trên firmware.

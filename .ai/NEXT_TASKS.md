@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Creator 5 Pro · Nghiệm thu ánh xạ LAN và bản xuất bàn 2
+
+Bản xuất bàn 2 có đủ 16 đối tượng đã được kiểm tra. Với một lô thử được phép, cần định danh lô và API đọc tên hoặc ID do firmware dùng, sau đó đối chiếu từng vật thể và kiểm tra lại trạng thái trước khi cấp quyền bỏ riêng. Endpoint hiện biết không trả dữ liệu này. Khi mở rộng bộ nhập 3MF, cần nhận diện đường dẫn G-code của bàn duy nhất từ gói, giữ liên kết metadata tương ứng và nghiệm thu riêng theo cách Flashforge chọn bàn. Giữ tệp người dùng, dữ liệu LAN và thông tin xác thực ngoài Git.
+
 ## Creator 5 Pro · Tệp cần để đối chiếu 16 ID
 
 Chọn bàn 2 của dự án cài cho Creator 5 Pro, gồm 16 vật thể. Bật Exclude Objects, cắt lại bàn đã chọn và xuất tệp đã cắt. Xác nhận G-code gói thực sự chứa 16 định nghĩa vật thể và ghi lại tên tệp đúng như máy báo. Bản xuất đã nhận trước đó chỉ có G-code bàn 1 và 12 vật thể. Để kiểm chứng bỏ mẫu qua LAN vẫn cần manifest từ firmware theo đúng lô, lệnh được xác nhận và dữ liệu đọc lại, cùng phạm vi nghiệm thu được cấp quyền.

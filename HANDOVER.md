@@ -1,5 +1,17 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Bản cắt bàn 2 có 16 vật thể
+
+Bản xuất Flash Studio 1.7.25 mới chứa duy nhất `Metadata/plate_2.gcode`. Liên kết G-code trong `model_settings.config` và chỉ số trong `slice_info.config` đều xác nhận bàn 2. Gói và luồng G-code khớp các mã kiểm tra toàn vẹn lưu sẵn. `exclude_object=1` có trong cấu hình và G-code. Phần `Plate5` trong tên tệp trùng tên vật thể đầu tiên. Chỉ số bàn được xác định từ nội dung gói.
+
+Đối chiếu 16/16 giữa tên của `EXCLUDE_OBJECT_DEFINE` và 16 `identify_id` riêng biệt từ `slice_info.config`. Mỗi tên có tâm và đa giác trên bàn, 20 đoạn bắt đầu và kết thúc đúng cặp. Tổng cộng 320 cặp. Tâm từ G-code đối chiếu với 16 hộp bao xem trước sau khi quy đổi hệ tọa độ. ID số trong bản cắt khác bộ ID của dự án nguồn và hộp bao xem trước ở tệp đối chiếu.
+
+Qua Gateway 02, `/detail` xác nhận máy thật dùng firmware 2.0.0 và đang in tệp có hậu tố bàn 5, khác tên bản xuất mới. `/gcodeList` trả 10 mục và 10 mục chi tiết, chưa thấy tên bản xuất hoặc tên bàn 2 theo mẫu đã kiểm tra. `/gcodeThumb` trả ảnh cho lô đang chạy. Cả ba phản hồi chỉ đọc không cung cấp danh sách ID vật thể hay trạng thái đã bỏ qua. Vì vậy bộ 16 ID đã xác nhận trong tệp, còn ánh xạ với firmware của đúng lô vẫn chưa có bằng chứng.
+
+Chạy thử cục bộ: `plateReference` đọc được 16 đối tượng tại bàn 2. `prepareFile` của Kho mẫu trả `INVALID_3MF` vì quy ước hiện tại yêu cầu G-code nằm ở `Metadata/plate_1.gcode`. Giữ nguyên bản xuất để đối chiếu và ghi bước hỗ trợ gói Flash Studio chỉ có G-code ở bàn khác vào danh sách tiếp theo.
+
+Ubuntu Node 24.16.0 với TEST_DB riêng PostgreSQL 17.12 đạt 55/55. Bootstrap Ubuntu và PowerShell 7.6.9 đạt. Gateway báo phiên bản `53834b2` lúc đọc. Nhánh main từ xa đã lên `e5c1ea2` với cùng cây tệp trước đợt bổ sung tài liệu này. Không phát hành mã, tải tệp lên máy hoặc gửi lệnh điều khiển.
+
 ## Creator 5 Pro 2.0.0 · Đối chiếu bản xuất đã cắt với LAN
 
 Bản đính kèm là gói 3MF đã cắt do Flash Studio 1.7.25 tạo cho Creator 5 Pro. Gói mở được, kiểm CRC và mã kiểm tra G-code lưu trong gói đều khớp. Gói chứa duy nhất `Metadata/plate_1.gcode` và 12 `identify_id` trong `slice_info.config`. Cả 12 ID khớp bàn 1 của dự án Creator, không trùng với 16 ID của bàn 2. Gói giữ ảnh bàn 2 giống ảnh trong dự án nguồn, nhưng khai báo G-code của bàn 2 để trống. Metadata dự án lẫn G-code đều lưu `exclude_object=0`, `gcode_label_objects=0`. Không phát hiện các mốc `EXCLUDE_OBJECT_*` hoặc `M486`.

@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro 2.0.0 · Bản xuất bàn 2 có Exclude Objects
+
+- CRC gói và mã kiểm tra G-code lưu trong gói đều khớp. Flash Studio 1.7.25 xuất một G-code ở bàn 2 với `exclude_object=1`. Mười sáu tên duy nhất ghép đúng 16 ID trong `slice_info.config`; có 16 đa giác trong vùng in, 16 tâm riêng, 320 cặp đoạn bắt đầu và kết thúc. Tâm trong G-code và hộp bao cùng thứ tự sau quy đổi hệ tọa độ.
+- Gateway 02 đọc `/detail`, `/gcodeList` và `/gcodeThumb` ở firmware 2.0.0. Lô đang in có hậu tố bàn 5 và khác tên tệp nhận được. Trong 10 mục lưu trên máy không có tên đúng bản xuất hoặc tên bàn 2 theo mẫu tìm kiếm. Endpoint ảnh trả ảnh của lô hiện tại. Không phản hồi nào trả manifest ID vật thể hoặc trạng thái đã bỏ qua.
+- `plateReference` trả đúng 16 đối tượng ở bàn 2. Lời gọi `prepareFile` cùng gói trả `INVALID_3MF` do quy ước đường dẫn G-code bàn 1. Thử cục bộ, không tải tệp lên máy.
+- Ubuntu Node 24.16.0 và TEST_DB PostgreSQL 17.12 đạt 55/55, không bỏ qua. Bootstrap với pwsh 7.6.9 đạt.
+
 ## Creator 5 Pro 2.0.0 · Kiểm tra bản xuất Flash Studio
 
 - Kiểm CRC gói và mã kiểm tra G-code trong gói đạt. Bản xuất Flash Studio 1.7.25 có 1 G-code cho bàn 1. Mười hai ID trong `slice_info.config` khớp 12 ID dự án bàn 1 và khớp 0 trong số 16 ID bàn 2. Ảnh bàn 2 trùng ảnh dự án nguồn. Đường dẫn G-code cho bàn 2 để trống.

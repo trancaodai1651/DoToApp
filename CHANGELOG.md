@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Creator 5 Pro · Bằng chứng cho bản cắt bàn 2
+
+Ghi nhận bản Flash Studio 16 vật thể có Exclude Objects đã bật, kết quả ghép tên G-code với ID trong gói và giới hạn quan sát trên LAN. Ghi lại trường hợp bộ nhập từ chối gói chỉ có G-code ở bàn 2. Không đổi mã hoặc bản triển khai.
+
 ## Creator 5 Pro · Đối chiếu bản xuất Flash Studio
 
 Bổ sung bằng chứng bản xuất chỉ có G-code bàn 1 dù giữ ảnh bàn 2. Ghi nhận kết quả đọc LAN `/detail` và `/gcodeList` trên firmware 2.0.0. Không đổi mã hoặc bản triển khai.
