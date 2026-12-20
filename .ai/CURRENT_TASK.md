@@ -2,7 +2,7 @@
 
 ## Windows tích hợp OrcaSlicer và LAN Gateway 02
 
-Đã đóng gói OrcaSlicer 2.5.4 trong app x64 và mở giao diện native trong vùng nội dung DoToPrintFarm. Beta.3 khôi phục thanh công cụ native bị mất trong beta.2. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt đúng ba tuyến Tailscale `/32` tới các máy đã đăng ký.
+Đã phát hành beta.3 x64 `a294e4a` qua CI. Windows thực hiển thị OrcaSlicer 2.5.4 với thanh công cụ native và hai menu DoToPrintFarm. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt đúng ba tuyến Tailscale `/32` tới các máy đã đăng ký. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3)
 
 ## Windows 0.1.0-beta.1
 

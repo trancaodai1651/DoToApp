@@ -2,9 +2,9 @@
 
 ## DoToPrintFarm Windows với OrcaSlicer và LAN Gateway 02
 
-Bản Windows đóng gói OrcaSlicer chính thức 2.5.4 trong ZIP. Giao diện native mở ở vùng nội dung của DoToPrintFarm, giữ hai menu để chuyển giữa slicer và dashboard. OrcaSlicer đọc project và lưu preset theo profile Windows của ứng dụng. Flashforge dùng host Flashforge và mã truy cập thiết bị. Bambu dùng ghép nối chính thức theo firmware.
+Bản Windows beta.3 `a294e4a` đã qua CI và phát hành ZIP x64, kèm OrcaSlicer chính thức 2.5.4. Giao diện native mở ở vùng nội dung của DoToPrintFarm, giữ hai menu để chuyển giữa slicer và dashboard. OrcaSlicer đọc project và lưu preset theo profile Windows của ứng dụng. Flashforge dùng host Flashforge và mã truy cập thiết bị. Bambu dùng ghép nối chính thức theo firmware. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3) · [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50634221594)
 
-Windows đã chạy giao diện OrcaSlicer thật trong bản thử. Bản beta.2 dùng cửa sổ con khiến toolbar native không vẽ, nên beta.3 dùng cửa sổ thuộc app và giữ bề mặt native để vẽ Prepare, Preview và OpenGL. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Ember Python đạt 5 ca, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+Windows đã mở ZIP beta.3 và thấy đồng thời thanh menu DoToPrintFarm cùng File, Prepare, Preview và Device của OrcaSlicer. Bản beta.2 dùng cửa sổ con khiến toolbar native không vẽ. Beta.3 giữ OrcaSlicer là cửa sổ thuộc app để vẽ giao diện native. Công cụ thao tác Windows không chuyển cú nhấp qua ranh giới tiến trình Electron và OrcaSlicer nên bước cấu hình máy trong app chưa được nghiệm thu bằng UI. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Ember Python đạt 5 ca, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
 
 Gateway 02 hỗ trợ IPv4 forwarding và Windows thấy Gateway online qua Tailscale. Chủ dự án duyệt đúng ba tuyến `/32` của máy in đã đăng ký. Thay đổi quảng bá tuyến cần sudo tương tác trên 02 và cần duyệt các tuyến trong Tailscale nếu tailnet chưa tự duyệt. Không lưu IP, định danh máy hoặc thông tin xác thực vào kho mã.
 
