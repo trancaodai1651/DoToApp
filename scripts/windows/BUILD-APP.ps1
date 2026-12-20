@@ -85,9 +85,12 @@ try {
     $resolved = (Resolve-Path -LiteralPath $work -ErrorAction SilentlyContinue).Path
     if ($resolved -and $resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
         (Split-Path -Leaf $resolved) -match '^doto-win-[0-9a-f-]{36}$') {
-        for ($attempt = 0; $attempt -lt 3 -and (Test-Path -LiteralPath $resolved); $attempt++) {
-            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
+        try {
+            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
+        } catch {
+            if (Test-Path -LiteralPath $resolved) {
+                Write-Warning 'The temporary build directory could not be fully cleaned.'
+            }
         }
-        if (Test-Path -LiteralPath $resolved) { Write-Warning 'Build workspace cleanup is pending.' }
     }
 }

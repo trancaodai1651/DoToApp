@@ -73,12 +73,16 @@ set_plist CFBundleDisplayName DoToPrintFarm
 set_plist CFBundleIdentifier vn.id.cloud09.dotoprintfarm
 set_plist CFBundleShortVersionString "$release"
 set_plist CFBundleVersion "$release"
-while IFS= read -r -d '' component; do
-  if [[ -d "$component" ]] || [[ $(file -b "$component") == *Mach-O* ]]; then
+frameworks="$bundle/Contents/Frameworks"
+electron_framework="$frameworks/Electron Framework.framework"
+for component in "$electron_framework/Versions/Current/Helpers/"*; do
+  if [[ -f "$component" ]] && [[ $(file -Lb "$component") == *Mach-O* ]]; then
     codesign --force --sign - --timestamp=none "$component"
   fi
-done < <(find "$bundle/Contents/Frameworks" -depth ! -type l \
-  \( -name '*.app' -o -name '*.framework' -o -name '*.bundle' -o -type f \) -print0)
+done
+for component in "$frameworks/"*.framework "$frameworks/"*.app; do
+  codesign --force --deep --sign - --timestamp=none "$component"
+done
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --deep --strict "$bundle"
 
