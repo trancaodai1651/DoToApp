@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Xem sơ đồ 3MF không lưu vào Kho mẫu
+
+Trang Creator đọc tệp từ Kho mẫu hoặc gửi một bản tạm từ máy tính qua tuyến tải tệp có xác thực. Dữ liệu tạm chỉ được dùng trong bộ nhớ để đọc sơ đồ. Gói có G-code chỉ hiển thị sơ đồ của bàn có G-code. Ảnh và ID từ dự án không xác nhận trạng thái điều khiển của lô trên firmware.
+
 ## Bản cắt Flashforge ở một bàn
 
 Kho mẫu ghi `plateIndex` trong metadata khi gói Flashforge chứa duy nhất một G-code ở bàn khác bàn 1. Gói và ID vật thể được giữ nguyên. File cũ thiếu trường này tiếp tục dùng bàn 1. Giao thức LAN bỏ từng vật thể của Creator 5 Pro 2.0.0 được đánh giá riêng với khả năng đọc tệp.

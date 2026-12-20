@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro · Sơ đồ bàn 4
+
+- Lab HTTP với trạng thái in giả lập bàn 4 và tệp thật, không có tham chiếu khớp trong Kho mẫu. Xem tạm dự án nguồn trả 18 ID bàn 4. Bản đã cắt bàn 2 trả 16 ID khi chọn đúng bàn và từ chối vẽ ảnh tham chiếu khi chọn bàn 4. Kiểm tra Kho mẫu giữ nguyên.
+- Chrome với API giả lập hiển thị 18 vật thể khi chọn tệp nguồn và thông báo rõ khi chọn bản cắt sai bàn.
+- SSH Tailscale qua Gateway xác nhận tên lô đang in khớp ảnh, firmware 2.0.0 và hậu tố bàn 4. Các phản hồi đọc không có ID vật thể hoặc trạng thái bỏ. Không gửi lệnh máy in.
+- Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+
 ## Kho mẫu · Gói Flashforge bàn 2
 
 - Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.

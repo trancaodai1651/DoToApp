@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Creator 5 Pro · Sơ đồ bàn 4 từ tệp cục bộ
+
+Đã tái hiện tên lô trong ảnh qua LAN. Dự án nguồn có 18 vật thể ở bàn 4. Bản đã cắt có 16 vật thể thuộc bàn 2. Thêm đọc 3MF trực tiếp trong Sơ đồ vật thể, giữ số bàn, báo rõ khi khác bàn và không lưu vào Kho mẫu. Lab HTTP với tệp thật, kiểm thử Chrome, hồi quy 56/56, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt triển khai 01 và 02 sau CI. Không mở điều khiển bỏ riêng.
+
 ## Kho mẫu · Nhận bản Flashforge bàn 2
 
 Đã sửa luồng nhập, xem lớp, hiển thị số bàn và giữ nguyên gói Flashforge đã cắt ở bàn khác bàn 1. Lab HTTP với tệp thật xác nhận đủ 16 ID và tải lại từng byte khớp. Kiểm thử hồi quy đạt 56/56, bootstrap và rollback mô phỏng đạt. `b55ec2c` đạt CI và xác nhận ở cả Central 01 và Gateway 02. Gateway đã sao lưu, đồng bộ hồ sơ từng lệch container và cập nhật thành công. Container khỏe, SQLite đạt, hàng chờ 0. Bỏ từng vật thể qua LAN chưa đủ bằng chứng để mở.

@@ -256,6 +256,13 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.ok(Array.isArray(plateList.files))
   assert.equal(plateList.reference,null)
   assert.equal(plateList.plateHint,null)
+  const inlinePreview=url+'/api/models/files?preview=plate&name=lab.3mf&index=4'
+  const inline=(session,endpoint=inlinePreview)=>fetch(endpoint,{method:'POST',
+    headers:{...session,'Content-Type':'application/octet-stream'},body:'not a 3MF'})
+  assert.equal((await inline(headers)).status,403)
+  assert.equal((await inline({...privileged,origin:'https://wrong.invalid'})).status,403)
+  assert.equal((await (await inline(privileged)).json()).error,'INVALID_3MF')
+  assert.equal((await (await inline(privileged,inlinePreview.replace('index=4','index=0'))).json()).error,'INVALID_PLATE')
   const printerFiles=printerId=>url+'/api/models/print-files?'+new URLSearchParams({printerId,search:'part'})
   assert.equal((await fetch(printerFiles(cameraId),{headers})).status,403)
   assert.equal((await fetch(printerFiles('missing'),{headers:privileged})).status,404)

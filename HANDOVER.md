@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro · Mở sơ đồ từ tệp trên máy tính
+
+Đã tái hiện trạng thái trong ảnh. Tên lô LAN khớp, hệ thống đọc ra bàn 4 nhưng chưa có tệp tham chiếu được chọn để vẽ. Dự án Creator 5 Pro sáu bàn của người dùng đọc được 18 vật thể ở bàn 4. Bản xuất có 16 vật thể chỉ chứa G-code bàn 2 và không dùng được cho sơ đồ bàn 4 của lô này.
+
+Sơ đồ vật thể có thêm trường Tệp trên máy tính. Giữ số bàn đọc từ tên lô, cho phép chọn tệp 3MF rồi đọc vị trí mà không lưu vào Kho mẫu. Vẫn hỗ trợ chọn từ Kho mẫu. Với gói đã cắt, giới hạn sơ đồ vào các bàn có G-code, tránh lấy nhầm ảnh xem trước của bàn khác. Giới hạn tải và giải nén hiện có được giữ. Đường xem tạm dùng tuyến tải tệp hiện có, không đổi cấu hình triển khai hay DB.
+
+Đọc LAN trong lúc in đúng lô trong ảnh. Firmware 2.0.0 trả tên tệp, danh sách tệp và ảnh thu nhỏ. Không nhận được ID hoặc danh sách vật thể đã bỏ. Sơ đồ đọc từ tệp chỉ để đối chiếu vị trí. Chưa đủ bằng chứng để bật bỏ mẫu qua LAN.
+
+Lab HTTP nhập xem tạm tệp dự án thật và trả 18 ID bàn 4. Với bản đã cắt bàn 2 yêu cầu bàn 4, trả danh sách bàn có dữ liệu là bàn 2 và không trả vật thể cho bàn 4. Kho mẫu giữ nguyên. Chrome với phản hồi thử xác nhận hai trạng thái và nhãn 18 vật thể. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 56/56. Ubuntu bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+
 ## Kho mẫu · Nhập bản cắt bàn 2 cho Creator 5 Pro
 
 Bản `b55ec2c202bc75a6ca142bf1a574a563a43c54dd` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50579901585) và lên Central 01. HTTPS `/health/` và `/OrcaSlicer` trả 200, `app.js` trùng từng byte với bản phát hành, API xem trước yêu cầu đăng nhập. Chưa thử nhập hoặc in trên production.

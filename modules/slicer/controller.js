@@ -132,11 +132,18 @@ export class LibraryController{
           [hint?.fileId||null,names,...(hint?.elision||[null,null])])
         return send(res,200,printer?{files:rows,reference:creatorReference(rows,hint),plateHint:hint?.index||null}:rows)
       }
-      if(this.readingPlate)throw Error('PREVIEW_BUSY')
+    }
+    const previewUpload=path==='files'&&req.method==='POST'&&query.preview==='plate'
+    if((path==='plates'&&req.method==='GET')||previewUpload){
+      if(this.readingPlate)return send(res,429,{error:'PREVIEW_BUSY'})
       this.readingPlate=true
       try{
-        const file=await this.files.get(query.id,query.modelId,query.kind)
-        return send(res,200,plateReference(file.data,query.index==='auto'?null:Number(query.index)))
+        const index=query.index==='auto'?null:Number(query.index)
+        if(index!==null&&(!Number.isInteger(index)||index<1||index>256))throw Error('INVALID_PLATE')
+        const data=previewUpload?await body(req,MAX_PROJECT,true):(await this.files.get(query.id,query.modelId,query.kind)).data
+        if(previewUpload&&(!/\.3mf$/i.test(query.name)||data.length<22||data.readUInt32LE(0)!==0x04034b50))
+          throw Error('INVALID_3MF')
+        return send(res,200,plateReference(data,index))
       }finally{this.readingPlate=false}
     }
     if(req.method==='GET'&&path==='files'){

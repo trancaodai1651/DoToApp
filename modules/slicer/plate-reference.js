@@ -42,17 +42,24 @@ export function creatorReference(files,hint){
 export function plateReference(bytes,index){
   if(index!==null&&(!Number.isInteger(index)||index<1||index>256))throw Error('INVALID_PLATE')
   const model='Metadata/model_settings.config',slice='Metadata/slice_info.config'
-  const entries=extractZipEntries(bytes,[model,slice,...(index===null?[]:['Metadata/pick_'+index+'.png'])],8388608,true,PROJECT_EXPANDED)
+  const pickName=index===null?null:'Metadata/pick_'+index+'.png'
+  const sliced=[]
+  const entries=extractZipEntries(bytes,name=>{
+    const match=/^Metadata\/plate_([1-9]\d{0,2})\.gcode$/.exec(name)
+    if(match&&Number(match[1])<=256)sliced.push(Number(match[1]))
+    return name===model||name===slice||name===pickName
+  },8388608,true,PROJECT_EXPANDED)
   const plates=[...(entries.get(model)?.toString('utf8')||'').matchAll(/<plate\b[^>]*>([\s\S]*?)<\/plate>/gi)]
   const records=plates.map(([,block])=>({block,index:Number(/key="plater_id"\s+value="(\d+)"/.exec(block)?.[1])}))
   const sliceXml=entries.get(slice)?.toString('utf8')||''
   const sliceIndexes=[...sliceXml.matchAll(/key="index"\s+value="(\d+)"/g)].map(m=>Number(m[1]))
-  const indexes=[...new Set([...records.map(row=>row.index),...sliceIndexes])].filter(n=>n>=1&&n<=256)
+  const indexes=sliced.length?sliced:[...new Set([...records.map(row=>row.index),...sliceIndexes])].filter(n=>n>=1&&n<=256)
   const automatic=index===null
   if(automatic){
-    if(indexes.length!==1||records.some(row=>!indexes.includes(row.index)))return {index:null,indexes,objects:[]}
+    if(indexes.length!==1||(!sliced.length&&records.some(row=>!indexes.includes(row.index))))return {index:null,indexes,objects:[]}
     index=indexes[0]
   }
+  if(sliced.length&&!sliced.includes(index))return {index,indexes,objects:[]}
   const found=records.filter(row=>row.index===index)
   if(found.length>1)throw Error('INVALID_PLATE')
   const instances=[...(found[0]?.block||'').matchAll(/<model_instance\b[^>]*>([\s\S]*?)<\/model_instance>/gi)]

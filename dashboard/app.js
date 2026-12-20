@@ -1633,54 +1633,95 @@ function creatorPlate(host,p){
     <div class="split-2"><section class="bed-stage"><div class="bed-edge-label">Mặt sau bàn in</div>
     <div id="reference-map"></div><div class="bed-edge-label">Mặt trước bàn in</div></section>
     <aside class="card stack-form"><h2 class="card-title">Đối chiếu với tệp 3MF</h2>
-    <p>Khi tệp được cắt với Exclude Objects, dùng Part Skip trên màn hình máy. Lệnh bỏ từng vật thể qua LAN của ${esc(p.model)} vẫn chưa được xác minh.</p>
-    ${canOperate()?`<label class="field">Tệp trong Kho mẫu<select id="reference-file"></select></label>
-    <label class="field">Bàn in<input type="number" id="reference-index" min="1" max="256"></label>
+    <p>Để bỏ một vật thể, dùng Part Skip trên màn hình máy khi lô được cắt với Exclude Objects. Tính năng bỏ qua LAN của ${esc(p.model)} đang chờ xác minh.</p>
+    ${canOperate()?`<label class="field">Bàn in<input type="number" id="reference-index" min="1" max="256"></label>
+    <label class="field">Tệp trên máy tính<input id="reference-local" type="file" class="file-upload" accept=".3mf" aria-describedby="reference-local-hint"></label>
+    <p id="reference-local-hint" class="small muted">Tối đa 96 MiB. Chỉ đọc để vẽ sơ đồ và không lưu vào Kho mẫu.</p>
+    <label class="field">Hoặc chọn tệp trong Kho mẫu<select id="reference-file" disabled></select></label>
     <button type="button" class="btn btn-soft" id="reference-suggestion" hidden></button>
-    <a class="btn btn-soft" href="/?view=models">Mở Kho mẫu để nhập 3MF</a>`:''}
+    <a class="btn btn-soft" href="/?view=models">Mở Kho mẫu</a>`:''}
     <p role="status" id="reference-note">Số thứ tự trên sơ đồ dùng để đối chiếu vị trí.</p></aside></div>`
   const map=$('reference-map'),select=$('reference-file'),plate=$('reference-index')
-  const note=$('reference-note'),suggestion=$('reference-suggestion')
+  const note=$('reference-note'),suggestion=$('reference-suggestion'),local=$('reference-local')
   const info=text=>{map.textContent=text}
-  if(!select)return info('Cần quyền vận hành để đọc tệp Kho mẫu.')
-  info('Chọn dự án 3MF và số bàn để xem vị trí.')
-  let revision=0
-  void api('/api/models/plates?'+new URLSearchParams({printerId:p.id})).then(({files,reference,plateHint})=>{
-    if(!select.isConnected)return
-    plate.value=plateHint??''
-    select.add(new Option('Chọn tệp 3MF',''))
-    for(const f of files)select.add(new Option(f.name+' · '+f.id.slice(0,8),f.id))
-    const load=async(index,source)=>{
-      const version=++revision
-      const f=files.find(row=>row.id===select.value)
-      suggestion.hidden=true
-      note.textContent={
-        farm:'Tệp đối chiếu theo tên DoToPrintFarm gửi lên máy.',
-        project:'Tệp dự án và số bàn đối chiếu theo tên tệp máy báo.',
-        filename:'Tệp trong Kho mẫu có cùng tên với tệp máy báo.',
-        suggestion:'Bạn đã chọn gợi ý từ tên tệp rút gọn.',
-        manual:'Bạn đã chọn tệp và bàn để đối chiếu.'
-      }[source]+' Sơ đồ thể hiện vị trí trong tệp 3MF.'
-      if(!f)return info('Chọn tệp 3MF trong Kho mẫu.')
-      if(index!=='auto'&&(!plate.value||!plate.checkValidity()))return info('Chọn số bàn hợp lệ.')
-      info('Đang đọc sơ đồ…')
-      try{
-        const {index:n,indexes,objects}=await api('/api/models/plates?'+new URLSearchParams({modelId:f.modelId,id:f.id,kind:f.kind,index}))
+  if(!select)return info('Cần quyền vận hành để xem sơ đồ từ tệp 3MF.')
+  const hint=Number(/_plate_([1-9]\d{0,2})(?:\.gcode)?\.3mf$/i.exec(p.job||'')?.[1])
+  if(!p.stale&&['PRINTING','PAUSED'].includes(p.state)&&hint<=256)plate.value=hint
+  info('Chọn tệp 3MF trên máy tính hoặc trong Kho mẫu để xem sơ đồ.')
+  let revision=0,files=[],previewRequest
+  const load=async(index,source)=>{
+    const version=++revision
+    previewRequest?.abort()
+    const f=files.find(row=>row.id===select.value)
+    const upload=local.files[0]
+    suggestion.hidden=true
+    note.textContent={
+      farm:'Tệp đối chiếu theo tên DoToPrintFarm gửi lên máy.',
+      project:'Tệp dự án và số bàn đối chiếu theo tên tệp máy báo.',
+      filename:'Tệp trong Kho mẫu có cùng tên với tệp máy báo.',
+      suggestion:'Bạn đã chọn gợi ý từ tên tệp rút gọn.',
+      manual:'Bạn đã chọn tệp trong Kho mẫu để đối chiếu.',
+      local:'Tệp đối chiếu từ máy tính: '+(upload?.name||'')
+    }[source]+' Sơ đồ thể hiện vị trí trong tệp 3MF.'
+    if(!f&&!upload)return info('Chọn tệp 3MF để xem sơ đồ.')
+    if(upload&&(!/\.3mf$/i.test(upload.name)||!upload.size||upload.size>96*1024*1024))
+      return info('Chọn tệp 3MF hợp lệ, tối đa 96 MiB.')
+    if(index!=='auto'&&(!plate.value||!plate.checkValidity()))return info('Chọn số bàn hợp lệ.')
+    info('Đang đọc sơ đồ…')
+    const query=new URLSearchParams({index})
+    try{
+      let result
+      if(upload){
+        previewRequest=new AbortController()
+        query.set('preview','plate')
+        query.set('name',upload.name)
+        const response=await fetch('/api/models/files?'+query,{method:'POST',body:upload,
+          headers:{'Content-Type':'application/octet-stream'},signal:previewRequest.signal})
         if(version!==revision||!select.isConnected)return
-        plate.value=n??''
-        if(n===null)return info('Chọn bàn trong tệp'+(indexes.length?': '+indexes.join(', '):'.'))
-        if(!objects.length)return info('Không đủ dữ liệu vị trí bàn '+n+(indexes.length?'. Các bàn trong tệp: '+indexes.join(', '):'.'))
-        map.innerHTML=`<h3>Bàn ${Number(n)} · ${objects.length} vật thể</h3>
-          <svg class="plate-map" viewBox="0 0 1000 1000" aria-label="Sơ đồ tham khảo">
-          ${objects.map((o,i)=>`<g><title>Vật thể ${i+1} · ID ${esc(o.id)}</title>
-            <rect x="${o.x*1000}" y="${(1-o.y-o.h)*1000}" width="${o.w*1000}" height="${o.h*1000}" rx="6"/>
-            <text x="${(o.x+o.w/2)*1000}" y="${(1-o.y-o.h/2)*1000}" font-size="${Math.min(36,440*o.w,600*o.h)}" text-anchor="middle" dominant-baseline="middle">${i+1}</text></g>`).join('')}
-          </svg>`
-      }catch{if(version===revision)info('Không đọc được sơ đồ. Kiểm tra lại tệp 3MF và bàn in.')}
+        if(response.status===401){showLogin();return}
+        if(response.status===429)return info('Đang đọc tệp khác. Chọn lại tệp sau giây lát.')
+        if(!response.ok)throw Error('PREVIEW_FAILED')
+        result=await response.json()
+      }else{
+        for(const [key,value] of Object.entries({modelId:f.modelId,id:f.id,kind:f.kind}))query.set(key,value)
+        result=await api('/api/models/plates?'+query)
+      }
+      if(version!==revision||!select.isConnected)return
+      const {index:n,indexes,objects}=result
+      plate.value=n??''
+      if(n===null)return info('Chọn bàn trong tệp'+(indexes.length?': '+indexes.join(', '):'.'))
+      if(indexes.length&&!indexes.includes(n))
+        return info('Tệp chỉ có dữ liệu cho bàn '+indexes.join(', ')+'. Chọn tệp chứa bàn '+n+' để xem sơ đồ.')
+      if(!objects.length)return info('Không đủ dữ liệu vị trí bàn '+n+(indexes.length?'. Các bàn có trong tệp: '+indexes.join(', ')+'.':'.'))
+      map.innerHTML=`<h3>Bàn ${Number(n)} · ${objects.length} vật thể</h3>
+        <svg class="plate-map" viewBox="0 0 1000 1000" aria-label="Sơ đồ tham khảo">
+        ${objects.map((o,i)=>`<g><title>Vật thể ${i+1} · ID ${esc(o.id)}</title>
+          <rect x="${o.x*1000}" y="${(1-o.y-o.h)*1000}" width="${o.w*1000}" height="${o.h*1000}" rx="6"/>
+          <text x="${(o.x+o.w/2)*1000}" y="${(1-o.y-o.h/2)*1000}" font-size="${Math.min(36,440*o.w,600*o.h)}" text-anchor="middle" dominant-baseline="middle">${i+1}</text></g>`).join('')}
+        </svg>`
+    }catch{if(version===revision&&select.isConnected)info('Không đọc được sơ đồ. Kiểm tra lại tệp 3MF và bàn in.')}
+  }
+  plate.onchange=()=>void load(plate.value||'auto',local.files.length?'local':'manual')
+  local.onchange=()=>{
+    select.value=''
+    void load(plate.value||'auto','local')
+  }
+  select.onchange=()=>{
+    local.value=''
+    void load(plate.value||'auto','manual')
+  }
+  void api('/api/models/plates?'+new URLSearchParams({printerId:p.id})).then(({files:rows,reference,plateHint})=>{
+    if(!select.isConnected)return
+    files=rows
+    select.add(new Option(files.length?'Chọn tệp 3MF':'Kho mẫu chưa có tệp 3MF',''))
+    for(const f of files)select.add(new Option(f.name+' · '+f.id.slice(0,8),f.id))
+    select.disabled=!files.length
+    if(revision)return
+    plate.value=plateHint??''
+    if(!reference){
+      if(plateHint)info('Máy báo bàn '+plateHint+'. Chưa tìm được tệp khớp trong Kho mẫu. Chọn tệp 3MF để xem sơ đồ.')
+      return
     }
-    plate.onchange=()=>void load(plate.value,'manual')
-    select.onchange=()=>void load(plate.value||'auto','manual')
-    if(!reference)return
     if(reference.source==='suggestion'){
       const file=files.find(f=>f.id===reference.id)
       suggestion.textContent='Xem bàn '+reference.index+' trong '+file.name
@@ -1696,7 +1737,7 @@ function creatorPlate(host,p){
     select.value=reference.id
     plate.value=reference.index??''
     void load(plate.value||'auto',reference.source)
-  }).catch(()=>info('Không tải được danh sách 3MF.'))
+  }).catch(()=>{if(!revision&&select.isConnected)note.textContent='Chưa tải được danh sách Kho mẫu. Bạn vẫn có thể mở tệp trên máy tính.'})
 }
 
 function renderSkipObjects(){

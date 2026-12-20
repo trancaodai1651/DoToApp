@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Creator 5 Pro · Tệp máy tính trong Sơ đồ vật thể
+
+Mở 3MF ngay trên trang Sơ đồ vật thể, sử dụng số bàn từ lô hiện tại và báo khi gói đã cắt thuộc bàn khác. Giữ chọn tệp Kho mẫu và quyền đọc hiện có.
+
 ## Kho mẫu · Gói Flashforge một bàn cắt
 
 Nhận gói 3MF Flashforge có G-code ở bàn 2 hoặc bàn khác, giữ nguyên byte và ID vật thể. Hiển thị số bàn để đối chiếu trước khi xem hoặc gửi lô. Chấp nhận metadata Flash Studio lặp cùng loại nhựa cho nhiều đầu phun, giữ kiểm tra tệp một bàn và một đầu sử dụng.

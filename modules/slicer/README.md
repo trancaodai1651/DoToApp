@@ -1,5 +1,9 @@
 # Kho mẫu, OrcaSlicer và in từ tệp
 
+## Xem sơ đồ từ tệp máy tính
+
+Trong **Chi tiết máy → Sơ đồ vật thể**, chọn tệp 3MF trong Kho mẫu hoặc dùng **Tệp trên máy tính**. Số bàn được điền nếu tên lô đang in có hậu tố bàn. Tệp chọn trên máy tính được đọc để lấy sơ đồ và không được lưu vào Kho mẫu. Với bản đã cắt, chỉ các bàn có G-code trong gói mới dùng để đối chiếu. Sơ đồ chỉ tham chiếu vị trí và danh sách từ tệp.
+
 ## Bản Flashforge đã cắt ở bàn khác bàn 1
 
 Xuất **Export plate sliced file** cho bàn đã chọn rồi nhập tệp `.gcode.3mf` vào Kho mẫu. Kho nhận gói Flashforge khi chỉ có một G-code đã cắt, kể cả khi đường dẫn là `Metadata/plate_2.gcode`. Số bàn xuất hiện trong danh sách bản cắt và khi chọn in. Gói tải xuống giữ nguyên metadata và ID Exclude Objects. Xem lớp đọc đúng G-code, còn Sơ đồ vật thể hiển thị ID tham chiếu từ tệp.
