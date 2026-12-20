@@ -2,11 +2,11 @@
 
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
-/OrcaSlicer mở Desktop sau khi xác thực. /OrcaSlicer?quick=1 giữ chế độ cắt nhanh. Tệp nguồn trong Kho mẫu mở đúng dự án, bản đã cắt vẫn có xem lớp. Trong Desktop lưu dự án hoặc xuất G-code vào Home rồi chọn Lưu vào Kho mẫu. Chọn máy & in mở bước kiểm tra hiện có. Lưu preset vào tài khoản riêng, tự đồng bộ mỗi 20 giây và khi đóng bằng thanh web. Migration 008 bổ sung lưu preset và tăng giới hạn dự án 3MF lên 96 MiB. Tệp in và STL giữ 32 MiB.
+Bản ddd0b55 đã kích hoạt trên 01 và 02. Kiểm tra lần lưu tiếp theo với tài khoản production và dự án nhiều bàn bằng phiên người vận hành.
 
-Sơ đồ Creator 5/Pro lấy vị trí từ tệp 3MF trong kho. Đây là tham chiếu theo bàn, không xác nhận lô trên firmware. API LAN cho phép bỏ từng vật thể trên firmware 2.0.0 chưa được xác minh, không mở capability và không gửi lệnh tới thiết bị.
+Ở màn hình Creator, chọn Sơ đồ vật thể → dự án từ Kho mẫu → số bàn. Khi không có tệp khớp, nhập 3MF nguồn từ Kho mẫu rồi chọn lại thủ công.
 
-Node 24.16.0 đạt 53/53 npm test trên TEST_DB. Bootstrap Ubuntu với Node 24 và pwsh, rollback giả lập đều đạt. Lab Chrome mở thẳng đúng tệp, lưu dự án 3MF và G-code thử vào cùng mẫu, hộp chọn máy khóa khi không đủ điều kiện, khôi phục preset sau khi mở lại. PostgreSQL thử riêng lưu và đọc lại dự án giả lập khoảng 74 MiB đúng digest. Bộ đọc riêng khớp từng ID với ảnh vị trí trên 6 bàn của dự án đối chiếu. Chưa chạy in thật.
+Chưa xác minh được giao thức bỏ từng vật thể qua LAN trên Creator 5 Pro firmware 2.0.0. [Tài liệu cộng đồng](https://github.com/Parallel-7/flashforge-api-docs/wiki/Creator-5-Series) mô tả điều khiển cả lô. Chỉ mở điều khiển sau khi xác minh giao thức, nhận dạng lô, ID máy và capability. Không dùng ID trong tệp làm lệnh điều khiển.
 
 ## 20/12/2026 · OrcaSlicer Desktop, bàn in và màn hình Ember
 
