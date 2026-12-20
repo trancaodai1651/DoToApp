@@ -1,5 +1,11 @@
 # Kho mẫu, OrcaSlicer và in từ tệp
 
+## Bản Flashforge đã cắt ở bàn khác bàn 1
+
+Xuất **Export plate sliced file** cho bàn đã chọn rồi nhập tệp `.gcode.3mf` vào Kho mẫu. Kho nhận gói Flashforge khi chỉ có một G-code đã cắt, kể cả khi đường dẫn là `Metadata/plate_2.gcode`. Số bàn xuất hiện trong danh sách bản cắt và khi chọn in. Gói tải xuống giữ nguyên metadata và ID Exclude Objects. Xem lớp đọc đúng G-code, còn Sơ đồ vật thể hiển thị ID tham chiếu từ tệp.
+
+Giữ kiểm tra một đầu sử dụng, khớp model, nhựa, cỡ béc và quyền thiết bị. Nút bỏ từng mẫu qua LAN cần được nghiệm thu riêng cho firmware và máy.
+
 ## Tệp in theo máy
 
 Mở **OrcaSlicer Desktop → Máy in** hoặc **Chi tiết máy → Tệp in**. Chọn một máy đã đăng ký để nhập G-code hoặc 3MF đã cắt. Chọn **Chỉ máy đang chọn** hoặc **Các máy cùng model**. Tệp được lưu vào Kho mẫu. Các máy Bambu dùng gói `.gcode.3mf`. Máy khác model cần tệp đã cắt cho đúng cấu hình.

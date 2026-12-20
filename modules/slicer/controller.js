@@ -1,12 +1,11 @@
 import {creatorJobHint,creatorReference,plateReference} from './plate-reference.js'
 import {randomUUID} from 'node:crypto'
 import {body,send} from '../../apps/http.js'
-import {ModelFiles,MAX_BYTES,MAX_PROJECT,prepareFile} from './files.js'
+import {ModelFiles,MAX_BYTES,MAX_PROJECT,prepareFile,previewGcode} from './files.js'
 import {publicProfile} from './orca.js'
 import {ModelLibrary} from '../workflow/models.js'
 import {selectWorker} from './policy.js'
 import {printOptions,checkAccess} from './print.js'
-import {extractZipEntries} from '../printers/bambu-ftps.js'
 import {isFlashforge} from '../printers/model.js'
 
 async function workerStatus(url){
@@ -126,7 +125,7 @@ export class LibraryController{
         const hint=printer?creatorJobHint(printer):null
         const names=hint&&!hint.abbreviated?[hint.job,hint.project].filter(Boolean):[]
         const {rows}=await this.pool.query(
-          "SELECT id, model_id AS \"modelId\",kind,name FROM farm.model_files WHERE lower(name) LIKE '%.3mf' "+
+          "SELECT id, model_id AS \"modelId\",kind,name,settings->'plateIndex' AS \"plateIndex\" FROM farm.model_files WHERE lower(name) LIKE '%.3mf' "+
           "ORDER BY CASE WHEN id::text=$1 THEN 0 WHEN name=ANY($2::text[]) THEN 1 "+
           "WHEN kind='source' AND left(name,length($3::text))=$3 AND right(name,length($4::text))=$4 "+
           "AND length(name)>length($3)+length($4) THEN 1 ELSE 2 END, created_at DESC, id LIMIT 1000",
@@ -164,7 +163,7 @@ export class LibraryController{
       this.previewing=true
       try{
         const file=await this.files.get(query.id,query.modelId,query.kind)
-        const data=file.settings.packaged?extractZipEntries(file.data,['Metadata/plate_1.gcode'],MAX_BYTES,true).get('Metadata/plate_1.gcode'):file.data
+        const data=previewGcode(file)
         if(!data)throw Error('NO_GCODE')
         return send(res,200,data,'application/octet-stream')
       }finally{this.previewing=false}

@@ -3404,7 +3404,7 @@ async function loadModelFiles(modelId){
     if(!panel.isConnected)return
     const sources=files.filter(f=>f.kind==='source')
     const ready=files.filter(f=>f.kind==='ready')
-    const summary=s=>esc(s.model+' · '+s.material+' · béc '+s.nozzle+' mm · lớp '+s.layer+' mm')
+    const summary=s=>esc(s.model+' · '+s.material+' · béc '+s.nozzle+' mm · lớp '+s.layer+' mm'+(s.plateIndex?' · bàn '+s.plateIndex:''))
     const row=f=>`<div class="file-row">
       <div><strong>${esc(f.name)}</strong>
         <div class="small muted">${(f.bytes/1048576).toFixed(2)} MiB · ${f.kind==='ready'?summary(f.settings):'Tệp nguồn'}</div>
@@ -3602,7 +3602,7 @@ function openLibraryPrint(file,printerId){
   const dlg=$('entity-dialog')
   const bodyEl=$('entity-dialog-body')
   $('entity-dialog-title').textContent='In từ Kho mẫu'
-  $('entity-dialog-sub').textContent=file.name+' · '+s.model+' · '+s.material+' · '+s.nozzle+' mm'
+  $('entity-dialog-sub').textContent=file.name+' · '+s.model+' · '+s.material+' · '+s.nozzle+' mm'+(s.plateIndex?' · bàn '+s.plateIndex:'')
   const targets=state.printers.filter(p=>p.model===s.model&&(!printerId||p.id===printerId)&&
     (!s.targetPrinterId||p.id===s.targetPrinterId)&&availableForLibraryPrint(p))
   bodyEl.innerHTML=`<form id="library-print" class="stack-form">

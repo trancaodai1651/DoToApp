@@ -1,6 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto'
 import {extractZipEntries} from '../printers/bambu-ftps.js'
-import {isBambu,isSnapmaker,models} from '../printers/model.js'
+import {isBambu,isFlashforge,isSnapmaker,models} from '../printers/model.js'
 
 export const MAX_PROJECT=96*1024*1024
 export const PROJECT_EXPANDED=768*1024*1024
@@ -8,6 +8,51 @@ export const MAX_BYTES=32*1024*1024
 export const MAX_3MF_EXPANDED_BYTES=256*1024*1024
 export const digest=data=>createHash('sha256').update(data).digest('hex')
 export const brand=model=>isBambu(model)?'Bambu Lab':isSnapmaker(model)?'Snapmaker':'Flashforge'
+
+const platePath=/^Metadata\/plate_([1-9]\d{0,2})\.gcode$/
+const projectPath='Metadata/project_settings.config'
+const projectConfigLimit=1024*1024
+
+function read3mf(name,data){
+  let toolpaths=0, geometry=false, hasProject=false, entry
+  const entries=extractZipEntries(data,path=>{
+    if(/\.model$/i.test(path))geometry=true
+    if(path.toLowerCase()===projectPath.toLowerCase()){
+      hasProject=true
+      return true
+    }
+    if(!/\.gcode$/i.test(path))return false
+    toolpaths++
+    if(toolpaths===1&&platePath.test(path)){
+      entry=path
+      return true
+    }
+    return false
+  },MAX_BYTES+projectConfigLimit,true,PROJECT_EXPANDED)
+  if(toolpaths&&data.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
+  if(toolpaths>1)throw Error('MULTI_PLATE')
+  if(toolpaths)extractZipEntries(data,[],0,true)
+  if(hasProject){
+    const json=entries.get(projectPath)
+    if(!json||json.length>projectConfigLimit)throw Error('INVALID_3MF')
+    let project
+    try{project=JSON.parse(json)}catch{throw Error('INVALID_3MF')}
+    if(!project||[project.post_process].flat().some(Boolean))throw Error('INVALID_3MF')
+  }
+  const gcode=entries.get(entry)
+  const plateIndex=entry?Number(platePath.exec(entry)[1]):null
+  if(gcode?.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
+  if(toolpaths?(!gcode||plateIndex>256):(!geometry||/\.gcode\.3mf$/i.test(name)))throw Error('INVALID_3MF')
+  return {gcode,plateIndex}
+}
+
+export function previewGcode(file){
+  if(!file.settings.packaged)return file.data
+  const index=file.settings.plateIndex??1
+  if(!Number.isInteger(index)||index<1||index>256)throw Error('INVALID_3MF')
+  const entry='Metadata/plate_'+index+'.gcode'
+  return extractZipEntries(file.data,[entry],MAX_BYTES,true).get(entry)
+}
 
 export function settings(raw){
   const {model,material}=raw
@@ -30,22 +75,32 @@ function metadata(buf){
   return {code,value,known,material,nozzle,layer}
 }
 
+function filamentTypes(material,model){
+  if(!material)return []
+  return isFlashforge(model)?material.split(';').map(part=>part.trim().toUpperCase()):[material.toUpperCase()]
+}
+
 // Hints for the confirmation form only. prepareFile validates the actual
 // artifact and supplied settings again when committing to the library.
 export function exportHints(name,bytes){
   if(!/\.gcode$/i.test(name)&&!/\.3mf$/i.test(name))throw Error('INVALID_FILE_NAME')
-  const code=/\.gcode$/i.test(name)?bytes:extractZipEntries(bytes,['Metadata/plate_1.gcode'],MAX_BYTES,true,PROJECT_EXPANDED).get('Metadata/plate_1.gcode')
+  const code=/\.gcode$/i.test(name)?bytes:read3mf(name,bytes).gcode
   if(!code){
     prepareFile(name,bytes,{},'source')
     return {kind:'source'}
   }
   const {known,material,nozzle,layer}=metadata(code)
-  return {kind:'ready',model:known||'',material:material?.slice(0,32)||'',nozzle:Number(nozzle?.split(/[,;]/)[0])||null,layer:Number(layer)||null}
+  let materialHint=material||''
+  if(isFlashforge(known)){
+    const types=new Set(filamentTypes(material,known))
+    materialHint=types.size===1?[...types][0]:''
+  }
+  return {kind:'ready',model:known||'',material:materialHint.slice(0,32),nozzle:Number(nozzle?.split(/[,;]/)[0])||null,layer:Number(layer)||null}
 }
 
 function inspectCode(buf,profile){
   const {code,value,known,material,nozzle,layer}=metadata(buf)
-  if((known&&known!==profile.model)||(value('printer_model')&&!known)||(material&&material.toUpperCase()!==profile.material)||
+  if((known&&known!==profile.model)||(value('printer_model')&&!known)||filamentTypes(material,profile.model).some(type=>type!==profile.material)||
      (nozzle&&nozzle.split(/[,;]/).some(n=>Number(n)!==profile.nozzle))||
      (layer&&Number(layer)!==profile.layer))throw Error('INCOMPATIBLE_PROFILE')
   const tools=new Set()
@@ -64,30 +119,8 @@ export function prepareFile(name,data,raw,kind){
   if(typeof name!=='string'||!/^[\p{L}\p{M}\d _()+.-]{1,96}\.(?:3mf|stl|gcode)$/iu.test(name)||name.includes('..'))throw Error('INVALID_FILE_NAME')
   const archive=/\.3mf$/i.test(name)
   if(data.length>MAX_BYTES&&(!archive||kind==='ready'))throw Error('INVALID_FILE_SIZE')
-  let plate
-  if(archive){
-    let plates=0,geometry=false,projects=0
-    const entries=extractZipEntries(data,path=>{
-      if(/\.model$/i.test(path))geometry=true
-      if(/\.gcode$/i.test(path))plates++
-      if(/^Metadata\/project_settings\.config$/i.test(path)){projects++;return true}
-      return path==='Metadata/plate_1.gcode'
-    },MAX_BYTES+1048576,true,PROJECT_EXPANDED)
-    if(plates&&data.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
-    if(plates)extractZipEntries(data,[],0,true)
-    if(projects){
-      const json=entries.get('Metadata/project_settings.config')
-      if(!json||json.length>1048576)throw Error('INVALID_3MF')
-      let project
-      try{project=JSON.parse(json)}catch{throw Error('INVALID_3MF')}
-      if(!project||[project.post_process].flat().some(Boolean))throw Error('INVALID_3MF')
-    }
-    plate=entries.get('Metadata/plate_1.gcode')
-    if(plate?.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
-    if(plates>1)throw Error('MULTI_PLATE')
-    if(plates&&!plate||!plates&&(!geometry||/\.gcode\.3mf$/i.test(name)))throw Error('INVALID_3MF')
-  }
-  if(!plate&&!/\.gcode$/i.test(name)){
+  const {gcode,plateIndex}=archive?read3mf(name,data):{}
+  if(!gcode&&!/\.gcode$/i.test(name)){
     if(kind==='ready')throw Error('NO_GCODE')
     if(!archive&&!(data.length>=134&&84+50*data.readUInt32LE(80)===data.length)&&
        !/^\s*solid\b[\s\S]*\bfacet\s+normal\b/i.test(data.toString('ascii',0,2048)))throw Error('INVALID_STL')
@@ -95,11 +128,12 @@ export function prepareFile(name,data,raw,kind){
   }
   if(kind==='source')throw Error('SOURCE_REQUIRED')
   const profile=settings(raw)
-  if(isBambu(profile.model)&&!plate)throw Error('BAMBU_3MF_REQUIRED')
-  const info=inspectCode(plate||data,profile)
+  if(isBambu(profile.model)&&!gcode)throw Error('BAMBU_3MF_REQUIRED')
+  if(gcode&&plateIndex!==1&&!isFlashforge(profile.model))throw Error('INVALID_3MF')
+  const info=inspectCode(gcode||data,profile)
   const packaged=archive&&!isSnapmaker(profile.model)
   return {kind:'ready',name:archive&&!packaged?name.replace(/(?:\.gcode)?\.3mf$/i,'.gcode'):name,
-    data:packaged?data:plate||data,settings:{...profile,...info,packaged}}
+    data:packaged?data:gcode||data,settings:{...profile,...info,packaged,...(packaged&&plateIndex!==1?{plateIndex}:{})}}
 }
 
 const columns='id,model_id AS "modelId",kind,name,octet_length(data) AS bytes,digest,settings,created_at AS "createdAt"'

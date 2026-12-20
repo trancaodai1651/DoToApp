@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Bản cắt Flashforge bàn 2 · Nghiệm thu thiết bị
+
+Đã xác nhận nhập và xem lớp bằng tệp thật trong lab. Đối chiếu với đúng lô đã chạy trên Creator 5 Pro 2.0.0 khi có môi trường thử được phép. Để mở bỏ riêng qua LAN, cần manifest do firmware cung cấp theo đúng lô và phản hồi đọc lại. Không mở capability dựa vào ID trong ảnh hoặc tệp 3MF.
+
 ## Creator 5 Pro · Nghiệm thu ánh xạ LAN và bản xuất bàn 2
 
 Bản xuất bàn 2 có đủ 16 đối tượng đã được kiểm tra. Với một lô thử được phép, cần định danh lô và API đọc tên hoặc ID do firmware dùng, sau đó đối chiếu từng vật thể và kiểm tra lại trạng thái trước khi cấp quyền bỏ riêng. Endpoint hiện biết không trả dữ liệu này. Khi mở rộng bộ nhập 3MF, cần nhận diện đường dẫn G-code của bàn duy nhất từ gói, giữ liên kết metadata tương ứng và nghiệm thu riêng theo cách Flashforge chọn bàn. Giữ tệp người dùng, dữ liệu LAN và thông tin xác thực ngoài Git.

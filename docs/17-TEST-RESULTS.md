@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Kho mẫu · Gói Flashforge bàn 2
+
+- Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+- HTTP trong lab riêng với bản Flash Studio bàn 2 thật trả 201. Xem lớp trả nguyên G-code bàn 2, tải lại nguyên từng byte của gói và tra đủ 16 ID từ sơ đồ. Tệp nghiên cứu không đưa vào Git hoặc dữ liệu production.
+- Kiểm thử với dữ liệu giả lập chứng minh chuyển nguyên gói từ Central tới adapter Flashforge và nhận đúng số bàn. Test từ chối gói nhiều G-code, nhựa không đồng nhất hoặc model không tương thích. Chưa gửi lệnh đến máy in thật.
+
 ## Creator 5 Pro 2.0.0 · Bản xuất bàn 2 có Exclude Objects
 
 - CRC gói và mã kiểm tra G-code lưu trong gói đều khớp. Flash Studio 1.7.25 xuất một G-code ở bàn 2 với `exclude_object=1`. Mười sáu tên duy nhất ghép đúng 16 ID trong `slice_info.config`; có 16 đa giác trong vùng in, 16 tâm riêng, 320 cặp đoạn bắt đầu và kết thúc. Tâm trong G-code và hộp bao cùng thứ tự sau quy đổi hệ tọa độ.

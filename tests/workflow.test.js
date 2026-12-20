@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import {PNG} from 'pngjs'
 import {creatorJobHint,creatorReference,plateReference} from '../modules/slicer/plate-reference.js'
-import {exportHints} from '../modules/slicer/files.js'
+import {exportHints,previewGcode} from '../modules/slicer/files.js'
 import {sanitizeSnapshot} from '../apps/orca-presets.js'
 import {bambuPlateSource} from '../connectors/lan.js'
 import {screenSnapshot} from '../modules/printers/screen.js'
@@ -329,6 +329,56 @@ test('library distinguishes source and ready files, preserves packages and rejec
   assert.throws(()=>prepareFile('p.3mf',buildMinimalZip({'Metadata/plate_1.gcode':code,'Metadata/plate_2.gcode':code}),preset),/MULTI_PLATE/)
 })
 
+test('Flashforge single sliced plate 2 retains every ID and transfers the unmodified archive',async t=>{
+  const count=16
+  const png=new PNG({width:4,height:4})
+  const objects=Array.from({length:count},(_,i)=>({id:800+i,name:'bench_copy_'+i}))
+  for(const [i,o] of objects.entries()){
+    png.data.writeUIntLE(o.id,i*4,3)
+    png.data[i*4+3]=255
+  }
+  const slice='<config><plate><metadata key="index" value="2"/>'+
+    objects.map(o=>`<object identify_id="${o.id}" name="${o.name}"/>`).join('')+'</plate></config>'
+  const plateTwoCode='; printer_model = Flashforge Creator 5 Pro\n; filament_type = PLA;PLA;PLA;PLA\n'+
+    '; nozzle_diameter = 0.4,0.4,0.4,0.4\n; layer_height = 0.2\n; exclude_object = 1\n'+
+    objects.map(o=>`EXCLUDE_OBJECT_DEFINE NAME=${o.name} CENTER=10,20`).join('\n')+'\nT0\nG1 X10 E1\n'
+  const entries={'Metadata/plate_2.gcode':plateTwoCode,'Metadata/slice_info.config':slice,
+    'Metadata/model_settings.config':'<config><plate><metadata key="plater_id" value="1"/></plate><plate><metadata key="plater_id" value="2"/><metadata key="gcode_file" value="Metadata/plate_2.gcode"/></plate></config>',
+    'Metadata/pick_2.png':PNG.sync.write(png)}
+  const archive=buildMinimalZip(entries)
+  const name='sliced.gcode.3mf'
+  const hints=exportHints(name,archive)
+  assert.deepEqual(hints,{kind:'ready',model:'Creator 5 Pro',material:'PLA',nozzle:0.4,layer:0.2})
+  const ready=prepareFile(name,archive,hints,'ready')
+  assert.equal(ready.settings.plateIndex,2)
+  assert.deepEqual(ready.data,archive)
+  assert.equal(previewGcode(ready).toString(),plateTwoCode)
+  assert.equal(previewGcode({data:zip,settings:{packaged:true}}).toString(),code)
+  assert.deepEqual(plateReference(ready.data,2).objects.map(o=>o.id),objects.map(o=>String(o.id)))
+  assert.throws(()=>prepareFile(name,archive,{...hints,model:'A1'},'ready'),/INVALID_3MF/)
+  const mixed=buildMinimalZip({...entries,'Metadata/plate_2.gcode':plateTwoCode.replace('PLA;PLA;PLA;PLA','PLA;PETG;PLA;PLA')})
+  assert.equal(exportHints(name,mixed).material,'')
+  assert.throws(()=>prepareFile(name,mixed,hints,'ready'),/INCOMPATIBLE_PROFILE/)
+  const file={...ready,id:randomUUID(),digest:digest(archive),bytes:archive.length}
+  const current=idle('Creator 5 Pro','2')
+  const connector={current,config:{model:current.model,id:current.id,host:'fixture.invalid'},
+    execute:async(action,options)=>{
+      assert.equal(action,'startPrint')
+      assert.equal(options.file,'doto-'+file.id+'.gcode.3mf')
+      assert.equal(options.plate,2)
+      return {ok:true}
+    }}
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(String(url).endsWith('/print-file'))return new Response(archive)
+    assert.equal(new URL(url).pathname,'/uploadGcode')
+    assert.deepEqual(Buffer.from(await options.body.get('gcodeFile').arrayBuffer()),archive)
+    assert.equal(options.headers.printNow,'false')
+    return Response.json({code:0})
+  })
+  const cfg={central:'https://central.invalid',verifiedUploads:[{id:current.id,model:current.model}]}
+  assert.equal((await printModel(cfg,connector,{...request,slotId:'2',file,key:'fixture',deadline:Date.now()+30000},()=>true)).ok,true)
+})
+
 test('print requires verified device, fresh matching telemetry, permissions, idle bed and compatible filament',()=>{
   const file=ready('Snapmaker U1'),p=idle(file.settings.model,'T0')
   const user={role:'Operator',printers:['fixture'],commands:['startPrint','uploadFile','bedLevel']}
@@ -544,6 +594,10 @@ test('Creator current job resolves exact files and board suffixes without treati
   const files=[source,ready]
   const hint=(job,extra={})=>creatorJobHint({job,state:'PRINTING',...extra})
   assert.deepEqual(creatorReference(files,hint('doto-'+id+'.gcode.3mf')),{id,index:1,source:'farm'})
+  const plate2=[source,{...ready,plateIndex:2}]
+  assert.deepEqual(creatorReference(plate2,hint('doto-'+id+'.gcode.3mf')),{id,index:2,source:'farm'})
+  assert.deepEqual(creatorReference(plate2,hint('doto-'+id+'_plate_2.3mf')),{id,index:2,source:'farm'})
+  assert.equal(creatorReference(plate2,hint('doto-'+id+'_plate_3.3mf')),null)
   assert.deepEqual(creatorReference(files,hint(ready.name)),{id,index:null,source:'filename'})
   assert.deepEqual(creatorReference([source],hint(ready.name)),{id:source.id,index:2,source:'project'})
   assert.deepEqual(creatorReference(files,hint('Creator...Set_plate_2.3mf',{state:'PAUSED'})),{id:source.id,index:2,source:'suggestion'})

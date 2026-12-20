@@ -5,7 +5,8 @@ export function creatorJobHint(printer){
   if(printer.stale||!['PRINTING','PAUSED'].includes(printer.state)||!printer.job)return null
   const job=printer.job.split(/[\\/]/).at(-1)
   if(!/\.3mf$/i.test(job))return null
-  const fileId=/^doto-([a-f0-9-]{36})\.gcode\.3mf$/.exec(job)?.[1]||null
+  const farmFile=/^doto-([a-f0-9-]{36})(?:_plate_([1-9]\d{0,2}))?(?:\.gcode)?\.3mf$/i.exec(job)
+  const fileId=farmFile&&(!farmFile[2]||Number(farmFile[2])<=256)?farmFile[1].toLowerCase():null
   const suffix=/_plate_([1-9]\d{0,2})(?:\.gcode)?\.3mf$/i.exec(job)
   const index=Number(suffix?.[1])||null
   const project=suffix&&index<=256?job.slice(0,suffix.index)+'.3mf':null
@@ -20,7 +21,8 @@ export function creatorReference(files,hint){
   const {job,fileId,index,project,abbreviated,elision}=hint
   if(fileId){
     const file=files.find(f=>f.id===fileId&&f.kind==='ready')
-    return file?{id:file.id,index:1,source:'farm'}:null
+    const savedIndex=file?.plateIndex??1
+    return file&&(!index||index===savedIndex)?{id:file.id,index:savedIndex,source:'farm'}:null
   }
   if(abbreviated){
     if(!elision)return null
@@ -30,7 +32,7 @@ export function creatorReference(files,hint){
     return matches.length===1?{id:matches[0].id,index,source:'suggestion'}:null
   }
   const exact=files.filter(f=>f.name===job)
-  if(exact.length)return exact.length===1?{id:exact[0].id,index:null,source:'filename'}:null
+  if(exact.length)return exact.length===1?{id:exact[0].id,index:exact[0].plateIndex??null,source:'filename'}:null
   const sources=files.filter(f=>f.kind==='source'&&f.name===project)
   return sources.length===1?{id:sources[0].id,index,source:'project'}:null
 }

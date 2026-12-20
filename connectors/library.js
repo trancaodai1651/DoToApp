@@ -41,5 +41,5 @@ export async function printModel(cfg,connector,params,active){
   check()
   await upload(connector,name,data)
   const options=check()
-  return connector.execute('startPrint',{...options,file:name,plate:1},check)
+  return connector.execute('startPrint',{...options,file:name,plate:file.settings.plateIndex??1},check)
 }

@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Kho mẫu · Nhập bản cắt bàn 2 cho Creator 5 Pro
+
+Kho mẫu nhận gói Flashforge chứa duy nhất một G-code ở `Metadata/plate_N.gcode`. Với bản bàn 2, lưu số bàn trong metadata và giữ nguyên gói nhập, gồm G-code, `slice_info.config`, ảnh và toàn bộ ID. Xem lớp dùng đúng G-code. Sơ đồ và lệnh chuyển tệp dùng số bàn đã lưu. Hộp thoại Kho mẫu hiển thị số bàn. Tệp cũ vẫn mặc định bàn 1.
+
+Flash Studio có thể lặp cùng loại nhựa cho bốn đầu phun. Bản sửa chấp nhận danh sách nhựa Flashforge khi tất cả mục cùng khớp nhựa đã chọn. Kiểm tra vật liệu khác nhau, cỡ béc, số đầu sử dụng và số G-code trong gói giữ nguyên. Không đổi schema hoặc capability.
+
+Lab cô lập với tệp người dùng xác nhận HTTP 201, gói tải lại giống từng byte, xem lớp lấy nguyên G-code bàn 2 và sơ đồ trả đúng 16 ID của gói. Kiểm thử Gateway giả lập xác nhận chuyển đúng gói, chưa kiểm tra in thật. Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap PowerShell 7.6.9 và rollback mô phỏng đạt.
+
+Chưa có bằng chứng đủ để bỏ từng vật thể qua LAN trên Creator 5 Pro 2.0.0. Mục này yêu cầu định danh lô, ánh xạ ID do firmware dùng và phản hồi đọc lại sau khi bỏ. Bản sửa không dùng ID trong gói làm lệnh điều khiển.
+
 ## Creator 5 Pro 2.0.0 · Bản cắt bàn 2 có 16 vật thể
 
 Bản xuất Flash Studio 1.7.25 mới chứa duy nhất `Metadata/plate_2.gcode`. Liên kết G-code trong `model_settings.config` và chỉ số trong `slice_info.config` đều xác nhận bàn 2. Gói và luồng G-code khớp các mã kiểm tra toàn vẹn lưu sẵn. `exclude_object=1` có trong cấu hình và G-code. Phần `Plate5` trong tên tệp trùng tên vật thể đầu tiên. Chỉ số bàn được xác định từ nội dung gói.

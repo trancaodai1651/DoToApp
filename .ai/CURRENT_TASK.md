@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Kho mẫu · Nhận bản Flashforge bàn 2
+
+Đã sửa luồng nhập, xem lớp, hiển thị số bàn và giữ nguyên gói Flashforge đã cắt ở bàn khác bàn 1. Lab HTTP với tệp thật xác nhận đủ 16 ID và tải lại từng byte khớp. Kiểm thử hồi quy đạt 56/56, bootstrap và rollback mô phỏng đạt. CI và triển khai sử dụng quy trình tự cập nhật hiện có. Bỏ từng vật thể qua LAN chưa đủ bằng chứng để mở.
+
 ## Creator 5 Pro · Xác nhận bản cắt 16 vật thể
 
 Đã xác nhận bản Flash Studio 1.7.25 chứa G-code bàn 2, Exclude Objects đã bật và 16/16 tên G-code khớp ID số trong cùng gói. Trạng thái LAN hiện là lô khác, trong khi `/detail`, `/gcodeList` và `/gcodeThumb` chưa cho danh sách ID hay trạng thái bỏ riêng. Bộ nhập hiện trả `INVALID_3MF` cho gói chỉ chứa `plate_2.gcode`. Hồi quy 55/55 và bootstrap đạt. Chỉ cập nhật bàn giao, không thay đổi bản chạy.

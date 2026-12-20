@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Bản cắt Flashforge ở một bàn
+
+Kho mẫu ghi `plateIndex` trong metadata khi gói Flashforge chứa duy nhất một G-code ở bàn khác bàn 1. Gói và ID vật thể được giữ nguyên. File cũ thiếu trường này tiếp tục dùng bàn 1. Giao thức LAN bỏ từng vật thể của Creator 5 Pro 2.0.0 được đánh giá riêng với khả năng đọc tệp.
+
 ## Creator 5 Pro · ID số trong gói và tên loại trừ trong G-code
 
 Gói xuất bàn 2 có 16 `identify_id` trong `slice_info.config`, ghép một-một theo tên đầy đủ với 16 định nghĩa loại trừ trong G-code. Tên đầy đủ phân biệt các bản sao. Sơ đồ có thể đọc đúng bàn này từ gói. Bộ nhập tệp in hiện chỉ chấp nhận gói có G-code đúng đường dẫn bàn 1. Firmware 2.0.0 chưa có ánh xạ LAN đã xác minh từ các lần đọc hiện tại.
