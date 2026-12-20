@@ -24,7 +24,11 @@ try {
     Move-Item -LiteralPath (Join-Path $payload 'electron.exe') -Destination (Join-Path $payload 'DoToPrintFarm.exe')
     $appDirectory = Join-Path $payload 'resources/app'
     New-Item -ItemType Directory -Path $appDirectory | Out-Null
-    Copy-Item -LiteralPath @((Join-Path $root 'apps/desktop/package.json'),(Join-Path $root 'apps/desktop/main.cjs')) -Destination $appDirectory
+    $appFiles = 'package.json','main.cjs','device-monitor.cjs','device-monitor.html','device-monitor.js'
+    foreach ($file in $appFiles) {
+        Copy-Item -LiteralPath (Join-Path $root ('apps/desktop/' + $file)) -Destination $appDirectory
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'modules/printers/model.js') -Destination (Join-Path $appDirectory 'printer-model.mjs')
     if (!$OrcaArchive) {
         $OrcaArchive = Join-Path $work 'orca.zip'
         $orcaUri = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v$orcaVersion/OrcaSlicer_Windows_V${orcaVersion}_x64_portable.zip"
@@ -43,10 +47,25 @@ try {
     & $compiler /nologo /target:exe /platform:x64 /optimize+ "/out:$nativeHost" $hostSource
     if ($LASTEXITCODE -ne 0) { throw 'Windows native host compilation failed' }
     $testProfile = Join-Path $work 'SmokeProfile'
+    $testMachine = Join-Path $testProfile 'OrcaSlicer/user/default/machine'
+    New-Item -ItemType Directory -Path $testMachine | Out-Null
+    $testPreset = Join-Path $testMachine 'Creator Lab.json'
+    @{
+        name = 'Creator Lab'
+        inherits = 'Flashforge Creator 5 Pro 0.4 nozzle'
+        host_type = 'flashforge'
+        print_host = '192.168.88.12'
+        flashforge_serial_number = 'LAB-SERIAL'
+        printhost_apikey = 'LAB-CODE'
+    } | ConvertTo-Json | Set-Content -LiteralPath $testPreset -Encoding utf8
     $process = Start-Process -FilePath (Join-Path $payload 'DoToPrintFarm.exe') -WindowStyle Hidden -PassThru `
         -ArgumentList @('--smoke-test', ('--user-data-dir="' + $testProfile + '"'))
     if (!$process.WaitForExit(90000)) { $process.Kill(); throw 'Windows app smoke test timed out' }
     if ($process.ExitCode -ne 0) { throw "Windows app smoke test failed ($($process.ExitCode))" }
+    $testedUrl = (Get-Content -LiteralPath $testPreset -Raw | ConvertFrom-Json).print_host_webui
+    if ($testedUrl -notmatch '^http://127\.0\.0\.1:\d+/device/[0-9a-f-]{36}/$') {
+        throw 'Packaged app did not prepare the Flashforge Device tab'
+    }
     $asset = Join-Path $out $assetName
     if (Test-Path -LiteralPath $asset) { throw "Artifact already exists: $asset" }
     Compress-Archive -LiteralPath $payload -DestinationPath $asset
@@ -71,6 +90,10 @@ try {
         )
         if (!$installed.WaitForExit(90000)) { $installed.Kill(); throw 'Installed app smoke test timed out' }
         if ($installed.ExitCode -ne 0) { throw "Installed app smoke test failed ($($installed.ExitCode))" }
+        $installedUrl = (Get-Content -LiteralPath $testPreset -Raw | ConvertFrom-Json).print_host_webui
+        if ($installedUrl -eq $testedUrl -or $installedUrl -notmatch '^http://127\.0\.0\.1:\d+/device/[0-9a-f-]{36}/$') {
+            throw 'Installed app did not renew the Flashforge Device URL'
+        }
         $uninstaller = Start-Process -FilePath (Join-Path $installTest 'unins000.exe') -WindowStyle Hidden -PassThru -ArgumentList @(
             '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
         )

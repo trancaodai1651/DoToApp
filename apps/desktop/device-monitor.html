@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thiết bị Flashforge · DoToPrintFarm</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;background:#121923;color:#f5f7fa;font:15px/1.45 system-ui,sans-serif}
+    main{max-width:1260px;margin:auto;padding:clamp(16px,3vw,36px)}
+    header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:22px}
+    h1{font-size:clamp(20px,3vw,30px);margin:0;overflow-wrap:anywhere}
+    h2{font-size:16px;margin:0 0 12px}
+    section,figure{margin:0;background:#1b2533;border:1px solid #334152;border-radius:12px;overflow:hidden}
+    section{padding:20px}
+    .layout{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(245px,1fr);gap:16px}
+    figure{background:#0c1119;display:grid;align-content:center;aspect-ratio:16/9;position:relative}
+    img{width:100%;height:100%;object-fit:contain;position:absolute}
+    figcaption{padding:16px;text-align:center;color:#c4cfde}
+    .state{padding:5px 11px;border-radius:20px;background:#263445;color:#d5dfec;flex-shrink:0}
+    .state[data-state=PRINTING]{background:#13483e;color:#8aebcc}
+    .state[data-state=FAILED],.state[data-state=OFFLINE]{background:#522931;color:#ffc8d2}
+    #job{overflow-wrap:anywhere;color:#cad4e1;margin-bottom:12px}
+    progress{width:100%;height:12px;accent-color:#36c6a2}
+    dl{display:grid;grid-template-columns:1fr auto;gap:10px;margin:16px 0 0}
+    dt{color:#bac7d9}
+    dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+    @media(max-width:680px){.layout{grid-template-columns:1fr}}
+  </style>
+  <script src="monitor.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><h1 id="name">Thiết bị Flashforge</h1><span class="state" id="state" aria-live="polite">Đang kết nối</span></header>
+    <div class="layout">
+      <figure aria-label="Camera máy in">
+        <img id="camera" alt="Camera máy in" hidden>
+        <figcaption id="camera-status">Đang chờ hình ảnh từ camera…</figcaption>
+      </figure>
+      <section aria-label="Trạng thái in">
+        <h2>Lô in</h2>
+        <div id="job">—</div>
+        <progress id="progress" max="100" aria-label="Tiến độ in" value="0"></progress>
+        <dl id="readings"></dl>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

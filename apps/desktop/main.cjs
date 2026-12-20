@@ -13,6 +13,8 @@ let window
 let dashboard
 let notice
 let host
+let opening
+let deviceMonitor
 let hostReady = false
 let showSlicer = false
 let closing = false
@@ -36,11 +38,32 @@ function openSlicer() {
   if (mac) return openMacSlicer()
   showTab(true)
   if (host) return Promise.resolve()
+  if (!opening) opening = openWindowsSlicer().finally(() => { opening = null })
+  return opening
+}
+
+async function openWindowsSlicer() {
   void showMessage(notice.webContents, 'Đang mở OrcaSlicer…')
+  const profile = join(app.getPath('userData'), 'OrcaSlicer')
+  deviceMonitor?.close()
+  deviceMonitor = null
+  try {
+    const {startDeviceMonitor} = require('./device-monitor.cjs')
+    deviceMonitor = await startDeviceMonitor(profile, {
+      farmFetch: (path, {signal}) => session.defaultSession.fetch(origin + path, {
+        credentials: 'include', redirect: 'error', signal
+      })
+    })
+  } catch {
+    console.warn('Không chuẩn bị được tab Device cho Flashforge.')
+  }
+  if (window.isDestroyed()) {
+    deviceMonitor?.close()
+    return
+  }
   const hwnd = window.getNativeWindowHandle().readBigUInt64LE().toString()
   const router = join(process.resourcesPath, 'OrcaHost.exe')
   const executable = join(process.resourcesPath, 'OrcaSlicer', 'orca-slicer.exe')
-  const profile = join(app.getPath('userData'), 'OrcaSlicer')
   const child = spawn(router, [hwnd, executable, profile, ...(smoke ? ['--smoke-child'] : [])], {
     windowsHide: true, stdio: ['pipe', 'pipe', 'ignore']
   })
@@ -58,6 +81,8 @@ function openSlicer() {
     })
     child.once('close', code => {
       host = null
+      deviceMonitor?.close()
+      deviceMonitor = null
       hostReady = false
       if (!ready || code !== 0) reject(Error('Không thể mở tab OrcaSlicer.'))
       if (smoke && code !== 0) return app.exit(1)
@@ -162,6 +187,7 @@ else app.whenReady().then(async () => {
     if (!host.stdin.destroyed) host.stdin.write('close\n')
   })
   window.on('closed', () => {
+    deviceMonitor?.close()
     dashboard.webContents.close()
     notice?.webContents.close()
     app.quit()
