@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Ember · Nhiệt độ theo khay Flashforge
+
+Bốn theme dùng nhiệt độ của đầu tương ứng với khay Flashforge được báo và ghi “Đầu khay N” trong ô nhiệt độ chính. Khay 1–4 tương ứng T0–T3. ID đầu đang in được firmware báo trực tiếp vẫn có ưu tiên. Khi đầu tương ứng thiếu số đo, ô hiện dấu gạch.
+
+Kiểm thử phiên này bao gồm dữ liệu khay ngoài thứ tự, thiếu đầu tương ứng và trường hợp firmware cung cấp đầu đang in. Render đủ bốn preset bằng Pillow, Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58, bốn ca Python và bootstrap Ubuntu với pwsh 7.6.9 đạt. Gateway đang chạy bản trước ghi nhận được hai mẫu khay báo với số đo đầu tương ứng. Chưa dùng bản sửa trên LCD thực.
+
 ## Ember · Bốn theme DoTo Print Farm
 
 Mint, Azure, Amber và Iris thay preset DoTo Print Farm đơn theo bố cục người dùng gửi. Mint giữ khóa cũ, nên LCD đang dùng preset cũ nhận Mint và giữ thời gian đã lưu. Mỗi LCD cấu hình riêng 3–120 giây, mặc định 8 giây. Tất cả preset dùng cùng dữ liệu ETA, nhiệt độ và màu đầu hoặc khay, một máy mỗi màn hình.

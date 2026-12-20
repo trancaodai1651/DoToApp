@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Ember · Nhiệt độ theo khay Flashforge
+
+Ô nhiệt độ đầu in trong bốn theme hiển thị số đo T0–T3 theo khay 1–4 mà Flashforge báo, với nhãn “Đầu khay N”. Ưu tiên đầu đang in nếu máy báo trực tiếp.
+
 ## Ember · Mint, Azure, Amber và Iris
 
 Thay theme DoTo Print Farm đơn bằng bốn preset. Mint tiếp nhận cấu hình preset cũ. Mỗi preset xoay một màn hình cho mỗi máy in và dùng tùy chọn thời gian của LCD. Bố cục có vòng tiến độ, ETA, nhiệt độ và các ô vật liệu.

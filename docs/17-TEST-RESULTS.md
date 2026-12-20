@@ -1,5 +1,10 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Ember · Nhiệt độ theo khay Flashforge
+
+- Bốn ca Python đạt. Kiểm tra khay 2 đọc T1 dù thứ tự đầu thay đổi, khay thiếu số đo hiện dấu gạch và đầu do firmware xác nhận được ưu tiên. Pillow render cả bốn preset, mẫu Azure hiện 220°C ở “Đầu khay 2”.
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58. Bootstrap Ubuntu với pwsh 7.6.9 đạt. Đọc snapshot thật trước triển khai thấy khay 1 có số đo T0 và khay 2 có số đo T1.
+
 ## Ember · Bốn preset
 
 - Render 480 × 320 với Pillow từ mã Ember tương ứng cho Mint, Azure, Amber và Iris. Kiểm tra tên dài, 25 ô vật liệu, khay ngoài, đầu đang in và khay Creator được báo.

@@ -130,19 +130,29 @@ def render_farm(draw, font, palette, source=SOURCE, clock=None, rotation=None):
     bambu = row.get("bambu") is True
     tool = next((item for item in tools if item["index"] == row.get("activeNozzle")), None)
     tray = next((item for item in trays if item["index"] == row.get("activeTray")), None)
-    nozzle = row.get("nozzle") if bambu else (tool or (tools[0] if len(tools) == 1 else {})).get("temperature")
+    reported_slot = row.get("reportedSlot")
+    if type(reported_slot) is not int or not 1 <= reported_slot <= 4:
+        reported_slot = None
+    nozzle_label, nozzle = "Đầu in", row.get("nozzle")
+    if tool:
+        nozzle_label, nozzle = "Đầu " + tool["label"], tool.get("temperature")
+    elif reported_slot is not None:
+        reported_tool = next((item for item in tools if item["index"] == reported_slot - 1), {})
+        nozzle_label, nozzle = f"Đầu khay {reported_slot}", reported_tool.get("temperature")
+    elif not bambu and len(tools) == 1:
+        nozzle = tools[0].get("temperature")
     draw.line((313, 147, 313, 190), fill=palette["track"])
     write(182, 147, "Bàn in", 15, muted)
     write(182, 171, temperature(row.get("bed")), 25, bold=True)
-    write(333, 147, "Đầu " + tool["label"] if tool else "Đầu in", 15, muted)
+    write(333, 147, nozzle_label, 15, muted)
     write(333, 171, temperature(nozzle), 25, bold=True)
 
     write(20, 210, "Cuộn nhựa" if bambu else "Đầu in", 15, muted, bold=True)
     selected = tray if bambu else tool
     if selected:
         write(460, 217, f"Đang dùng {selected['label']}", 14, accent, anchor="rm", bold=True)
-    elif row.get("reportedSlot"):
-        write(460, 217, f"Máy báo khay {row['reportedSlot']}", 14, muted, anchor="rm", bold=True)
+    elif reported_slot is not None:
+        write(460, 217, f"Máy báo khay {reported_slot}", 14, muted, anchor="rm", bold=True)
 
     if bambu and trays:
         columns = len(trays) if len(trays) <= 8 else (len(trays) + 1) // 2

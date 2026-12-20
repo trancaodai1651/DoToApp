@@ -85,8 +85,16 @@ class EmberThemeTest(unittest.TestCase):
                  ["221°C", "Đang dùng B2"], ["Đầu T1"]),
                 ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
                   "activeNozzle": 1}, ["214°C", "Đầu T1", "Đang dùng T1"], ["Máy báo khay 2"]),
+                ({"tools": [{"index": 3, "label": "T3", "temperature": 241, "color": "#2200AA"},
+                            {"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
+                  "reportedSlot": 2},
+                 ["214°C", "Đầu khay 2", "Máy báo khay 2"], ["241°C", "Đang dùng T1"]),
                 ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
-                  "reportedSlot": 2}, ["214°", "Máy báo khay 2"], ["Đang dùng T1"]),
+                  "reportedSlot": 4}, ["—", "Đầu khay 4"], ["214°C"]),
+                ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"},
+                            {"index": 3, "label": "T3", "temperature": 241, "color": "#2200AA"}],
+                  "reportedSlot": 2, "activeNozzle": 3},
+                 ["241°C", "Đầu T3", "Đang dùng T3"], ["214°C", "Đầu khay 2"]),
             ):
                 path.write_text(json.dumps({"at": 16000, "printers": [
                     {"name": "Lab", "state": "PRINTING", "remaining": 3720, "bed": 61, **payload}]}))

@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Ember · Nghiệm thu nhiệt độ theo khay Flashforge
+
+Kiểm tra ô “Đầu khay N” trên LCD khi máy đang báo một khay và đối chiếu nhiệt độ ở thẻ đầu tương ứng.
+
 ## Ember · Nghiệm thu bốn preset
 
 Bản và hồ sơ 01/02 đã khớp `442846c`. Đã cài bốn preset và xác minh renderer trên hai host. Khi nghiệm thu LCD trực tiếp, mở Theme trong Ember, đổi LCD và kiểm tra vòng xoay theo thời gian đã lưu.

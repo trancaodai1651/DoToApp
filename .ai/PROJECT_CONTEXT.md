@@ -6,6 +6,8 @@ Mint giữ khóa `printfarm` để tương thích với LCD đang chọn theme c
 
 ## Ember · Telemetry mở rộng
 
+Khi có chỉ báo `reportedSlot` hợp lệ từ Flashforge và thiếu ID đầu xác nhận, renderer dùng nhiệt độ đầu có chỉ số `reportedSlot - 1` với nhãn “Đầu khay N”.
+
 Snapshot xác thực chứa nhiệt độ, thời gian còn lại và thông tin khay hoặc đầu cần cho LCD. AMS dùng mã khay toàn cục, trong đó khay chuẩn ghép theo bộ và vị trí, HT dùng ID bộ và 254 chỉ cuộn ngoài. Creator dùng ID khay vật lý cho màu. Chỉ báo khay `currentSlot` được hiển thị với nhãn riêng. Dữ liệu quá hạn không hiển thị nhiệt độ, ETA hay màu.
 
 ## Ember · Một màn hình mỗi máy in
