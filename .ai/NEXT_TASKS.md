@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Tab Device Creator 5 trên Windows
+
+Nghiệm thu luồng camera dự phòng bằng tài khoản có quyền trên máy thật nếu nguồn MJPEG LAN tiếp tục ngắt kết nối. Bản beta.6 đã có bằng chứng camera LAN và trạng thái của Creator 5 Pro 02 trong WebView Device.
+
 ## DoToPrintFarm desktop cho Windows và macOS
 
 Nghiệm thu bộ cài trên máy Mac thật. Chủ máy sẽ nhập Check Code thật của Creator 5 Pro 02 trong OrcaSlicer Windows để nghiệm thu Test và lưu preset của thiết bị thật. Ca mô phỏng Windows đã xác nhận lưu và nạp lại preset. Nghiệm thu in thật do chủ máy thực hiện.

@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Windows · Camera và trạng thái Flashforge trong OrcaSlicer Device
+
+Bản Windows `0.2.0-beta.6` tại `19c0987` mở trang giám sát ngay trong tab **Device** của OrcaSlicer 2.5.4 cho preset LAN Flashforge Creator 5 và Creator 5 Pro. Khi khởi động OrcaSlicer, DoToPrintFarm tạo trang chỉ đọc trên loopback Windows và đặt URL Device cho preset có đủ IP LAN, sê-ri và Check Code. Giữ URL do người dùng tự cấu hình và giữ thiết lập gửi bản cắt. Trước lần cập nhật đầu tiên, app lưu bản sao của preset trong hồ sơ cục bộ. [Hướng dẫn desktop](docs/deployment/DESKTOP_APP.md)
+
+Camera ưu tiên MJPEG/snapshot qua tuyến LAN. Khi luồng LAN không có ảnh, phiên DoToPrintFarm có quyền camera và quyền đọc IP/sê-ri có thể dùng luồng Gateway 02 sau khi đối chiếu chính xác máy. Check Code chỉ đi đến API LAN của máy in. Thay đổi này nằm trong bộ cài desktop và không yêu cầu cập nhật Central hay Gateway.
+
+Windows thực đã hiển thị trạng thái, tiến độ, thời gian còn lại, nhiệt độ và ảnh camera của Creator 5 Pro 02 trong WebView **Device** của OrcaSlicer đi kèm, mở độc lập với hồ sơ nghiệm thu. Ba ảnh JPEG liên tiếp khác nhau. Đã đối chiếu nguồn camera Gateway 02 trên Bảng điều khiển bằng phiên Super Admin của chủ máy. Việc chuyển nguồn trong tab Device đã qua kiểm thử mô phỏng. [CI phát hành Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50649777587)
+
+Tag `desktop-windows-v*` phát hành bộ cài và ZIP Windows sau khi job Windows đạt. Lượt đóng gói đa nền tảng đầu tiên được hủy khi job macOS Intel kéo dài.
+
 ## OrcaSlicer trong bộ cài desktop và Kho mẫu trên web
 
 Web bỏ giao diện OrcaSlicer. Các link `/OrcaSlicer` cũ chuyển về Kho mẫu và giữ mẫu đang được mở nếu có. Kho mẫu tiếp tục quản lý STL, 3MF, bản đã cắt và in qua thao tác xác nhận. Print host OctoPrint giữ tương thích với khóa đã cấp.

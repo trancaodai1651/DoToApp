@@ -2,11 +2,11 @@
 
 ## Ứng dụng desktop
 
-`apps/desktop` đóng gói OrcaSlicer chính thức cho Windows và macOS. Windows giữ cửa sổ OrcaSlicer ở vùng nội dung DoToPrintFarm. macOS mở cửa sổ native từ bundle. OrcaSlicer lưu preset và kết nối trong profile riêng của app. Máy trạm đi tới IP từng máy in theo tuyến được Gateway 02 quảng bá và tailnet cấp quyền. Tag `desktop-v*` chạy quy trình phát hành Windows Setup, ZIP và macOS DMG trong `.github/workflows/desktop-release.yml`.
+`apps/desktop` đóng gói OrcaSlicer chính thức cho Windows và macOS. Windows giữ cửa sổ OrcaSlicer ở vùng nội dung DoToPrintFarm. macOS mở cửa sổ native từ bundle. OrcaSlicer lưu preset và kết nối trong profile riêng của app. Máy trạm đi tới IP từng máy in theo tuyến được Gateway 02 quảng bá và tailnet cấp quyền. Tag `desktop-v*` đóng gói cả hai hệ điều hành. Tag `desktop-windows-v*` phát hành Setup và ZIP riêng sau khi CI Windows đạt. Cả hai dùng `.github/workflows/desktop-release.yml`.
 
 Với Physical Printer loại Flashforge, trường `API Key / Password` nhận Check Code của máy. Có đủ sê-ri và Check Code thì Test dùng API LAN Flashforge. Hồ sơ thử riêng xác nhận preset giữ các trường kết nối qua lần thoát và mở lại DoToPrintFarm.
 
-Tab Device của OrcaSlicer dùng URL WebView riêng. Creator 5 Pro đã kiểm tra trả lỗi ở web mặc định và tiếp nhận kết nối TCP ở API 8898. Bảng điều khiển trong menu DoToPrintFarm dùng phiên đăng nhập riêng để theo dõi máy.
+Tab Device của OrcaSlicer dùng URL WebView riêng. Từ beta.6, bản Windows điền URL loopback cho preset Creator 5 hoặc Creator 5 Pro LAN chưa có URL riêng. Trang đọc API 8898 và camera 8080 từ máy. Đường camera dự phòng qua Central dùng phiên DoToPrintFarm và đối chiếu IP, sê-ri và quyền camera. Các thông tin xác thực LAN không xuất hiện trong nội dung trang.
 
 ## OrcaSlicer native và máy in lưu qua Gateway 02
 

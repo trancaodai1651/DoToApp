@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Giám sát trong OrcaSlicer Device trên Windows
+
+`0.2.0-beta.6` tại `19c0987` có trang Device LAN cho Creator 5 và Creator 5 Pro. Windows thực đã xác nhận đúng máy Creator 5 Pro 02 hiện trạng thái và camera trong tab Device bằng OrcaSlicer đi kèm mở độc lập. Nguồn camera Gateway 02 đã được thấy trong phiên Super Admin của DoToPrintFarm. Chuyển nguồn dự phòng đã kiểm thử mô phỏng. Node 24 TEST_DB đạt 62/62 và bootstrap đạt. [CI phát hành Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50649777587)
+
 ## OrcaSlicer trong DoToPrintFarm desktop
 
 Đã xác minh lỗi Device với Creator 5 Pro trên Windows cài đặt `0.2.0-beta.5`. Web mặc định từ chối, API 8898 mở qua Gateway 02. Đã mở Bảng điều khiển trong app tới màn hình đăng nhập.

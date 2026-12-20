@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## DoToPrintFarm Desktop 0.2.0-beta.6
+
+Thêm trạng thái, tiến độ, thời gian còn lại, nhiệt độ và camera cho Creator 5 và Creator 5 Pro ngay trong tab Device của OrcaSlicer trên Windows. Camera dùng LAN hoặc luồng Gateway 02 đã cấp quyền.
+
 ## DoToPrintFarm Desktop 0.2.0-beta.5
 
 Bổ sung hướng dẫn mở bảng điều khiển riêng cho Creator 5 Pro khi tab Device của OrcaSlicer gặp lỗi kết nối web.
