@@ -45,6 +45,14 @@ assert.equal(printer.percent,32)
 assert.equal(printer.layer,8)
 assert.equal(printer.remaining,120)
 assert.equal(printer.nozzle.length,4)
+if(process.env.LAB_ENROLLMENT==='true'){
+  const measured=await until(async()=>{
+    const [point]=await (await call('/api/printers',{headers:a})).json()
+    return point?.printGrams!=null?point:null
+  })
+  assert.equal(measured.printGrams,90.5)
+  assert.equal(measured.lifetimeSeconds,4500)
+}
 console.log('PAIR_OK revision='+stats.central+' reporting=1 pending=0 state=PRINTING percent=32 source=fixture')
 const reference=readFileSync('/fixture.jpg')
 async function image(headers,after=0){
