@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Creator 5 Pro · Part Skip qua LAN
+
+Part Skip tại màn hình máy đã được người vận hành xác nhận. Trước khi tích hợp, cần giao diện LAN có xác thực để xác định lô, đọc ID và kiểm chứng kết quả bỏ riêng. Các endpoint đã đọc không cung cấp những trường này ngay cả sau thao tác tại máy. Tiếp tục dùng sơ đồ web để đối chiếu vị trí.
+
 ## Creator 5 Pro · Đối chiếu bàn đang in và khả năng bỏ mẫu
 
 Trong Sơ đồ vật thể, mở dự án Creator sáu bàn hoặc chính tệp đã cắt của đúng bàn. Bàn 4 của dự án nguồn đọc được 18 vật thể. Bản 16 vật thể dành cho bàn 2. Để nghiệm thu bỏ mẫu qua LAN vẫn cần xác nhận API firmware đọc và xác nhận vật thể đã bỏ theo đúng lô.

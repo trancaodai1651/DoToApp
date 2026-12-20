@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro 2.0.0 · Đối chiếu LAN sau Part Skip
+
+- Người vận hành báo Part Skip thực hiện được trên màn hình máy. Flash Studio Desktop không bỏ được từng vật thể trong lần thử.
+- Đọc lại cùng tên lô bàn 4 đang in qua Gateway 02. `/detail`, `/product`, `/gcodeList` và `/gcodeThumb` không trả tên hoặc ID vật thể đã bỏ. Không gửi lệnh điều khiển.
+- Gateway `8a87d8d` khỏe, SQLite đạt, hàng chờ 0. HTTPS Central phục vụ đúng `app.js` của bản này.
+- Hồi quy Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 riêng đạt 56/56. Bootstrap Ubuntu với pwsh 7.6.9 đạt.
+
 ## Creator 5 Pro · Sơ đồ bàn 4
 
 - Lab HTTP với trạng thái in giả lập bàn 4 và tệp thật, không có tham chiếu khớp trong Kho mẫu. Xem tạm dự án nguồn trả 18 ID bàn 4. Bản đã cắt bàn 2 trả 16 ID khi chọn đúng bàn và từ chối vẽ ảnh tham chiếu khi chọn bàn 4. Kiểm tra Kho mẫu giữ nguyên.

@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Creator 5 Pro · Bằng chứng Part Skip tại máy
+
+Ghi nhận thử nghiệm thành công trên màn hình máy của người vận hành và kết quả đọc LAN không có trạng thái bỏ riêng. Phiên bản ứng dụng giữ nguyên.
+
 ## Creator 5 Pro · Tệp máy tính trong Sơ đồ vật thể
 
 Mở 3MF ngay trên trang Sơ đồ vật thể, sử dụng số bàn từ lô hiện tại và báo khi gói đã cắt thuộc bàn khác. Giữ chọn tệp Kho mẫu và quyền đọc hiện có.

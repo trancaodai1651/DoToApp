@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Part Skip xác nhận trên màn hình máy
+
+Chủ dự án đã thử Part Skip thành công trên màn hình Creator 5 Pro. Trong cùng lần thử, Flash Studio Desktop không thực hiện được thao tác bỏ riêng. Kết quả này phù hợp với hướng dẫn của Flashforge, trong đó Desktop chuẩn bị tệp với Exclude Objects và máy in thực hiện Part Skip. [Hướng dẫn Flashforge](https://wiki.flashforge.com/en/Flash-Studio/Flash-Studio-Desktop/Parts_skip)
+
+Đọc LAN sau báo cáo của người vận hành. `/detail` vẫn xác nhận firmware 2.0.0, lô bàn 4 trong ảnh và trạng thái đang in. `/gcodeList` có 10 mục và 10 mục chi tiết, `/product` trả thông tin thiết bị và `/gcodeThumb` trả ảnh lô. Các phản hồi đó không có danh sách ID hoặc trạng thái vật thể đã bỏ. Không thể xác định từ LAN vật thể nào đã được bỏ trên màn hình.
+
+Sơ đồ web tiếp tục dùng để đối chiếu vị trí. Cần giao diện LAN của hãng có xác thực và trạng thái đọc lại để tích hợp bỏ mẫu. Phiên này chỉ đọc, không thử gửi lệnh. Đã đối chiếu Central và Gateway đang phục vụ bản `8a87d8d`, SQLite đạt và hàng chờ 0 tại lần kiểm tra.
+
 ## Creator 5 Pro · Mở sơ đồ từ tệp trên máy tính
 
 Bản `8a87d8d8c3e3c541197c4c5d9c37c7473859e0e8` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50583292493) và chạy trên Central 01 lẫn Gateway 02. Central xác nhận sao lưu và kích hoạt trong nhật ký. HTTPS trả đúng `app.js` của bản phát hành. Gateway đã sao lưu và thay container, nhưng lần ghi hồ sơ đầu dừng khi còn 1 bản ghi chờ. Người vận hành chạy bước sudo để kiểm checksum, sao lưu và đồng bộ lại hồ sơ khi hàng chờ bằng 0. SSH xác nhận container khỏe, SQLite kiểm tra đạt và hàng chờ bằng 0. Không thử tải tệp người dùng lên production.

@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Creator 5 Pro · Part Skip tại máy
+
+Firmware 2.0.0 đã thực hiện Part Skip trên màn hình máy theo thử nghiệm của chủ dự án. Thao tác này độc lập với giao diện Flash Studio Desktop và sơ đồ vị trí trong DoToPrintFarm. Các phản hồi LAN đã biết không cho phép theo dõi vật thể đã bỏ trong ca thử.
+
 ## Xem sơ đồ 3MF không lưu vào Kho mẫu
 
 Trang Creator đọc tệp từ Kho mẫu hoặc gửi một bản tạm từ máy tính qua tuyến tải tệp có xác thực. Dữ liệu tạm chỉ được dùng trong bộ nhớ để đọc sơ đồ. Gói có G-code chỉ hiển thị sơ đồ của bàn có G-code. Ảnh và ID từ dự án không xác nhận trạng thái điều khiển của lô trên firmware. Central và Gateway cùng chạy `8a87d8d`.
