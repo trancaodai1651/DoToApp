@@ -82,9 +82,12 @@ try {
     Write-Output $asset
 } finally {
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    $resolved = (Resolve-Path -LiteralPath $work).Path
-    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
+    $resolved = (Resolve-Path -LiteralPath $work -ErrorAction SilentlyContinue).Path
+    if ($resolved -and $resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
         (Split-Path -Leaf $resolved) -match '^doto-win-[0-9a-f-]{36}$') {
-        Remove-Item -LiteralPath $resolved -Recurse -Force
+        for ($attempt = 0; $attempt -lt 3 -and (Test-Path -LiteralPath $resolved); $attempt++) {
+            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $resolved) { Write-Warning 'Build workspace cleanup is pending.' }
     }
 }

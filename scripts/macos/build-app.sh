@@ -71,6 +71,10 @@ set_plist CFBundleDisplayName DoToPrintFarm
 set_plist CFBundleIdentifier vn.id.cloud09.dotoprintfarm
 set_plist CFBundleShortVersionString "$release"
 set_plist CFBundleVersion "$release"
+while IFS= read -r -d '' component; do
+  codesign --force --sign - --timestamp=none "$component"
+done < <(find "$bundle/Contents/Frameworks" -depth ! -type l \
+  \( -name '*.app' -o -name '*.framework' -o -name '*.dylib' -o -name chrome_crashpad_handler \) -print0)
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --deep --strict "$bundle"
 
