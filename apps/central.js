@@ -1,4 +1,4 @@
-import {screenSnapshot} from '../modules/printers/screen.js'
+import {ScreenPrintHistory,screenSnapshot} from '../modules/printers/screen.js'
 import {desktop,vendor} from '../modules/slicer/desktop.js'
 import {LibraryController} from '../modules/slicer/controller.js'
 import {GatewayHealth} from '../modules/printers/gateway.js'
@@ -37,6 +37,7 @@ const controls=new PrinterControlsService(pool)
 const probes=new ProbeBroker()
 const commands=new CommandBroker()
 const repo=new PrinterRepository(pool)
+const screenHistory=new ScreenPrintHistory(repo)
 const accounts=new AccountRepository(pool)
 const farm=new Farm(cfg,repo)
 const library=new LibraryController({pool,farm,commands,repo,url:process.env.ORCA_URL})
@@ -58,7 +59,11 @@ const safeErr=(err,fallback)=>{
 const studio=desktop({auth,canOperate,library})
 const privateServer=createServer(safe(async(req,res)=>{
   if(req.method!=='POST'||!same(req.headers.authorization,'Bearer '+cfg.key))return send(res,403,{})
-  if(req.url==='/screen-status')return send(res,200,screenSnapshot(farm))
+  if(req.url==='/screen-status'){
+    const now=Date.now()
+    void screenHistory.refresh(now)
+    return send(res,200,screenSnapshot(farm,now,screenHistory))
+  }
   if(req.url==='/print-file'){
     const data=library.take((await body(req)).key)
     return data?send(res,200,data,'application/octet-stream'):send(res,404,{})

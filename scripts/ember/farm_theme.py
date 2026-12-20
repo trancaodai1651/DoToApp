@@ -71,6 +71,13 @@ def duration(value):
     return f"{hours} giờ {minutes:02} phút" if hours else f"{minutes} phút"
 
 
+def print_total(value):
+    if type(value) is not int or value < 0:
+        return "—"
+    hours, minutes = divmod(value // 60, 60)
+    return f"{hours}g {minutes:02}p" if hours else f"{minutes}p"
+
+
 def render_farm(draw, font, palette, source=SOURCE, clock=None, rotation=None):
     clock = clock or datetime.now(_LOCAL_TIME)
     seconds = rotation if valid_rotation(rotation) else DEFAULT_ROTATION
@@ -182,11 +189,19 @@ def render_farm(draw, font, palette, source=SOURCE, clock=None, rotation=None):
     else:
         write(20, 245, "Chưa có dữ liệu vật liệu", 14, muted)
 
-    for y in (291, 296, 301):
+    grams = row.get("printGrams")
+    if state == "PRINTING":
+        mass = f"≈ {grams:.1f}".replace(".", ",").removesuffix(",0") + " g" if type(grams) in (int, float) and grams > 0 else "—"
+        write(20, 284, "Nhựa lô " + mass, 11, muted, bold=True)
+    if row:
+        total_label = "Tổng ghi nhận" if row.get("lifetimeSource") == "farm" else "Tổng giờ in"
+        write(460, 288, total_label + " " + print_total(row.get("lifetimeSeconds")),
+              11, muted, anchor="rm", bold=True)
+    for y in (304, 308, 312):
         draw.line((20, y, 30, y+5, 40, y), fill=accent, width=2)
-    draw.line((20, 291, 30, 286, 40, 291), fill=accent, width=2)
-    write(48, 296, "DoTo Print Farm", 13, muted, anchor="lm", bold=True)
+    draw.line((20, 304, 30, 299, 40, 304), fill=accent, width=2)
+    write(48, 308, "DoTo Print Farm", 12, muted, anchor="lm", bold=True)
     if rows:
-        write(240, 296, f"Máy {index + 1} / {len(rows)}", 13, muted, anchor="mm")
-    write(393, 296, clock.strftime("%d/%m"), 13, muted, anchor="rm")
-    write(460, 295, clock.strftime("%H:%M"), 19, anchor="rm", bold=True)
+        write(240, 308, f"Máy {index + 1} / {len(rows)}", 12, muted, anchor="mm")
+    write(393, 308, clock.strftime("%d/%m"), 12, muted, anchor="rm")
+    write(460, 307, clock.strftime("%H:%M"), 17, anchor="rm", bold=True)

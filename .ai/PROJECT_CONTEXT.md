@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Ember · Khối lượng lô và giờ tích lũy
+
+`printGrams` là khối lượng dự kiến của đúng tệp đang in. `lifetimeSeconds` lấy bộ đếm máy khi có hoặc tổng thời gian DoToPrintFarm ghi nhận. Bộ tổng hợp đọc tăng dần theo khóa sự kiện PostgreSQL, chỉ nối các mẫu liên tiếp cùng lô và đang in trong khoảng tối đa 45 giây.
+
 ## Ember · Bốn preset máy in
 
 Mint giữ khóa `printfarm` để tương thích với LCD đang chọn theme cũ. Azure, Amber và Iris có khóa riêng. Bốn preset dùng chung renderer, một máy mỗi màn hình và cùng giá trị `farmRotationSeconds` của từng LCD.

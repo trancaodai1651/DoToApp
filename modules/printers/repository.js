@@ -99,6 +99,12 @@ export class PrinterRepository {
     const r=await this.pool.query('SELECT payload FROM farm.events WHERE printer=$1 ORDER BY observed DESC,seq DESC LIMIT $2',[id,limit])
     return r.rows.map(x=>x.payload)
   }
+  async screenPrintEvents(since,limit) {
+    const {rows}=await this.pool.query(
+      "SELECT seq,printer,observed,payload->>'state' AS state,payload->>'job' AS job "+
+      "FROM farm.events WHERE seq>$1 ORDER BY seq LIMIT $2",[since,limit])
+    return rows
+  }
   audit(actor,printer,job,action,before,after,result,source='Dashboard'){
     return this.pool.query('INSERT INTO farm.audit(actor,printer,job,action,previous,following,result,source) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
       [actor,printer,job,action,before,after,result,source])

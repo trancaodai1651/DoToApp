@@ -82,6 +82,10 @@ export function parseSliceInfoXml(xml, plateIndex = 1) {
   for (const m of plateBlock.matchAll(/<metadata\s+key="([^"]+)"\s+value="([^"]*)"\s*\/?>/gi)) {
     meta[m[1]] = m[2]
   }
+  const weights = [...plateBlock.matchAll(/<filament\b[^>]*>/gi)].map(([row]) =>
+    Number(/\bused_g="([\d.]+)"/i.exec(row)?.[1]))
+  const total = Number(meta.weight)
+  const weight = total > 0 ? total : weights.reduce((sum, grams) => sum + grams, 0)
   const objects = []
   const seen = new Set()
   for (const m of plateBlock.matchAll(/<object\b([^>]*)\/?>/gi)) {
@@ -106,7 +110,7 @@ export function parseSliceInfoXml(xml, plateIndex = 1) {
     objects,
     meta: {
       estimateSec: Number(meta.prediction) > 0 ? Math.round(Number(meta.prediction)) : null,
-      weightGrams: Number(meta.weight) > 0 ? Math.round(Number(meta.weight) * 10) / 10 : null,
+      weightGrams: Number.isFinite(weight) && weight > 0 ? Math.round(weight * 10) / 10 : null,
       nozzleMm: Number(meta.nozzle_diameters?.split(',')[0]) || null
     }
   }
@@ -384,6 +388,7 @@ export async function listBambuFiles(config, dir = '') {
 export async function fetchBambuPlateManifest(config, fileCandidates = [], plateNumber = 1) {
   if (!Array.isArray(fileCandidates) || !fileCandidates.length) return null
   const ftp = await openFtpsControl(config, 10000)
+  let weightOnly = null
   try {
     for (const rawPath of fileCandidates) {
       const target = '/' + String(rawPath || '').replace(/^\/+/, '')
@@ -417,9 +422,10 @@ export async function fetchBambuPlateManifest(config, fileCandidates = [], plate
         await ftp.readReply().catch(() => {})
         const parsed = parsePlateArchive(Buffer.concat(chunks), plateNumber, config.model === 'A1 Mini' ? 180 : 256)
         if (parsed.objectCount > 0) return parsed
+        if (!weightOnly && parsed.meta?.weightGrams) weightOnly = parsed
       } catch {}
     }
-    return null
+    return weightOnly
   } finally {
     ftp.close()
   }

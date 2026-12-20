@@ -1,5 +1,10 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Ember · Gram nhựa và giờ in
+
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 59/59. Kiểm tra ghép chính xác tên tệp, chọn đúng bàn, dữ liệu tạm dừng, ưu tiên bộ đếm máy và loại khoảng trống telemetry. Năm ca Python và ảnh Pillow cả bốn theme đạt.
+- Đọc hai Creator 5 Pro trước cập nhật thấy tệp đang in khớp chính xác với mục 90,5 g và có bộ đếm thời gian tích lũy. Ảnh lab dùng dữ liệu minh họa.
+
 ## Ember · Nhiệt độ theo khay Flashforge
 
 - Bốn ca Python đạt. Kiểm tra khay 2 đọc T1 dù thứ tự đầu thay đổi, khay thiếu số đo hiện dấu gạch và đầu do firmware xác nhận được ưu tiên. Pillow render cả bốn preset, mẫu Azure hiện 220°C ở “Đầu khay 2”.

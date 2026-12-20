@@ -3,8 +3,8 @@ import {PNG} from 'pngjs'
 import {creatorJobHint,creatorReference,plateReference} from '../modules/slicer/plate-reference.js'
 import {exportHints,previewGcode} from '../modules/slicer/files.js'
 import {sanitizeSnapshot} from '../apps/orca-presets.js'
-import {bambuPlateSource,mergeBambuReport} from '../connectors/lan.js'
-import {screenSnapshot} from '../modules/printers/screen.js'
+import {bambuPlateSource,flashforgeJobWeight,mergeBambuReport} from '../connectors/lan.js'
+import {ScreenPrintHistory,screenSnapshot} from '../modules/printers/screen.js'
 import {sanitize} from '../modules/printers/service.js'
 import assert from 'node:assert/strict'
 import {deflateRawSync,crc32} from 'node:zlib'
@@ -24,7 +24,7 @@ import {validateRulesInput,validateSpoolInput} from '../modules/workflow/control
 import {ProbeBroker} from '../modules/printers/probe.js'
 import {CommandBroker} from '../modules/printers/commands.js'
 import {validateCommand} from '../modules/printers/validate-command.js'
-import {extractZipEntries,parsePlateArchive,parseFtpsList} from '../modules/printers/bambu-ftps.js'
+import {extractZipEntries,parsePlateArchive,parseSliceInfoXml,parseFtpsList} from '../modules/printers/bambu-ftps.js'
 import {normalize} from '../modules/printers/model.js'
 
 test('model normalization and slicer policy preview enforce safe filenames and parameters',()=>{
@@ -537,12 +537,53 @@ test('Ember feed keeps zero progress, omits LAN, flags faults and expires stale 
   const farm={devices:new Map([['a',{id:'a',name:'Lab',serial:'private'}]]),samples:new Map([['a',point]])}
   const row=()=>screenSnapshot(farm,now).printers[0]
   assert.deepEqual(row(),{name:'Lab',state:'PRINTING',percent:0,warning:false,remaining:null,
-    bed:null,nozzle:null,tools:[],trays:[],activeNozzle:null,activeTray:null,reportedSlot:null,bambu:false})
+    bed:null,nozzle:null,printGrams:null,lifetimeSeconds:null,lifetimeSource:null,
+    tools:[],trays:[],activeNozzle:null,activeTray:null,reportedSlot:null,bambu:false})
   point.errors=['oops']
   assert.equal(row().state,'FAILED')
   point.at-=46000
   assert.equal(row().state,'OFFLINE')
   assert.equal(row().percent,null)
+})
+
+test('Ember uses the exact job filament estimate and separates lifetime sources',async()=>{
+  const assertFlashWeight=details=>flashforgeJobWeight({code:0,gcodeListDetail:details},'job_plate_2.3mf')
+  const file={gcodeFileName:'job_plate_2.3mf',totalFilamentWeight:90.5}
+  assert.equal(assertFlashWeight([{...file,gcodeFileName:'job_plate_1.3mf'},file]),90.5)
+  assert.equal(assertFlashWeight([file,file]),null)
+  assert.equal(assertFlashWeight([{...file,gcodeFileName:'prefix-job_plate_2.3mf'}]),null)
+  const slices='<plate><metadata key="index" value="1"/><metadata key="weight" value="66"/></plate>'+
+    '<plate><metadata key="index" value="2"/><filament id="1" used_g="8.3"/><filament id="2" used_g="2.2"/></plate>'
+  assert.equal(parseSliceInfoXml(slices,2).meta.weightGrams,10.5)
+  assert.equal(parseSliceInfoXml(slices,3).meta.weightGrams,undefined)
+
+  const now=Date.now()
+  const entries=[
+    [0,'PRINTING','x'],[5000,'PRINTING','x'],[10000,'PAUSED','x'],
+    [15000,'PRINTING','x'],[20000,'PRINTING','x'],[11000,'PRINTING','x'],
+    [25000,'PRINTING','y'],[80000,'PRINTING','y'],[85000,'PRINTING','y']
+  ].map(([ms,state,job],i)=>({seq:String(i+1),printer:'lab',observed:new Date(now+ms-85000),state,job}))
+  const history=new ScreenPrintHistory({screenPrintEvents:async cursor=>entries.filter(e=>+e.seq>+cursor)})
+  const device={id:'lab',name:'Printer',model:'Creator 5 Pro'}
+  const farm={devices:new Map([['lab',device]]),samples:new Map()}
+  const row=()=>screenSnapshot(farm,now,history).printers[0]
+  assert.equal(row().lifetimeSeconds,null)
+  const first=history.refresh(now)
+  assert.equal(history.refresh(now),first)
+  await first
+  assert.equal(row().lifetimeSeconds,15)
+  assert.equal(row().lifetimeSource,'farm')
+  await history.refresh(now+61000)
+  assert.equal(row().lifetimeSeconds,15)
+  const point=sanitize({...normalize(device,{status:'BUILDING',cumulativePrintTime:75},now),printGrams:90.5})
+  farm.samples.set('lab',point)
+  assert.equal(row().lifetimeSeconds,4500)
+  assert.equal(row().lifetimeSource,'machine')
+  assert.equal(row().printGrams,90.5)
+  point.state='PAUSED'
+  assert.equal(row().printGrams,null)
+  point.at-=46000
+  assert.equal(row().lifetimeSeconds,4500)
 })
 
 test('Ember maps Bambu AMS by unit and tray and distinguishes the external spool and unloaded state',()=>{

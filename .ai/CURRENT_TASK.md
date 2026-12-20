@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Ember · Khối lượng lô và giờ tích lũy
+
+Đã nối nguồn khối lượng theo máy, giờ tích lũy và đưa vào bốn theme cùng bản sửa nhiệt độ theo khay Flashforge. Node 24 với TEST_DB đạt 59/59, Python đạt 5 ca và render lab đạt. Phạm vi 01 và 02 sau CI đã được xác nhận.
+
 ## Ember · Ưu tiên số đo đầu theo khay Flashforge
 
 Bốn theme có nhãn “Đầu khay N” với nhiệt độ đầu tương ứng khi firmware chỉ báo khay. Đã kiểm tra Node 24, Python, bootstrap và render. Bản trước `442846c` đã được xác minh trên 01 và 02.

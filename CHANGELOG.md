@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## Ember · Khối lượng lô in và tổng thời gian
+
+Thêm số gram nhựa dự kiến của tệp đang in và tổng giờ in từng máy cho Mint, Azure, Amber, Iris. Hiện nguồn tổng thời gian phân biệt giữa bộ đếm máy và lịch sử DoToPrintFarm.
+
 ## Ember · Nhiệt độ theo khay Flashforge
 
 Ô nhiệt độ đầu in trong bốn theme hiển thị số đo T0–T3 theo khay 1–4 mà Flashforge báo, với nhãn “Đầu khay N”. Ưu tiên đầu đang in nếu máy báo trực tiếp.

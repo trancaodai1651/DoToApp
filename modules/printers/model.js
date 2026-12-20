@@ -456,6 +456,8 @@ export function normalize(config, data, at) {
     percent: awaitingClear || pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
     remaining: !awaitingClear && eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
     elapsed: number(b ? null : data.printDuration),
+    lifetimeSeconds: !b&&number(data.cumulativePrintTime)!=null&&data.cumulativePrintTime>=0
+      ? data.cumulativePrintTime*60:null,
     layer: number(b ? data.layer_num : data.printLayer),
     layers: number(b ? data.total_layer_num : data.targetPrintLayer),
     nozzle: nozzleArr,

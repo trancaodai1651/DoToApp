@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Ember · Nghiệm thu khối lượng lô và giờ tích lũy
+
+Sau CI, kích hoạt cùng SHA trên 01 và 02, cài Ember trên từng host rồi đối chiếu snapshot thật và render bốn preset.
+
 ## Ember · Nghiệm thu nhiệt độ theo khay Flashforge
 
 Kiểm tra ô “Đầu khay N” trên LCD khi máy đang báo một khay và đối chiếu nhiệt độ ở thẻ đầu tương ứng.

@@ -106,6 +106,24 @@ class EmberThemeTest(unittest.TestCase):
                     self.assertNotIn(label, draw.labels)
                 self.assertIn("#2200AA", draw.fills)
 
+    def test_job_mass_and_total_time_follow_status_and_source(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            clock = datetime.fromtimestamp(16, timezone.utc)
+            for state, source, total, expected, hidden in (
+                ("PRINTING", "machine", 4500, ["Nhựa lô ≈ 90,5 g", "Tổng giờ in 1g 15p"], []),
+                ("PAUSED", "farm", 3610, ["Tổng ghi nhận 1g 00p"], ["Nhựa lô ≈ 90,5 g"]),
+            ):
+                path.write_text(json.dumps({"at":16000,"printers":[
+                    {"name":"Lab","state":state,"printGrams":90.5,"lifetimeSeconds":total,"lifetimeSource":source}
+                ]}))
+                draw = RecordingDraw()
+                render_farm(draw, lambda *_args: None, PALETTE, source=path, clock=clock)
+                for label in expected:
+                    self.assertIn(label, draw.labels)
+                for label in hidden:
+                    self.assertNotIn(label, draw.labels)
+
     def test_fresh_and_previous_installs_converge_and_are_idempotent(self):
         def fixture(base, legacy):
             (base / "web").mkdir()

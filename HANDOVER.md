@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Ember · Khối lượng nhựa của lô và tổng giờ in
+
+Cả bốn theme có số gram dự kiến của tệp đang in và tổng giờ in từng máy. Flashforge ghép đúng tên tệp trong `gcodeListDetail` và dùng bộ đếm phút tích lũy. Bambu đọc khối lượng của bàn trong gói 3MF đang chạy. Snapmaker dùng metadata Moonraker và tổng thời gian trong lịch sử máy. Nếu máy chưa gửi bộ đếm, Central tích lũy từ lịch sử telemetry theo lô và loại khoảng mất dữ liệu hơn 45 giây. Nhãn “Tổng ghi nhận” chỉ tính phần DoToPrintFarm đã ghi.
+
+Kiểm tra đọc trên hai Creator 5 Pro thật trước phát hành thấy đúng tệp đang chạy có metadata 90,5 g và trường `cumulativePrintTime`. Dữ liệu này là ước tính của cả lô. Hồi quy Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 59/59. Năm ca Python và render Pillow cả bốn theme đạt. Bản này gồm cả sửa nhiệt độ theo khay Flashforge. Chủ dự án duyệt triển khai 01 và 02 sau CI.
+
 ## Ember · Nhiệt độ theo khay Flashforge
 
 Bốn theme dùng nhiệt độ của đầu tương ứng với khay Flashforge được báo và ghi “Đầu khay N” trong ô nhiệt độ chính. Khay 1–4 tương ứng T0–T3. ID đầu đang in được firmware báo trực tiếp vẫn có ưu tiên. Khi đầu tương ứng thiếu số đo, ô hiện dấu gạch.

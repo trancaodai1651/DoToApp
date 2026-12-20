@@ -120,6 +120,7 @@ export class Bambu extends Connector {
       const manifest=this.plateManifest
       const point=normalize(c,{...last,_plateObjects:manifest?.objects||[],_objectCount:manifest?.objectCount,
         _mappingVerified:manifest?.mappingVerified,_mappingId:manifest?.mappingId},at)
+      point.printGrams=manifest?.meta?.weightGrams??null
       point.capabilities=BAMBU_CAPS
       this.update(point)
       return point
@@ -133,8 +134,8 @@ export class Bambu extends Connector {
       retryAt=Date.now()+60000
       try{
         const parsed=await fetchBambuPlateManifest(c,files,plate)
-        if(epoch===generation&&client.connected&&parsed?.objectCount>0){
-          this.plateManifest={...parsed,mappingId:randomUUID()}
+        if(epoch===generation&&client.connected&&parsed){
+          this.plateManifest={...parsed,mappingId:parsed.objectCount>0?randomUUID():null}
           sample(this.current.at)
         }
       }catch{}
@@ -178,7 +179,7 @@ export class Bambu extends Connector {
       const active=['RUNNING','PAUSE','PAUSED','PRINTING'].includes(last.gcode_state)
       if(!active)invalidate()
       const point=sample(Date.now())
-      if(active&&point.job&&!this.plateManifest)void refreshManifest()
+      if(active&&point.job&&!this.plateManifest?.objectCount)void refreshManifest()
     })
     client.on('error', () => this.offline())
     client.on('close', () => { invalidate(); last = {}; this.offline() })
@@ -277,22 +278,44 @@ export class Bambu extends Connector {
   async disconnect() { await this.client.endAsync(true) }
 }
 
+export function flashforgeJobWeight(response, filename) {
+  if (response?.code !== 0 || !filename || !Array.isArray(response.gcodeListDetail)) return null
+  const matches = response.gcodeListDetail.filter(file => file?.gcodeFileName === filename)
+  const grams = matches.length === 1 ? matches[0].totalFilamentWeight : null
+  return Number.isFinite(grams) && grams > 0 ? grams : null
+}
+
 export class Flashforge extends Connector {
   async connect() {
     const c = this.config
     this.active = true
+    let jobMeta = null
+    const readWeight = async meta => {
+      meta.next = Date.now() + 60000
+      try {
+        const r = await this.readStatus('gcodeList')
+        if (r.ok) meta.grams = flashforgeJobWeight(await r.json(), meta.filename)
+      } catch {}
+    }
     const poll = async () => {
       let point
       try {
-        const response = await fetch('http://' + c.host + ':8898/detail', {
-          method: 'POST', redirect: 'error', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({serialNumber: c.serial, checkCode: c.code}), signal: AbortSignal.timeout(4500)
-        })
+        const response = await this.readStatus('detail')
         if (!response.ok) throw Error('Device offline')
         const reply = await response.json()
         if (reply.code !== 0 || !reply.detail || typeof reply.detail !== 'object' || (reply.detail.serialNumber && reply.detail.serialNumber !== c.serial)) throw Error('Invalid device response')
         point = normalize(c, reply.detail, Date.now())
         point.capabilities = FLASHFORGE_CAPS
+        const filename = ['PRINTING','PAUSED'].includes(point.state) && reply.detail.printFileName
+        if (typeof filename !== 'string' || !filename) jobMeta = null
+        else {
+          if (jobMeta?.filename !== filename || (point.elapsed != null && point.elapsed + 5 < jobMeta.elapsed)) {
+            jobMeta = {filename, grams:null, next:0, elapsed:null}
+          }
+          jobMeta.elapsed = point.elapsed
+          point.printGrams = jobMeta.grams
+          if (jobMeta.grams === null && Date.now() >= jobMeta.next) void readWeight(jobMeta)
+        }
       } catch { point = null }
       if (!this.active) return
       if (point) this.update(point)
@@ -300,6 +323,13 @@ export class Flashforge extends Connector {
       this.timer = setTimeout(poll, point ? 5000 : 15000)
     }
     void poll()
+  }
+  readStatus(path) {
+    const c = this.config
+    return fetch('http://' + c.host + ':8898/' + path, {
+      method: 'POST', redirect: 'error', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({serialNumber: c.serial, checkCode: c.code}), signal: AbortSignal.timeout(4500)
+    })
   }
   async httpControl(cmd, args) {
     const c = this.config
@@ -317,11 +347,7 @@ export class Flashforge extends Connector {
     const started = Date.now()
     const c = this.config
     if (action === 'listFiles') {
-      const r = await fetch('http://' + c.host + ':8898/gcodeList', {
-        method: 'POST', redirect: 'error', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({serialNumber: c.serial, checkCode: c.code}),
-        signal: AbortSignal.timeout(5000)
-      })
+      const r = await this.readStatus('gcodeList')
       if (!r.ok) return {ok: false, error: 'HTTP_' + r.status, latencyMs: Date.now() - started}
       const body = await r.json()
       const rawList = Array.isArray(body.gcodeList) ? body.gcodeList : (Array.isArray(body.list) ? body.list : [])
@@ -433,6 +459,7 @@ export class Snapmaker extends Connector {
     this.configSettings = null
     this.fileMeta = null
     this.fileMetaName = null
+    let nextFileMeta = 0, nextHistory = 0, historySeconds = null, wasPrinting = false
     const objectsQuery = 'print_stats&virtual_sdcard&display_status&extruder&extruder1&extruder2&extruder3&heater_bed&fan&gcode_move&toolhead&exclude_object&filament_detect&output_pin%20caselight'
 
     const loadConfigOnce = async () => {
@@ -451,15 +478,29 @@ export class Snapmaker extends Connector {
     }
 
     const loadFileMeta = async filename => {
-      if (!filename || this.fileMetaName === filename) return
       this.fileMetaName = filename
+      this.fileMeta = null
+      const retryAt = nextFileMeta = Date.now() + 60000
       try {
         const r = await fetch(`http://${c.host}:7125/server/files/metadata?filename=${encodeURIComponent(filename)}`, {
           redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(4000)
         })
         if (r.ok) {
           const body = await r.json()
-          this.fileMeta = body?.result || null
+          if (this.fileMetaName === filename && nextFileMeta === retryAt) this.fileMeta = body?.result || null
+        }
+      } catch {}
+    }
+
+    const loadHistory = async () => {
+      nextHistory = Date.now() + 120000
+      try {
+        const r = await fetch(`http://${c.host}:7125/server/history/totals`, {
+          redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(4000)
+        })
+        if (r.ok) {
+          const total = (await r.json())?.result?.job_totals?.total_print_time
+          historySeconds = Number.isFinite(total) && total >= 0 ? total : null
         }
       } catch {}
     }
@@ -475,10 +516,17 @@ export class Snapmaker extends Connector {
           const reply = await response.json()
           const st = reply?.result?.status
           if (st) {
-            if (st.print_stats?.filename && st.print_stats.filename !== this.fileMetaName) {
-              void loadFileMeta(st.print_stats.filename)
+            const filename = st.print_stats?.filename
+            const printing = ['printing','paused','running','pause'].includes(String(st.print_stats?.state).toLowerCase())
+            if (filename && (filename !== this.fileMetaName || (printing && !wasPrinting) ||
+                (!this.fileMeta && Date.now() >= nextFileMeta))) {
+              void loadFileMeta(filename)
             }
+            wasPrinting = printing
             point = normalize(c, {...st, _configSettings: this.configSettings, _fileMeta: this.fileMeta}, Date.now())
+            point.printGrams = this.fileMeta?.filament_weight_total??null
+            point.lifetimeSeconds = historySeconds
+            if (Date.now() >= nextHistory) void loadHistory()
             point.capabilities = SNAPMAKER_CAPS
           }
         }
