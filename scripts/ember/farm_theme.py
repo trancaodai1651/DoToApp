@@ -97,9 +97,9 @@ def render_farm(draw, font, source=SOURCE, clock=None, rotation=None):
     def panel(box):
         draw.rounded_rectangle(box, 12, fill=_PANEL, outline=_BORDER)
 
-    def swatch(x, y, color):
+    def swatch(x, y, color, size=10):
         valid = isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color)
-        draw.rounded_rectangle((x, y, x+10, y+10), 3, fill=color if valid else None,
+        draw.rounded_rectangle((x, y, x+size, y+size), 3, fill=color if valid else None,
                                outline=_MUTED if valid else "#535f6e")
 
     draw.rounded_rectangle((1, 1, 478, 318), 15, fill=_BACKGROUND, outline=_BORDER)
@@ -163,13 +163,16 @@ def render_farm(draw, font, source=SOURCE, clock=None, rotation=None):
     if bambu and trays:
         columns = len(trays) if len(trays) <= 8 else (len(trays) + 1) // 2
         step = 422 // columns
+        compact = columns >= 11
         for i, item in enumerate(trays):
             x, y = 29 + (i % columns) * step, 220 + (i // columns) * 26
             is_active = item is tray
-            draw.rounded_rectangle((x, y, x+step-3, y+22), 4, fill=_BACKGROUND,
+            # The external spool sorts last and its label is wider than a tray code.
+            edge = min(451, x+step-3 + (8 if compact and item["index"] == 254 else 0))
+            draw.rounded_rectangle((x, y, edge, y+22), 4, fill=_BACKGROUND,
                                    outline=_AMBER if is_active else _BORDER)
-            swatch(x+4, y+6, item.get("color"))
-            write(x+17, y+11, item["label"], 8 if columns >= 11 else 11,
+            swatch(x+4, y+(7 if compact else 6), item.get("color"), 7 if compact else 10)
+            write(x+(13 if compact else 17), y+11, item["label"], 8 if compact else 11,
                   _AMBER if is_active else _WHITE, anchor="lm", bold=is_active)
     elif tools:
         for item in tools:
