@@ -2,6 +2,8 @@
 
 ## OrcaSlicer trong DoToPrintFarm desktop
 
+Đã xác minh lỗi Device với Creator 5 Pro trên Windows cài đặt `0.2.0-beta.5`. Web mặc định từ chối, API 8898 mở qua Gateway 02. Đã mở Bảng điều khiển trong app tới màn hình đăng nhập.
+
 Đã triển khai phần gỡ workspace OrcaSlicer khỏi web trên 01 và 02 tại `0e56ce6`. Dashboard HTTPS khớp bản CI, route cũ về Kho mẫu và 02 xác nhận active với SQLite khỏe. [CI production](https://github.com/trancaodai1651/DoToApp/actions/runs/50643710737)
 
 Bản desktop `0.2.0-beta.5` tại `cfa3ff8` kèm OrcaSlicer 2.5.4, lưu preset cục bộ. Windows Setup, ZIP và hai DMG macOS đã được phát hành sau khi CI đạt. Windows thực kết nối được cổng LAN Creator 5 Pro 02 qua Gateway 02. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5) · [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)

@@ -1,5 +1,10 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Tab Device trên Creator 5 Pro
+
+- Bản Windows cài đặt `0.2.0-beta.5`: log xác nhận OrcaSlicer mở trang HTTP gốc của máy. Qua Gateway 02, cổng 80 trả lỗi từ chối kết nối, cổng 8898 mở và HTTP gốc trên cổng này trả 404. Đã mở Bảng điều khiển trong app tới màn hình đăng nhập. Phiên này xác minh đường truyền và hành vi WebView. Xác thực API máy thật vẫn cần nút Test trong Physical Printer.
+- `npm test` đạt 60/60 với Node 24.16.0 và PostgreSQL 18.3 TEST_DB riêng. Ubuntu bootstrap đạt với PowerShell 7.6.9.
+
 ## Preset Flashforge trên DoToPrintFarm Windows 0.2.0-beta.5
 
 - Máy thật. Windows xác nhận Gateway 02 online và là gateway của tuyến Tailscale đã chọn. TCP 8898 tới Creator 5 Pro 02 thành công. Xác thực với Check Code thật được hoãn theo yêu cầu chủ máy.

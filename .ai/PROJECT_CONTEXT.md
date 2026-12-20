@@ -6,6 +6,8 @@
 
 Với Physical Printer loại Flashforge, trường `API Key / Password` nhận Check Code của máy. Có đủ sê-ri và Check Code thì Test dùng API LAN Flashforge. Hồ sơ thử riêng xác nhận preset giữ các trường kết nối qua lần thoát và mở lại DoToPrintFarm.
 
+Tab Device của OrcaSlicer dùng URL WebView riêng. Creator 5 Pro đã kiểm tra trả lỗi ở web mặc định và tiếp nhận kết nối TCP ở API 8898. Bảng điều khiển trong menu DoToPrintFarm dùng phiên đăng nhập riêng để theo dõi máy.
+
 ## OrcaSlicer native và máy in lưu qua Gateway 02
 
 Dashboard web giữ Kho mẫu và chuyển URL slicer cũ về Kho mẫu. Cầu OctoPrint `/orca-host/<printer>` duy trì khóa đã cấp theo tài khoản và máy để nhận bản đã cắt. Gateway 02 làm nhiệm vụ in sau xác nhận web. Bản desktop có thêm luồng trực tiếp từ OrcaSlicer tới máy in qua mạng LAN được phép.

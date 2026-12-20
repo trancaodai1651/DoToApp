@@ -11,6 +11,8 @@ Trong DoToPrintFarm, chọn **OrcaSlicer → Mở OrcaSlicer**. Gói có sẵn O
 
 Chọn model ở **Prepare → Printer**, cấu hình kết nối **Device** hoặc **Physical Printer** theo hãng, rồi lưu preset. Điền IP LAN của từng máy. Khi Windows hoặc macOS đã nhận tuyến Tailscale, kết nối đi qua Gateway 02. Flashforge dùng số sê-ri và Check Code của máy. OrcaSlicer lưu preset theo hồ sơ DoToPrintFarm trên máy đang dùng.
 
+Với Creator 5 Pro, bấm **Test** trong **Prepare → Printer → Connection** để kiểm tra API LAN. Tab **Device** của OrcaSlicer mở một trang web, trong khi firmware đã kiểm tra từ chối cổng web mặc định. Xem trạng thái và camera qua **DoToPrintFarm → Bảng điều khiển**, rồi chọn máy trong **Tổng quan**. Dùng menu riêng để giữ thông tin xác thực Flashforge trong luồng kết nối máy in.
+
 Trang web có Kho mẫu để nhập STL, 3MF và G-code, quản lý bản đã cắt và chọn máy in. Thao tác cắt lớp và kết nối từ OrcaSlicer nằm trong bản desktop. Cho những ai đã dùng địa chỉ OctoPrint cũ để đưa bản cắt vào Kho mẫu, khóa đang hoạt động vẫn dùng được.
 
 OrcaSlicer đi kèm là bản chính thức. [Mã nguồn và hướng dẫn build OrcaSlicer 2.5.4](https://github.com/OrcaSlicer/OrcaSlicer/tree/v2.5.4)

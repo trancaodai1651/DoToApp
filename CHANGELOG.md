@@ -2,6 +2,8 @@
 
 ## DoToPrintFarm Desktop 0.2.0-beta.5
 
+Bổ sung hướng dẫn mở bảng điều khiển riêng cho Creator 5 Pro khi tab Device của OrcaSlicer gặp lỗi kết nối web.
+
 Chuyển các link web OrcaSlicer cũ về Kho mẫu. Đóng gói OrcaSlicer 2.5.4 với DoToPrintFarm desktop, hỗ trợ bộ cài Windows x64 và DMG cho macOS Apple Silicon, Intel. Hệ thống dùng preset cục bộ và kết nối LAN từ OrcaSlicer qua các tuyến Gateway 02 đã cấp quyền.
 
 Đã nghiệm thu Test và lưu preset với Flashforge mô phỏng. DoToPrintFarm Windows đọc và hiển thị lại preset sau khi khởi động lại. Đường truyền TCP qua Gateway 02 tới Creator 5 Pro 02 đạt. Test với Check Code thật còn chờ nhập trực tiếp.
