@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Đối chiếu bản xuất đã cắt với LAN
+
+Bản đính kèm là gói 3MF đã cắt do Flash Studio 1.7.25 tạo cho Creator 5 Pro. Gói mở được, kiểm CRC và mã kiểm tra G-code lưu trong gói đều khớp. Gói chứa duy nhất `Metadata/plate_1.gcode` và 12 `identify_id` trong `slice_info.config`. Cả 12 ID khớp bàn 1 của dự án Creator, không trùng với 16 ID của bàn 2. Gói giữ ảnh bàn 2 giống ảnh trong dự án nguồn, nhưng khai báo G-code của bàn 2 để trống. Metadata dự án lẫn G-code đều lưu `exclude_object=0`, `gcode_label_objects=0`. Không phát hiện các mốc `EXCLUDE_OBJECT_*` hoặc `M486`.
+
+Tìm trong hai thư mục tải xuống không thấy bản đã cắt Creator có 16 ID và Exclude Objects đã bật. Có một dự án khác bật tùy chọn này, nhưng cài cho Bambu Lab A1, có 16 vật thể ở bàn 3 và chưa có G-code. Khi xuất lại, mở dự án có preset Creator 5 Pro, chọn bàn 2 có 16 vật thể, bật Exclude Objects, cắt lại bàn này rồi xuất bản đã cắt. Kiểm tra đầu vào trước khi thử ghép ID với máy.
+
+Qua SSH Tailscale vào Gateway 02, đọc `/detail` và `/gcodeList` trên đúng Creator 5 Pro firmware 2.0.0. Máy đang in một tệp có hậu tố bàn 5, tên khác bản đính kèm. Danh sách lưu trên máy có 10 mục và 10 mục chi tiết, không thấy tên trùng bản gửi hoặc tên bàn 2 theo mẫu đã đối chiếu. Phản hồi đọc không lộ trường manifest, ID vật thể, vật thể đã bỏ hoặc số bàn riêng. Chưa có cặp tệp và lô khớp nhau để đối chiếu 16 ID với firmware. Không yêu cầu ảnh thu nhỏ vì chưa tìm thấy đúng tệp theo tên.
+
+Node 24.16.0 với TEST_DB PostgreSQL 17.12 riêng đạt 55/55. Bootstrap Ubuntu với pwsh 7.6.9 đạt. Chỉ cập nhật tài liệu. Gateway xác nhận vẫn ở `53834b2`. Không gửi lệnh điều khiển, tải tệp hoặc thay đổi capability.
+
 ## Creator 5 Pro 2.0.0 · Kiểm tra dữ liệu Exclude Objects
 
 Tệp được gửi lại là dự án 3MF xuất từ Bambu Studio, có 6 bàn và 16 vật thể ở bàn 2. Dự án lưu `exclude_object=0` và `gcode_label_objects=0`. Gói có ảnh chọn vật thể và 16 hộp bao trong JSON xem trước bàn 2. Bộ ID của 16 hộp bao không trùng `identify_id` dùng trong sơ đồ. `slice_info.config` không có phần tử vật thể và gói không có G-code. Các kết quả chỉ áp dụng cho tệp đã nhận, chưa xác định dữ liệu của lô trên máy.

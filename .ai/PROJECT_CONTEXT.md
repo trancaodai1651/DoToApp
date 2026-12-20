@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Creator 5 Pro · Ảnh xem trước và bàn đã cắt
+
+Gói xuất Flash Studio có thể giữ ảnh nhiều bàn dù chỉ có G-code cho một bàn. Xác định bàn bằng trường liên kết `gcode_file` và `slice_info.config` của gói. Một phản hồi `/gcodeList` từ Creator 5 Pro firmware 2.0.0 có cả danh sách và mục chi tiết, nhưng không trả manifest vật thể. Thông tin hình học thuộc tệp và cần bằng chứng riêng để ghép với ID điều khiển trên firmware.
+
 ## Dữ liệu đối tượng của Creator 5 Pro
 
 Ở dự án đối chiếu, JSON xem trước bàn 2 và `model_settings.config` có cùng số vật thể nhưng dùng hai bộ ID khác nhau. ID từ ảnh và tệp dự án chỉ dùng để vẽ sơ đồ. Tùy chọn Exclude Objects khi cắt có thể tạo mốc trên G-code độc lập với hình xem trước. Giao thức LAN của firmware gốc 2.0.0 chưa xác nhận ID hoặc trạng thái bỏ qua cho lô hiện tại.

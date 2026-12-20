@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro 2.0.0 · Kiểm tra bản xuất Flash Studio
+
+- Kiểm CRC gói và mã kiểm tra G-code trong gói đạt. Bản xuất Flash Studio 1.7.25 có 1 G-code cho bàn 1. Mười hai ID trong `slice_info.config` khớp 12 ID dự án bàn 1 và khớp 0 trong số 16 ID bàn 2. Ảnh bàn 2 trùng ảnh dự án nguồn. Đường dẫn G-code cho bàn 2 để trống.
+- Cấu hình lưu `exclude_object=0`, `gcode_label_objects=0` ở metadata và trong G-code. Không thấy `EXCLUDE_OBJECT_*` hoặc `M486` trong luồng lệnh.
+- Đọc LAN qua Gateway 02 trên máy firmware 2.0.0 đang in. `/detail` trả tên tệp có hậu tố bàn 5 và không khớp tên bản đính kèm. `/gcodeList` trả 10 mục và 10 mục chi tiết, không xác định được tên bản đính kèm hoặc tên bàn 2 theo mẫu đã kiểm tra. Hai phản hồi không trả ID hay manifest vật thể.
+- Ubuntu Node 24.16.0 và TEST_DB PostgreSQL 17.12 đạt 55/55, không bỏ qua. `bash tests/bootstrap.sh` trên Ubuntu với pwsh 7.6.9 đạt. Không gửi lệnh in hay bỏ vật thể.
+
 ## Creator 5 Pro 2.0.0 · Xác minh Exclude Objects ngoại tuyến
 
 - Tệp dự án có 6 bàn. Bàn 2 có 16 `identify_id` riêng biệt và 16 hộp bao xem trước. Không có ID hộp nào trùng bộ `identify_id`. Tệp không chứa G-code. Cấu hình dự án có `exclude_object=0` và `gcode_label_objects=0`. `slice_info.config` không có mục vật thể.

@@ -9,6 +9,7 @@
 - Đã đối chiếu gói phát hành gốc `Creator5Pro-2.0.0-1.3.1-20261014` từ Flashforge. Tệp tải xuống có lớp bao mã hóa và không mở được như tar/gzip. Chưa có bằng chứng từ gói này xác nhận endpoint bỏ một vật thể. Kiểm tra bản đã cắt đúng lô để xác định metadata bỏ vật thể trước khi tiếp tục nghiệm thu giao thức. [Trang phát hành Flashforge](https://www.flashforge.com/blogs/download-firmware-1/creator-5-pro-firmware)
 - LayerPal đã đối chiếu các endpoint đọc trạng thái, sản phẩm, danh sách tệp và ảnh trên Creator 5 Pro. Tài liệu của dự án xếp bỏ riêng vật thể vào các tính năng LAN chưa hỗ trợ. Đây là bằng chứng bổ sung về API đã biết, chưa xác nhận toàn bộ khả năng của firmware. [Đối chiếu LAN của LayerPal](https://github.com/pcamp96/layerpal/blob/main/docs/flashforge-local-api.md#known-capability-gaps)
 - Một lần đọc `/detail` trực tiếp từ Gateway 02 trên máy firmware 2.0.0 đang in xác nhận có `printFileName`. Tên tệp có hậu tố bàn 5. Mẫu trạng thái không chứa trường riêng cho bàn hoặc danh sách vật thể. Không thực hiện phép thử điều khiển.
+- Kiểm tra bổ sung cùng firmware cho thấy `/gcodeList` có 10 mục và 10 mục chi tiết. Các phản hồi `/detail` và `/gcodeList` ở lần đọc này không trả manifest, ID hoặc trạng thái bỏ riêng vật thể. Tên tệp đang in không khớp tên gói đã cắt được cung cấp. Chỉ dùng các kết quả đó để đánh giá dữ liệu đọc được, chưa dùng để kết luận khả năng của mọi endpoint.
 
 1. Module giao tiếp lan thuộc lớp Adapter, phạm vi 02.
 2. Mã đặt tại connectors/. Kiểm thử chung nằm trong tests/.
