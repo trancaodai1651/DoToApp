@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
+
+Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.
+
+Regression Chrome local khép kín với bản sửa form. Cắt được STL, 3MF, mở lại G-code đã nhập, POST lưu máy HTTP 201 sau khi probe giả lập, nhập 101 dòng qua hai lượt API, không có lỗi JavaScript chưa xử lý. Node 24 + TEST_DB đạt 44/44, kiểm thử HTTP lưu 1.000 cấu hình tổng hợp. Chưa cắt tệp thử trên DB production hoặc đo tải máy in thật.
+
 ## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
 
 Node 24.16.0 với PostgreSQL 17 riêng đạt 44/44. Bài HTTP lưu 1.000 máy giả theo 10 nhóm, kiểm từ chối trùng IP hoặc sai hãng, phân trang nội bộ và xác nhận mẫu cũ từ máy đã ẩn. Chrome tái hiện bước kiểm tra kết nối giả rồi lưu bằng POST HTTP 201 và nhập CSV 101 dòng trong hai lượt. Trong luồng OrcaSlicer đã thử mở lại G-code từ Kho mẫu và xác nhận nút Cắt lớp bị khóa cho tệp đã cắt. Kết quả quy mô là DB, HTTP và phân trang cấu hình, chưa có 1.000 máy thật. Hạ tầng production phải xác nhận riêng.

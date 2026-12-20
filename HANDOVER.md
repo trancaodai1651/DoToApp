@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
+
+Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.
+
+Người dùng xác nhận cập nhật cả hai vai trò theo CI mỗi lần phát hành. Tiếp quản đọc .ai, kiểm quyền truy cập trước khi tiếp tục và đối chiếu Gateway trong trang Hệ thống sau khi đăng nhập. Bộ preset đã kiểm tra Linux trên dữ liệu tổng hợp và cấu hình production đã đặt riêng trên 01. Đọc [cách nhập CSV](modules/printers/README.md) và [OrcaSlicer](modules/slicer/README.md).
+
 ## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
 
 Form thêm máy có trường name=id che thuộc tính form.id, khiến bộ xử lý submit bỏ qua biểu mẫu và trình duyệt tải lại bằng GET. Chrome tái hiện bằng dữ liệu thử. Gắn handler ngay trên form, chuyển phương thức dự phòng sang POST, bỏ tên trường kết nối khỏi gửi mặc định, chỉ ghi đường dẫn không có query trong access log.

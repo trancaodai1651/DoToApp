@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
+
+Đăng nhập dashboard và xác minh Gateway 02 nhận heartbeat đúng SHA `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` sau lượt cập nhật cùng Central. Kiểm tra danh sách preset trên /OrcaSlicer. Chỉ thử máy thật nếu chủ dự án xác nhận. Đọc HANDOVER và .ai trước lần sửa sau.
+
 ## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
 
 1. Đọc bàn giao và README module. Kiểm tra backup, CI main, SHA cả Central lẫn Gateway và trang OrcaSlicer sau cập nhật.

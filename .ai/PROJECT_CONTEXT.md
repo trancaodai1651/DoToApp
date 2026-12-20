@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
+
+Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.
+
 ## 20/12/2026 · Sửa thêm máy và nhập CSV cùng hãng
 
 Chủ dự án xác nhận các bản cập nhật phải triển khai cả Central 01 và Gateway 02 qua Tailscale. Đối chiếu riêng SHA ứng dụng và SHA bộ cài, dùng bộ tự cập nhật có CI trên main. Không điều khiển máy in trong phiên triển khai. Bulk CSV chọn model mặc định và chấp nhận model khác cùng hãng tại từng dòng. API và cấu hình LAN giữ quyền Super Admin.
