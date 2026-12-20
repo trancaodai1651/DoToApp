@@ -2,6 +2,7 @@ This desktop package includes an unmodified official OrcaSlicer 2.5.4 build for 
 OrcaSlicer is licensed under the GNU Affero General Public License version 3.
 On Windows the OrcaSlicer license is in resources/OrcaSlicer/LICENSE.txt.
 On macOS the OrcaSlicer distribution is inside DoToPrintFarm.app/Contents/Resources/OrcaSlicer.app.
+The macOS disk image also includes OrcaSlicer-LICENSE.txt.
 
 Upstream release:
 https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.4
