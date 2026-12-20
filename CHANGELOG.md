@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## DoToPrintFarm Windows 0.1.0-beta.3
+
+Đóng gói OrcaSlicer chính thức 2.5.4 trong bản Windows, mở giao diện cắt và cấu hình máy trong DoToPrintFarm, giữ preset theo profile ứng dụng. Cấu hình kết nối gốc theo IP máy in có thể truyền qua tuyến Tailscale đã cấp quyền trên Gateway 02.
+
 ## DoToPrintFarm Windows 0.1.0-beta.1
 
 Phát hành bản portable x64 có menu mở OrcaSlicer cài trên Windows và mở tệp STL/3MF. Ứng dụng lưu đường dẫn OrcaSlicer theo người dùng Windows. GitHub Actions kiểm tra khởi động trước khi phát hành ZIP và SHA-256. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)

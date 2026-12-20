@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Windows tích hợp OrcaSlicer và LAN Gateway 02
+
+Sau khi Gateway 02 quảng bá và tailnet duyệt ba tuyến `/32`, xác nhận Windows nhận đúng tuyến và kết nối đọc qua cổng đúng hãng. Kiểm tra Test và lưu preset ngay trong OrcaSlicer tích hợp. Việc gửi lô in thật do chủ máy thực hiện.
+
 ## OrcaSlicer native và tổng giờ Bambu
 
 Windows x64 đã có bản portable thử nghiệm. Đã nghiệm thu Test, Upload, lọc tệp theo đúng máy và kết nối lưu qua lần mở lại. Chủ máy xác nhận in từ app Windows khi máy sẵn sàng để nghiệm thu bước gửi lô qua Gateway 02. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)

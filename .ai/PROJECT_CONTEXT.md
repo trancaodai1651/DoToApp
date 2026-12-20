@@ -2,7 +2,7 @@
 
 ## Ứng dụng Windows
 
-`apps/windows` là ứng dụng Electron x64 mở DoToPrintFarm và có menu chạy OrcaSlicer cài trên máy người dùng. Electron lưu đường dẫn thực thi trong profile Windows, OrcaSlicer giữ preset máy và kết nối. Tag `windows-v*` chạy quy trình phát hành riêng trong `.github/workflows/windows-app-release.yml`.
+`apps/windows` đóng gói OrcaSlicer chính thức vào DoToPrintFarm Windows x64. OrcaHost giữ cửa sổ OrcaSlicer ở vùng nội dung của DoToPrintFarm, OrcaSlicer lưu preset và kết nối trong profile Windows riêng của app. Menu DoToPrintFarm chuyển về dashboard. Với kết nối LAN trực tiếp, Windows đi tới IP từng máy in theo các tuyến Tailscale được Gateway 02 quảng bá và tailnet cấp quyền. Tag `windows-v*` chạy quy trình phát hành riêng trong `.github/workflows/windows-app-release.yml`.
 
 ## OrcaSlicer native và máy in lưu qua Gateway 02
 

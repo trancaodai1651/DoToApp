@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## OrcaSlicer tích hợp trong DoToPrintFarm Windows
+
+- Máy Windows thực chạy bộ OrcaSlicer đi kèm trong cùng cửa sổ DoToPrintFarm. Quan sát bản beta.2 bị mất thanh công cụ. Bản chuyển sang cửa sổ đồ họa native thuộc DoToPrintFarm hiển thị File, Prepare, Preview, Device và Project.
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Ember Python đạt 5 ca. Bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+- Windows thấy Gateway 02 online. SSH qua Tailscale xác nhận IPv4 forwarding bật và chưa có tuyến được quảng bá trước thay đổi. Tách kiểm tra UI, kiểm tra tuyến và nghiệm thu gửi lô thật.
+
 ## Bản portable Windows x64
 
 - Máy Windows cục bộ và GitHub Actions đều đóng gói Electron 45.8.2 và xác minh ứng dụng khởi động trong profile thử, renderer không có Node. Job phát hành thành công và xác minh SHA-256 của ZIP. [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50593965216)

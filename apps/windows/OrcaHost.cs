@@ -9,18 +9,19 @@ using System.Windows.Forms;
 internal static class OrcaHost
 {
     private const int StyleIndex = -16;
-    private const long Embedded = 0x40000000L;
-    private const long TopLevelStyles = 0x80CF0000L;
-    private const uint PositionFlags = 0x0010 | 0x0020 | 0x4000;
+    private const int OwnerIndex = -8;
+    private const long PopupStyle = 0x80000000L;
+    private const long OverlappedStyle = 0x00CF0000L;
+    private const uint PositionFlags = 0x0004 | 0x0010 | 0x4000;
     private const uint CloseMessage = 0x0010;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point { public int X, Y; }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")]
-    private static extern IntPtr GetParent(IntPtr child);
+    private static extern IntPtr GetWindow(IntPtr window, uint relation);
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll", SetLastError = true)]
@@ -28,15 +29,23 @@ internal static class OrcaHost
     [DllImport("user32.dll")]
     private static extern bool GetClientRect(IntPtr window, out Rect rect);
     [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")]
     private static extern bool SetWindowPos(IntPtr window, IntPtr above, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr window);
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")]
     private static extern bool ShowWindowAsync(IntPtr window, int command);
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")]
     private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr window);
 
     [STAThread]
     private static int Main(string[] args)
@@ -86,9 +95,9 @@ internal static class OrcaHost
         stdin.Start();
 
         var timeout = Stopwatch.StartNew();
-        IntPtr embedded = IntPtr.Zero;
+        IntPtr panel = IntPtr.Zero;
         bool visible = true, closeRequested = false;
-        int width = 0, height = 0;
+        bool shown = false;
         while (!slicer.HasExited && IsWindow(parent))
         {
             string action;
@@ -99,12 +108,11 @@ internal static class OrcaHost
                     case "show": visible = true; break;
                     case "hide": visible = false; break;
                     case "close": closeRequested = true; break;
-                    case "end": RequestClose(slicer, embedded); return 0;
+                    case "end": RequestClose(slicer, panel); return 0;
                 }
-                if (embedded != IntPtr.Zero) ShowWindowAsync(embedded, visible ? 5 : 0);
             }
 
-            if (embedded == IntPtr.Zero)
+            if (panel == IntPtr.Zero)
             {
                 slicer.Refresh();
                 var main = slicer.MainWindowHandle;
@@ -115,8 +123,8 @@ internal static class OrcaHost
                         RequestClose(slicer, main);
                         return 2;
                     }
-                    embedded = main;
-                    ShowWindowAsync(embedded, visible ? 5 : 0);
+                    panel = main;
+                    shown = true;
                     Console.WriteLine("ready");
                 }
                 else if (timeout.Elapsed.TotalSeconds > 60)
@@ -128,33 +136,54 @@ internal static class OrcaHost
 
             if (closeRequested)
             {
-                RequestClose(slicer, embedded);
+                RequestClose(slicer, panel);
                 closeRequested = false;
             }
 
             Rect bounds;
-            if (embedded != IntPtr.Zero && GetClientRect(parent, out bounds) &&
-                bounds.Right > 0 && bounds.Bottom > 0 && (width != bounds.Right || height != bounds.Bottom))
+            var origin = new Point();
+            bool nextShown = visible && !IsIconic(parent);
+            if (panel != IntPtr.Zero && nextShown && GetClientRect(parent, out bounds) &&
+                ClientToScreen(parent, ref origin))
             {
-                width = bounds.Right;
-                height = bounds.Bottom;
-                SetWindowPos(embedded, IntPtr.Zero, 0, 0, width, height, PositionFlags);
+                int menuHeight = (int)Math.Ceiling(30.0 * GetDpiForWindow(parent) / 96.0);
+                int width = bounds.Right, height = bounds.Bottom - menuHeight;
+                int top = origin.Y + menuHeight;
+                Rect current;
+                if (width > 0 && height > 0 && GetWindowRect(panel, out current) &&
+                    (current.Left != origin.X || current.Top != top ||
+                        current.Right - current.Left != width || current.Bottom - current.Top != height))
+                {
+                    SetWindowPos(panel, IntPtr.Zero, origin.X, top, width, height, PositionFlags);
+                }
+            }
+            if (panel != IntPtr.Zero && shown != nextShown)
+            {
+                ShowWindowAsync(panel, nextShown ? 4 : 0);
+                shown = nextShown;
             }
             Thread.Sleep(60);
         }
 
-        if (!slicer.HasExited) RequestClose(slicer, embedded);
-        return embedded == IntPtr.Zero ? 2 : 0;
+        if (!slicer.HasExited) RequestClose(slicer, panel);
+        return panel == IntPtr.Zero ? 2 : 0;
     }
 
-    private static bool Attach(IntPtr child, IntPtr parent)
+    private static bool Attach(IntPtr panel, IntPtr parent)
     {
-        var style = GetWindowLongPtr(child, StyleIndex);
-        SetWindowLongPtr(child, StyleIndex, new IntPtr((style.ToInt64() & ~TopLevelStyles) | Embedded));
-        SetParent(child, parent);
-        if (GetParent(child) == parent) return true;
-        SetWindowLongPtr(child, StyleIndex, style);
-        return false;
+        // Keep the native surface top-level so Orca's custom title bar and OpenGL
+        // render normally. The owned window stays above the dashboard and within its client area.
+        var style = GetWindowLongPtr(panel, StyleIndex);
+        SetWindowLongPtr(panel, StyleIndex, new IntPtr((style.ToInt64() & ~OverlappedStyle) | PopupStyle));
+        SetWindowLongPtr(panel, OwnerIndex, parent);
+        if (GetWindow(panel, 4) != parent)
+        {
+            SetWindowLongPtr(panel, StyleIndex, style);
+            return false;
+        }
+        SetWindowPos(panel, IntPtr.Zero, 0, 0, 0, 0,
+            PositionFlags | 0x0001 | 0x0002 | 0x0020);
+        return true;
     }
 
     private static void RequestClose(Process slicer, IntPtr embedded)
