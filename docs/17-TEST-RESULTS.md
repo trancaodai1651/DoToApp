@@ -6,8 +6,8 @@
 - HTTP trong lab riêng với bản Flash Studio bàn 2 thật trả 201. Xem lớp trả nguyên G-code bàn 2, tải lại nguyên từng byte của gói và tra đủ 16 ID từ sơ đồ. Tệp nghiên cứu không đưa vào Git hoặc dữ liệu production.
 - Kiểm thử với dữ liệu giả lập chứng minh chuyển nguyên gói từ Central tới adapter Flashforge và nhận đúng số bàn. Test từ chối gói nhiều G-code, nhựa không đồng nhất hoặc model không tương thích. Chưa gửi lệnh đến máy in thật.
 - [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50579901585) đạt cho `b55ec2c`. HTTPS của Central trả 200 cho trang OrcaSlicer và health, byte `app.js` trùng bản đã xác nhận. API xem trước và kiểm tra Gateway yêu cầu đăng nhập. Chưa xác minh SHA của Gateway 02 vì SSH báo từ chối xác thực.
-- Sau khi có lại SSH, nhãn image của Gateway 02 xác nhận `e5c1ea2`, container khỏe. SQLite `quick_check` đạt và hàng chờ 0 ở mẫu gần nhất. Nhật ký cho thấy lần chuyển trước dừng khi còn 2 bản ghi chờ. Lần kiểm này chưa kích hoạt `b55ec2c`.
-- Creator 5 Pro firmware 2.0.0 trả `/detail`, `/gcodeList` và `/product` qua LAN. Không thấy trường danh sách ID vật thể, vật thể đã bỏ, hay bản xuất bàn 2 theo tên đã kiểm. Chưa có dữ liệu để ghép 16 ID với một lô thật. Kiểm thử lại Node 24.16.0 với TEST_DB riêng đạt 56/56 và bootstrap với pwsh 7.6.9 đạt.
+- SSH ban đầu xác nhận nhãn image Gateway 02 là `e5c1ea2`. Người vận hành xác nhận sao lưu thành công và đồng bộ hồ sơ phiên bản từng lệch container. SSH sau cập nhật xác nhận nhãn image và nhật ký kích hoạt `b55ec2c`, container khỏe, SQLite `quick_check` đạt, hàng chờ 0 và tín hiệu còn mới.
+- Creator 5 Pro firmware 2.0.0 trả `/detail`, `/gcodeList`, `/product` và `/gcodeThumb` qua LAN sau cập nhật. Máy đang in lô tên có hậu tố bàn 4. Không thấy trường danh sách ID vật thể, vật thể đã bỏ, hay bản xuất bàn 2 theo tên đã kiểm. Chưa có dữ liệu để ghép 16 ID với một lô thật. Kiểm thử lại Node 24.16.0 với TEST_DB riêng đạt 56/56 và bootstrap với pwsh 7.6.9 đạt.
 
 ## Creator 5 Pro 2.0.0 · Bản xuất bàn 2 có Exclude Objects
 

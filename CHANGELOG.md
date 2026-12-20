@@ -4,7 +4,7 @@
 
 Nhận gói 3MF Flashforge có G-code ở bàn 2 hoặc bàn khác, giữ nguyên byte và ID vật thể. Hiển thị số bàn để đối chiếu trước khi xem hoặc gửi lô. Chấp nhận metadata Flash Studio lặp cùng loại nhựa cho nhiều đầu phun, giữ kiểm tra tệp một bàn và một đầu sử dụng.
 
-Bản `b55ec2c` đã đạt CI và xác nhận trên Central 01. Gateway 02 thực chạy `e5c1ea2`, chờ khôi phục hồ sơ phiên bản và cập nhật.
+Bản `b55ec2c` đã đạt CI và xác nhận trên cả Central 01 và Gateway 02. Gateway cập nhật thành công sau khi sao lưu và đồng bộ lại hồ sơ phiên bản.
 
 ## Creator 5 Pro · Bằng chứng cho bản cắt bàn 2
 
