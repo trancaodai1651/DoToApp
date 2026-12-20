@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## OrcaSlicer native và tổng giờ Bambu
+
+Sau CI, xác nhận cùng SHA ở Central 01 và Gateway 02, kiểm tra snapshot Ember chọn bộ đếm Bambu và luồng OctoPrint trên máy tính người dùng. Khi nghiệm thu OrcaSlicer native, lưu preset cho một máy đã đăng ký rồi mở lại app và kiểm tra kết nối còn lưu.
+
 ## Ember · Nghiệm thu khối lượng lô và giờ tích lũy
 
 Đã kích hoạt `a8eb650` và cài Ember hai host. Khi có mặt tại máy, đối chiếu khối lượng, tổng giờ và ô nhiệt độ theo khay trên LCD vật lý.

@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## OrcaSlicer native và bộ đếm giờ LAN Bambu
+
+Đã đổi luồng OrcaSlicer sang cắt trên máy người dùng và thêm print host lưu bản cắt vào Kho mẫu của thiết bị đã đăng ký. Đã đọc được bộ đếm tổng giờ của A1 qua Gateway 02 và ưu tiên dữ liệu máy. Chủ dự án xác nhận triển khai hai máy sau CI.
+
 ## Ember · Khối lượng lô và giờ tích lũy
 
 Đã nối nguồn khối lượng theo máy, giờ tích lũy và đưa vào bốn theme cùng bản sửa nhiệt độ theo khay Flashforge. Node 24 với TEST_DB đạt 59/59, Python đạt 5 ca và render lab đạt. Phạm vi 01 và 02 sau CI đã được xác nhận.

@@ -586,6 +586,27 @@ test('Ember uses the exact job filament estimate and separates lifetime sources'
   assert.equal(row().lifetimeSeconds,4500)
 })
 
+test('Bambu prefers the LAN lifetime counter over tracked hours and retains it through partial reports',()=>{
+  const now=Date.now(),device={id:'lab',name:'Bambu',model:'A1'}
+  const input={gcode_state:'RUNNING',mc_remaining_time:74,printer:{print_time:1234,info:{}}}
+  const partial=mergeBambuReport(input,{mc_percent:66,printer:{info:{ready:true}}})
+  const row=sample=>{
+    const p=sanitize(normalize(device,sample,now))
+    return screenSnapshot({devices:new Map([['lab',device]]),samples:new Map([['lab',p]])},now,
+      {ready:true,last:new Map([['lab',{}]]),seconds:new Map([['lab',100]])}).printers[0]
+  }
+  assert.equal(row(partial).lifetimeSeconds,1234*3600)
+  assert.equal(row(partial).lifetimeSource,'machine')
+  assert.equal(row(partial).remaining,74*60)
+  assert.equal(row({...input,printer:{print_time:'12.5'}}).lifetimeSeconds,45000)
+  assert.equal(row({...input,printer:{print_time:0}}).lifetimeSeconds,0)
+  for(const value of [-1,true,'',Infinity,10000000]){
+    const point=row({...input,printer:{print_time:value}})
+    assert.equal(point.lifetimeSeconds,100)
+    assert.equal(point.lifetimeSource,'farm')
+  }
+})
+
 test('Ember maps Bambu AMS by unit and tray and distinguishes the external spool and unloaded state',()=>{
   const now=Date.now()
   const device={id:'a',name:'Lab',model:'P1S'}

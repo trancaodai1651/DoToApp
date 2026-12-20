@@ -84,8 +84,10 @@ export function bambuPlateSource(report) {
 
 export function mergeBambuReport(previous, update) {
   const report = {...previous, ...update}
-  if (update.ams && typeof update.ams === 'object' && !Array.isArray(update.ams)) {
-    report.ams = {...previous.ams, ...update.ams}
+  for(const key of ['ams','printer']){
+    if (update[key] && typeof update[key] === 'object' && !Array.isArray(update[key])) {
+      report[key] = {...previous[key], ...update[key]}
+    }
   }
   return report
 }
@@ -170,7 +172,7 @@ export class Bambu extends Connector {
       if(changed||restart){
         invalidate()
         last={gcode_state:last.gcode_state,hms:last.hms,print_error:last.print_error,
-          ams:{ams:last.ams?.ams},vt_tray:last.vt_tray}
+          ams:{ams:last.ams?.ams},vt_tray:last.vt_tray,printer:last.printer}
       }
       const before=bambuPlateSource(last)
       last=mergeBambuReport(last,data)

@@ -1,5 +1,11 @@
 # PROJECT CONTEXT
 
+## OrcaSlicer native và máy in lưu qua Gateway 02
+
+Máy người dùng cắt bằng OrcaSlicer cài cục bộ. Cầu OctoPrint `/orca-host/<printer>` dùng khóa riêng cho tài khoản và máy, nhận bản đã cắt vào Kho mẫu. Không chuyển tiếp lệnh hoặc xác thực LAN của máy in đến OrcaSlicer. Gateway 02 làm nhiệm vụ in sau xác nhận web.
+
+Bambu lấy tổng giờ từ `print.printer.print_time` của báo cáo LAN nếu có số hợp lệ, rồi chuẩn hóa sang giây cho Ember.
+
 ## Ember · Khối lượng lô và giờ tích lũy
 
 `printGrams` là khối lượng dự kiến của đúng tệp đang in. `lifetimeSeconds` lấy bộ đếm máy khi có hoặc tổng thời gian DoToPrintFarm ghi nhận. Bộ tổng hợp đọc tăng dần theo khóa sự kiện PostgreSQL, chỉ nối các mẫu liên tiếp cùng lô và đang in trong khoảng tối đa 45 giây.

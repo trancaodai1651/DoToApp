@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## OrcaSlicer native và tổng giờ Bambu
+
+- Đọc MQTT LAN bằng Gateway 02 và thấy Bambu A1 trả `print.printer.print_time` trong báo cáo đầy đủ. Ca hồi quy kiểm tra trường số, trường thiếu hoặc sai và bản tin thay đổi một phần.
+- Lab HTTP kiểm tra tải STL từ Kho mẫu, vô hiệu cắt trên host, cấp và đổi khóa OctoPrint đúng máy, chặn Viewer, chặn yêu cầu bắt đầu in từ kết nối này và lưu G-code đúng máy.
+- Chromium với API giả lập xác nhận nút tải tệp, màn hình tạo khóa, chọn máy lưu và mở biểu mẫu thêm máy LAN. Chưa chạy OrcaSlicer native trên Windows hoặc macOS để nghiệm thu giao diện.
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Năm ca Ember Python đạt.
+
 ## Ember · Gram nhựa và giờ in
 
 - Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 59/59. Kiểm tra ghép chính xác tên tệp, chọn đúng bàn, dữ liệu tạm dừng, ưu tiên bộ đếm máy và loại khoảng trống telemetry. Năm ca Python và ảnh Pillow cả bốn theme đạt.

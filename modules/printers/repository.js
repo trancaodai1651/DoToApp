@@ -70,6 +70,8 @@ export class PrinterRepository {
         SET enabled=false
         WHERE id=$1 AND dashboard_managed AND enabled
         RETURNING id
+      ), revoked AS (
+        DELETE FROM farm.orca_hosts WHERE printer IN (SELECT id FROM archived)
       ), logged AS (
         INSERT INTO farm.audit(actor,printer,action,result,source)
         SELECT $2,id,'REMOVE_PRINTER','OK','Dashboard' FROM archived

@@ -166,6 +166,11 @@ export function number(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function bambuLifetimeSeconds(value){
+  const hours=typeof value==='string'&&/^\d{1,6}(?:\.\d{1,3})?$/.test(value)?Number(value):number(value)
+  return hours!==null&&hours>=0&&hours<=300000?Math.round(hours*3600):null
+}
+
 export function normalizeHexColor(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 && raw <= 0xffffff) {
     return '#' + Math.round(raw).toString(16).padStart(6, '0').toUpperCase()
@@ -456,8 +461,8 @@ export function normalize(config, data, at) {
     percent: awaitingClear || pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
     remaining: !awaitingClear && eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
     elapsed: number(b ? null : data.printDuration),
-    lifetimeSeconds: !b&&number(data.cumulativePrintTime)!=null&&data.cumulativePrintTime>=0
-      ? data.cumulativePrintTime*60:null,
+    lifetimeSeconds: b?bambuLifetimeSeconds(data.printer?.print_time):
+      number(data.cumulativePrintTime)!=null&&data.cumulativePrintTime>=0?data.cumulativePrintTime*60:null,
     layer: number(b ? data.layer_num : data.printLayer),
     layers: number(b ? data.total_layer_num : data.targetPrintLayer),
     nozzle: nozzleArr,

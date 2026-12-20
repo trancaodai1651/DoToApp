@@ -1,5 +1,15 @@
 # Kho mẫu, OrcaSlicer và in từ tệp
 
+## Cắt trên Windows hoặc macOS
+
+Mở **OrcaSlicer** trong DoToPrintFarm, chọn tệp từ Kho mẫu và bấm **Tải tệp đã chọn**. Mở tệp trong bản [OrcaSlicer cài trên máy tính](https://github.com/OrcaSlicer/OrcaSlicer/releases) và cắt với preset trên máy đó. Nếu tệp đã nằm trên máy, mở trực tiếp từ OrcaSlicer. Trang web có thể xem mô hình và lớp in. Phần cắt sử dụng CPU và RAM của máy đang chạy OrcaSlicer native. Luồng này thay phiên noVNC và worker cắt của Central.
+
+1. Trong DoToPrintFarm, vào **OrcaSlicer → Thêm máy LAN** nếu máy chưa có. Dùng **Kiểm tra kết nối** và lưu máy. Gateway 02 kiểm tra và kết nối tới IP nội bộ. Thông tin đăng ký và xác thực LAN được lưu trong danh sách máy in của farm.
+2. Chọn máy đã lưu trong trang OrcaSlicer, mở **Kết nối OrcaSlicer trên máy tính** và tạo khóa. Trong OrcaSlicer native, mở cấu hình kết nối của preset đúng model, chọn **OctoPrint** (có thể hiển thị **Octo/Klipper**), nhập **Địa chỉ máy chủ** và **Khóa API**, nhấn **Test** và lưu preset. Với Bambu, bật **Use 3rd-party print host** và **Use 3MF instead of G-code**.
+3. Sau khi cắt, chọn **Upload** để lưu tệp vào Kho mẫu của đúng máy. Máy Bambu cần tệp **.gcode.3mf**. Nếu phiên bản OrcaSlicer đang dùng chưa hỗ trợ dạng gói này qua print host, dùng **Export plate sliced file** rồi nhập trong **Máy in**. In từ DoToPrintFarm qua Gateway 02 sau khi xác nhận bàn, nhựa và quyền in.
+
+Khóa OrcaSlicer chỉ được cấp cho tài khoản và máy đã chọn, có thể đổi hoặc thu hồi ở trang kết nối. Khóa chỉ hiển thị một lần. Preset nối mạng lưu trong OrcaSlicer trên máy tính, dùng lại cho các lần cắt. Kết nối này nhận bản cắt có metadata hợp lệ vào Kho mẫu. Máy in vẫn do lớp điều khiển DoToPrintFarm quản lý. [Mã nguồn OctoPrint host](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/slic3r/Utils/OctoPrint.cpp) · [Cài đặt máy in nâng cao](https://github.com/OrcaSlicer/OrcaSlicer/wiki/printer_basic_information_advanced)
+
 ## Xem sơ đồ từ tệp máy tính
 
 Trong **Chi tiết máy → Sơ đồ vật thể**, chọn tệp 3MF trong Kho mẫu hoặc dùng **Tệp trên máy tính**. Số bàn được điền nếu tên lô đang in có hậu tố bàn. Tệp chọn trên máy tính được đọc để lấy sơ đồ và không được lưu vào Kho mẫu. Với bản đã cắt, chỉ các bàn có G-code trong gói mới dùng để đối chiếu. Sơ đồ chỉ tham chiếu vị trí và danh sách từ tệp.
@@ -16,7 +26,9 @@ Mở **OrcaSlicer Desktop → Máy in** hoặc **Chi tiết máy → Tệp in**.
 
 **In trên máy này** mở bước chọn khay, các tùy chọn và xác nhận bàn in. Cần trạng thái sẵn sàng còn mới, đúng nhựa và béc, quyền in và capability tải tệp. Tên máy mới lấy từ DoToPrintFarm trên thanh web OrcaSlicer. Preset máy trong Desktop vẫn dùng để chọn cấu hình khi cắt.
 
-## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
+## Lịch sử · Phiên Desktop trên máy chủ
+
+Phần dưới ghi lại quy trình phiên noVNC trước khi chuyển sang OrcaSlicer native. Luồng này đã được thay bằng phần **Cắt trên Windows hoặc macOS**.
 
 /OrcaSlicer mở Desktop sau khi xác thực. /OrcaSlicer?quick=1 giữ chế độ cắt nhanh. Tệp nguồn trong Kho mẫu mở đúng dự án, bản đã cắt vẫn có xem lớp. Trong Desktop lưu dự án hoặc xuất G-code vào Home rồi chọn Lưu vào Kho mẫu. Chọn máy & in mở bước kiểm tra hiện có. Lưu preset vào tài khoản riêng, tự đồng bộ mỗi 20 giây và khi đóng bằng thanh web. Migration 008 bổ sung lưu preset và tăng giới hạn dự án 3MF lên 96 MiB. Tệp in và STL giữ 32 MiB.
 

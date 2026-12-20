@@ -160,7 +160,9 @@ export class LibraryController{
       return send(res,200,{profiles:worker?.profiles||[],online:!!worker})
     }
     if(req.method==='GET'&&path==='download'){
-      const file=await this.files.get(query.id,query.modelId,'ready')
+      const kind=query.kind??'ready'
+      if(!['source','ready'].includes(kind))throw Error('INVALID_FILE')
+      const file=await this.files.get(query.id,query.modelId,kind)
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/['()]/g,c=>'%'+c.charCodeAt(0).toString(16)))
       return send(res,200,file.data,'application/octet-stream')
     }
@@ -180,6 +182,7 @@ export class LibraryController{
       return job?.actor===user.name?send(res,200,job):send(res,404,{})
     }
     if(req.method!=='POST')return send(res,405,{})
+    if(path==='slice'&&!this.url)return send(res,410,{error:'LOCAL_SLICER_REQUIRED'})
     if(path==='files'){
       if(this.uploading)return send(res,409,{error:'UPLOAD_BUSY'})
       this.uploading=true

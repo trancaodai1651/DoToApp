@@ -1,5 +1,9 @@
 # Giao tiếp LAN
 
+## Bambu Lab · Bộ đếm giờ in
+
+Đọc `print.printer.print_time` từ báo cáo MQTT LAN của máy, chuyển từ giờ sang giây. Gateway giữ trường này khi báo cáo cục bộ chỉ cập nhật một phần hoặc khi đổi lô. Đọc thực tế trên Bambu Lab A1 qua Gateway 02 xác nhận thiết bị trả trường này trong báo cáo đầy đủ. Firmware không trả trường hợp lệ tiếp tục dùng số giờ DoToPrintFarm ghi nhận. [Tham chiếu đơn vị](https://drozmotix.github.io/adapter/bambulab/cloud)
+
 ## Creator 5 Pro firmware 2.0.0
 
 - Chủ dự án xác nhận Part Skip cũng hoạt động trong Flash Studio Mobile. Đường truyền và kết quả đọc lại từng vật thể qua LAN chưa được xác minh.
