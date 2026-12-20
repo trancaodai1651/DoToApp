@@ -1,0 +1,18 @@
+{
+  "name": "DoTo Print Farm · Azure",
+  "description": "Nền sáng và điểm nhấn xanh dương.",
+  "font": "DejaVu Sans",
+  "bg": "#f5f8fd",
+  "palette": {
+    "background": "#f5f8fd",
+    "text": "#112747",
+    "muted": "#4f6584",
+    "a1": "#155ae3",
+    "track": "#dbe4f0",
+    "surface": "#eaf0f8",
+    "selected": "#e0ebff",
+    "fault": "#ad2e2e",
+    "faultBg": "#fce3e2"
+  },
+  "widgets": []
+}

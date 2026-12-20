@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Ember · Bốn preset máy in
+
+Mint giữ khóa `printfarm` để tương thích với LCD đang chọn theme cũ. Azure, Amber và Iris có khóa riêng. Bốn preset dùng chung renderer, một máy mỗi màn hình và cùng giá trị `farmRotationSeconds` của từng LCD.
+
 ## Ember · Telemetry mở rộng
 
 Snapshot xác thực chứa nhiệt độ, thời gian còn lại và thông tin khay hoặc đầu cần cho LCD. AMS dùng mã khay toàn cục, trong đó khay chuẩn ghép theo bộ và vị trí, HT dùng ID bộ và 254 chỉ cuộn ngoài. Creator dùng ID khay vật lý cho màu. Chỉ báo khay `currentSlot` được hiển thị với nhãn riêng. Dữ liệu quá hạn không hiển thị nhiệt độ, ETA hay màu.

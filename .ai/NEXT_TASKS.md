@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Ember · Nghiệm thu bốn preset
+
+Đồng bộ hồ sơ Gateway, xác nhận cùng bản 01 và 02 qua CI rồi cài bốn preset bằng sudo. Mở Theme trong Ember kiểm tra Mint, Azure, Amber và Iris, đổi LCD và kiểm tra vòng xoay theo thời gian đã lưu.
+
 ## Ember · Nghiệm thu telemetry
 
 Xác nhận hồ sơ Gateway 02 theo container khỏe `f0b2022`, sau đó cài theme bằng sudo trên từng host. Kiểm tra bộ làm mới, renderer và khung LCD. Creator cần firmware báo đầu đang đùn để tô viền một đầu chính xác.

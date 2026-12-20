@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## Ember · Thay theme đơn bằng bốn preset
+
+Mint, Azure, Amber và Iris đã qua test lab. Mint thay theme đơn và giữ thời gian đã lưu. Lưu thời gian 3–120 giây cho từng LCD. Kiểm thử Node đạt 58/58, Python đạt 4 ca, render Pillow và Chrome giả lập đạt. Tiếp tục triển khai cả 01 và 02 sau CI theo phạm vi đã duyệt. Bản này thay bước cài theme đơn trước đó.
+
 ## Ember · Thời gian còn lại, nhiệt độ và màu
 
 Bản theme mới hiển thị thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu đầu in hoặc màu từng khay AMS. Hiển thị nguồn đang dùng theo dữ liệu xác nhận và khay máy báo riêng đối với Creator. Kiểm thử lab đạt 58/58 Node, 4 ca Python, bootstrap và rollback mô phỏng. Chủ dự án đã duyệt triển khai cả hai máy sau CI, gồm cài lại Ember trên host.

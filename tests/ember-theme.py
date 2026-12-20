@@ -8,7 +8,9 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ember"))
 from farm_theme import current_screen, print_progress, read_printers, render_farm, valid_rotation
-from install import DESCRIPTIONS, LAYERS, LEGACY_DESCRIPTION, LEGACY_RENDER, patch
+from install import DESCRIPTIONS, FARM_PRESETS, LAYERS, LEGACY_DESCRIPTION, LEGACY_RENDER, SRC, patch
+
+PALETTE = json.loads((SRC / "printfarm.json").read_text(encoding="utf-8"))["palette"]
 
 ROWS = [
     {"name": "Printer B", "state": "PRINTING", "percent": 0},
@@ -41,9 +43,9 @@ class EmberThemeTest(unittest.TestCase):
     def test_rotation_range_and_slot(self):
         for duration in (3, 8, 120):
             self.assertTrue(valid_rotation(duration))
-            self.assertEqual(current_screen(ROWS, duration * 2 - 1, duration)[0], 1)
-            self.assertEqual(current_screen(ROWS, duration * 2, duration), (2, 0))
-            self.assertEqual(current_screen(ROWS, duration * 3, duration), (0, 0))
+            self.assertEqual(current_screen(ROWS, duration * 2 - 1, duration), 1)
+            self.assertEqual(current_screen(ROWS, duration * 2, duration), 2)
+            self.assertEqual(current_screen(ROWS, duration * 3, duration), 0)
         for duration in (2, 121, 4.5, "8", True, None):
             self.assertFalse(valid_rotation(duration))
 
@@ -60,7 +62,7 @@ class EmberThemeTest(unittest.TestCase):
                 (57, 8, ["Chờ kết nối"], ["Printer A", "Printer B", "Printer C"]),
             ):
                 draw = RecordingDraw()
-                render_farm(draw, lambda size, bold: None, source=path,
+                render_farm(draw, lambda size, bold: None, PALETTE, source=path,
                             clock=datetime.fromtimestamp(timestamp, timezone.utc), rotation=rotation)
                 for label in expected:
                     self.assertIn(label, draw.labels)
@@ -68,7 +70,7 @@ class EmberThemeTest(unittest.TestCase):
                     self.assertNotIn(label, draw.labels)
             path.write_text(json.dumps({"at": 16000, "printers": []}))
             draw = RecordingDraw()
-            render_farm(draw, lambda size, bold: None, source=path,
+            render_farm(draw, lambda size, bold: None, PALETTE, source=path,
                         clock=datetime.fromtimestamp(16, timezone.utc))
             self.assertIn("Chưa có máy in", draw.labels)
             self.assertIsNone(print_progress({"state": "PRINTING", "percent": True}))
@@ -80,17 +82,17 @@ class EmberThemeTest(unittest.TestCase):
             for payload, expected, absent in (
                 ({"bambu": True, "nozzle": 221, "activeTray": 5,
                   "trays": [{"index": 5, "label": "B2", "color": "#2200AA"}]},
-                 ["221°C", "Đang dùng B2 · #2200AA"], ["ĐẦU T1"]),
+                 ["221°C", "Đang dùng B2"], ["Đầu T1"]),
                 ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
-                  "activeNozzle": 1}, ["214°C", "ĐẦU T1", "Đang dùng T1 · #2200AA"], ["Khay máy báo 2"]),
+                  "activeNozzle": 1}, ["214°C", "Đầu T1", "Đang dùng T1"], ["Máy báo khay 2"]),
                 ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
-                  "reportedSlot": 2}, ["214°C", "Khay máy báo 2"], ["Đang dùng T1 · #2200AA"]),
+                  "reportedSlot": 2}, ["214°", "Máy báo khay 2"], ["Đang dùng T1"]),
             ):
                 path.write_text(json.dumps({"at": 16000, "printers": [
                     {"name": "Lab", "state": "PRINTING", "remaining": 3720, "bed": 61, **payload}]}))
                 draw = RecordingDraw()
-                render_farm(draw, lambda *_args: None, source=path, clock=clock)
-                for label in ["1g 02p", "61°C", *expected]:
+                render_farm(draw, lambda *_args: None, PALETTE, source=path, clock=clock)
+                for label in ["1 giờ 02 phút", "61°C", *expected]:
                     self.assertIn(label, draw.labels)
                 for label in ["8 giây/máy", *absent]:
                     self.assertNotIn(label, draw.labels)
@@ -146,6 +148,11 @@ class EmberThemeTest(unittest.TestCase):
                              {path.relative_to(old): value for path, value in upgraded.items()})
             self.assertIn("valid_rotation", desired[fresh / "screen.py"])
             self.assertEqual(desired[fresh / "ember_themes.py"].count("render_farm(draw"), 1)
+            self.assertEqual(
+                [json.loads(desired[fresh / "themes" / f"{name}.json"])["name"].split(" · ")[1]
+                 for name in FARM_PRESETS],
+                ["Mint", "Azure", "Amber", "Iris"],
+            )
             for path, content in upgraded.items():
                 path.write_text(content, encoding="utf-8")
             self.assertEqual(patch(old), upgraded)

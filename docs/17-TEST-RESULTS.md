@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Ember · Bốn preset
+
+- Render 480 × 320 với Pillow từ mã Ember tương ứng cho Mint, Azure, Amber và Iris. Kiểm tra tên dài, 25 ô vật liệu, khay ngoài, đầu đang in và khay Creator được báo.
+- Lab đối chiếu bản cài mới với nâng cấp từ theme đang dùng. Chrome dùng API giả lập xác nhận bốn thẻ theme, áp dụng Iris, giữ thời gian qua đổi theme và lưu độc lập theo LCD.
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58. Bốn ca Python, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+
 ## Ember · Telemetry và màu vật liệu
 
 - Bốn ca Ember và render Pillow 480 × 320 với dữ liệu giả lập xác nhận thời gian còn lại, nhiệt độ, màu, phần đánh dấu khay AMS hoặc đầu đang dùng và thông báo khay Creator được báo. Dòng số giây chuyển đã bỏ khỏi LCD.

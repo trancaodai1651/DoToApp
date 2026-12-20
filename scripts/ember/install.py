@@ -1,4 +1,4 @@
-"""Install the optional Print Farm preset onto an existing Ember node."""
+"""Install the Print Farm presets onto an existing Ember node."""
 from pathlib import Path
 import json
 import os
@@ -13,20 +13,22 @@ SERVICE = "doto-farm-display"
 CACHE = Path("/run/doto-farm-display")
 LAYERS = "        for _, w in layers(name, layout or {}):"
 DESCRIPTIONS = "const descriptions = {"
+# Mint keeps the existing key so active LCDs and saved layouts survive the upgrade.
+FARM_PRESETS = ("printfarm", "farm-azure", "farm-amber", "farm-iris")
 LEGACY_RENDER = (
     '        if name == "printfarm":\n'
     '            from farm_theme import render_farm\n'
     '            render_farm(draw, lambda n: typeface("DejaVu Sans", n, True))\n'
 )
-RENDER = (
+PREVIOUS_RENDER = (
     '        if name == "printfarm":\n'
     '            from farm_theme import render_farm\n'
     '            render_farm(draw, lambda n, bold: typeface("DejaVu Sans", n, bold),\n'
     '                        clock=clock, rotation=values.get("farmRotationSeconds"))\n'
 )
 LEGACY_DESCRIPTION = 'printfarm:"Tiến độ in, máy nghỉ và lỗi. Tự chuyển trang mỗi 8 giây.",'
-DESCRIPTION = 'printfarm:"Tiến độ và trạng thái từng máy in. Tuỳ chỉnh thời gian chuyển ở bên dưới.",'
-SAVE_CONTROL = """    if (id === "printfarm") {
+PREVIOUS_DESCRIPTION = 'printfarm:"Tiến độ và trạng thái từng máy in. Tuỳ chỉnh thời gian chuyển ở bên dưới.",'
+PREVIOUS_CONTROL = """    if (id === "printfarm") {
       const form = document.createElement("form");
       form.className = "farm-rotation";
       const label = document.createElement("label");
@@ -85,14 +87,28 @@ def replace(text, before, after):
 
 
 def patch(base):
+    themes = {name: (SRC / f"{name}.json").read_text(encoding="utf-8") for name in FARM_PRESETS}
+    descriptions = "".join(f"{json.dumps(name)}:{json.dumps(json.loads(source)['description'], ensure_ascii=False)},"
+                           for name, source in themes.items())
+    presets = json.dumps(FARM_PRESETS)
+    registration = '"terminal", ' + ", ".join(json.dumps(name) for name in FARM_PRESETS) + ")"
+    render = (
+        f"        if name in {FARM_PRESETS!r}:\n"
+        '            from farm_theme import render_farm\n'
+        '            render_farm(draw, lambda n, bold: typeface("DejaVu Sans", n, bold),\n'
+        '                        clock=clock, rotation=values.get("farmRotationSeconds"), palette=palette)\n'
+    )
     py = (base / "ember_themes.py").read_text(encoding="utf-8")
-    py = replace(py, '"terminal")', '"terminal", "printfarm")')
-    py = replace(py.replace(LEGACY_RENDER + LAYERS, LAYERS), LAYERS, RENDER + LAYERS)
+    py = replace(py.replace('"terminal", "printfarm")', '"terminal")'), '"terminal")', registration)
+    py = py.replace(LEGACY_RENDER + LAYERS, LAYERS).replace(PREVIOUS_RENDER + LAYERS, LAYERS)
+    py = replace(py, LAYERS, render + LAYERS)
     js = (base / "web/app.js").read_text(encoding="utf-8")
-    js = replace(js.replace(DESCRIPTIONS + LEGACY_DESCRIPTION, DESCRIPTIONS),
-                 DESCRIPTIONS, DESCRIPTIONS + DESCRIPTION)
-    js = replace(js, "    card.append(image,title,description,button);\n",
-                 "    card.append(image,title,description,button);\n" + SAVE_CONTROL)
+    for old in (LEGACY_DESCRIPTION, PREVIOUS_DESCRIPTION):
+        js = js.replace(DESCRIPTIONS + old, DESCRIPTIONS)
+    js = replace(js, DESCRIPTIONS, DESCRIPTIONS + descriptions)
+    append = "    card.append(image,title,description,button);\n"
+    control = PREVIOUS_CONTROL.replace('id === "printfarm"', f"{presets}.includes(id)")
+    js = replace(js.replace(append + PREVIOUS_CONTROL, append), append, append + control)
     sync = '      card.querySelector("button").textContent = active ? "Đang dùng" : "Áp dụng";\n'
     js = replace(js, sync, sync + SYNC_CONTROL)
     css = (base / "web/style.css").read_text(encoding="utf-8")
@@ -114,17 +130,16 @@ def patch(base):
     for line in ('        return png(Renderer().render(preset, values,',
                  '                image = renderer.render(preset, values,'):
         indent = line[:len(line) - len(line.lstrip())]
+        assignment = indent + '    values = dict(values, farmRotationSeconds=settings.get("farmRotationSeconds"))\n'
+        screen = screen.replace(indent + 'if preset == "printfarm":\n' + assignment + line, line)
         screen = replace(screen, line,
-                         indent + 'if preset == "printfarm":\n'
-                         + indent + '    values = dict(values, farmRotationSeconds=settings.get("farmRotationSeconds"))\n'
-                         + line)
+                         indent + f"if preset in {FARM_PRESETS!r}:\n" + assignment + line)
     compile(py, "ember_themes.py", "exec")
     compile(screen, "screen.py", "exec")
-    theme = (SRC / "printfarm.json").read_text(encoding="utf-8")
-    json.loads(theme)
     module = (SRC / "farm_theme.py").read_text(encoding="utf-8")
     compile(module, "farm_theme.py", "exec")
-    return {base/"themes/printfarm.json": theme, base/"farm_theme.py": module,
+    return {**{base / "themes" / f"{name}.json": source for name, source in themes.items()},
+            base/"farm_theme.py": module,
             base/"ember_themes.py": py, base/"screen.py": screen,
             base/"web/app.js": js, base/"web/style.css": css}
 
@@ -204,7 +219,8 @@ WantedBy=timers.target
         run("systemctl", "start", SERVICE + ".service")
         run("runuser", "-u", "doto-screen", "--", "test", "-r", str(CACHE/"status.json"))
         run("runuser", "-u", "doto-screen", "--", "python3", "-B", "-c",
-            "import sys; sys.path.insert(0,'/opt/doto-screen'); from ember_themes import Renderer; Renderer().render('printfarm',{})")
+            "import sys; sys.path.insert(0,'/opt/doto-screen'); from ember_themes import Renderer; "
+            f"renderer = Renderer(); assert all(renderer.render(preset, {{}}).size == (480, 320) for preset in {FARM_PRESETS!r})")
         restart()
     except Exception:
         subprocess.call(["systemctl", "disable", "--now", timer])

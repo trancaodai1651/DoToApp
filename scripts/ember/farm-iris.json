@@ -1,0 +1,18 @@
+{
+  "name": "DoTo Print Farm · Iris",
+  "description": "Nền tím than và điểm nhấn tím nhạt.",
+  "font": "DejaVu Sans",
+  "bg": "#171627",
+  "palette": {
+    "background": "#171627",
+    "text": "#faf5ff",
+    "muted": "#bfbbd6",
+    "a1": "#b7a0ff",
+    "track": "#36344f",
+    "surface": "#232239",
+    "selected": "#342e50",
+    "fault": "#ff9aaf",
+    "faultBg": "#472a3e"
+  },
+  "widgets": []
+}

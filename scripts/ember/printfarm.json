@@ -1,11 +1,41 @@
 {
-  "name": "DoTo Print Farm",
-  "description": "Tiến độ và tình trạng của từng máy in 3D",
+  "name": "DoTo Print Farm · Mint",
+  "description": "Nền than xanh và điểm nhấn bạc hà.",
   "font": "DejaVu Sans",
-  "bg": "#0b0e13",
-  "palette": {"text": "#f1f4f9", "a1": "#ffba59", "track": "#222b37"},
+  "bg": "#0e171a",
+  "palette": {
+    "background": "#0e171a",
+    "text": "#f2f8f8",
+    "muted": "#a5bdc5",
+    "a1": "#4ee2c0",
+    "track": "#26383e",
+    "surface": "#152529",
+    "selected": "#10372f",
+    "fault": "#ff8d83",
+    "faultBg": "#472b2b"
+  },
   "widgets": [
-    {"type": "rect", "name": "Dấu nhấn", "x": 14, "y": 15, "w": 5, "h": 24, "radius": 2, "color": "a1", "hidden": true},
-    {"type": "text", "name": "Tiêu đề", "x": 29, "y": 13, "text": "DoTo Print Farm", "size": 21, "weight": 700, "color": "text", "hidden": true}
+    {
+      "type": "rect",
+      "name": "Dấu nhấn",
+      "x": 14,
+      "y": 15,
+      "w": 5,
+      "h": 24,
+      "radius": 2,
+      "color": "a1",
+      "hidden": true
+    },
+    {
+      "type": "text",
+      "name": "Tiêu đề",
+      "x": 29,
+      "y": 13,
+      "text": "DoTo Print Farm",
+      "size": 21,
+      "weight": 700,
+      "color": "text",
+      "hidden": true
+    }
   ]
 }
