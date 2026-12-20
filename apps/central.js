@@ -1,3 +1,4 @@
+import {LibraryController} from '../modules/slicer/controller.js'
 import {GatewayHealth} from '../modules/printers/gateway.js'
 import {ProbeBroker} from '../modules/printers/probe.js'
 import {CommandBroker} from '../modules/printers/commands.js'
@@ -36,6 +37,7 @@ const commands=new CommandBroker()
 const repo=new PrinterRepository(pool)
 const accounts=new AccountRepository(pool)
 const farm=new Farm(cfg,repo)
+const library=new LibraryController({pool,farm,commands,repo,url:process.env.ORCA_URL})
 const gateway=new GatewayHealth(process.env.FARM_REVISION)
 const startedAt=Date.now()
 await farm.init()
@@ -53,6 +55,10 @@ const safeErr=(err,fallback)=>{
 
 const privateServer=createServer(safe(async(req,res)=>{
   if(req.method!=='POST'||!same(req.headers.authorization,'Bearer '+cfg.key))return send(res,403,{})
+  if(req.url==='/print-file'){
+    const data=library.take((await body(req)).key)
+    return data?send(res,200,data,'application/octet-stream'):send(res,404,{})
+  }
   if(req.url==='/ingest'){
     const result=await farm.ingest(await body(req,2097152),p=>alerts.ingestPoint(p))
     gateway.accept(req.headers)
@@ -92,8 +98,10 @@ const app=createServer(safe(async(req,res)=>{
   if(get&&path==='/health/'){
     try{await pool.query('SELECT 1');return send(res,200,{ok:true})}catch{return send(res,503,{ok:false})}
   }
+  if(get&&(path==='/OrcaSlicer'||path==='/OrcaSlicer/'))return send(res,200,...assets.get('/'))
   if(get&&assets.has(path))return send(res,200,...assets.get(path))
-  if(!get&&(req.method!=='POST'||req.headers.origin!==cfg.origin||req.headers['content-type']!=='application/json'))return send(res,403,{})
+  const media=path==='/api/models/files'?'application/octet-stream':'application/json'
+  if(!get&&(req.method!=='POST'||req.headers.origin!==cfg.origin||req.headers['content-type']!==media))return send(res,403,{})
   if(!get&&path==='/api/login'){
     if(!auth.permit('login',15))return send(res,429,{})
     const {name,password}=await body(req)
@@ -235,6 +243,12 @@ const app=createServer(safe(async(req,res)=>{
         controlAccess:user.role==='Super Admin'||(Array.isArray(user.commands)&&user.commands.length>0)
       }
     })
+  }
+
+  if(/^\/api\/models\/(files|profiles|download|remove-file|slice|print|job)$/.test(path)){
+    if(!canOperate(user))return send(res,403,{error:'DENIED'})
+    try{return await library.handle(req,res,parsedUrl,user)}
+    catch(e){return send(res,400,{error:safeErr(e,'INVALID_FILE')})}
   }
 
   // Models library & slice preview (Page 9)

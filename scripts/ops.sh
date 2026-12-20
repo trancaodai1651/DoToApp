@@ -18,8 +18,14 @@ image_revision(){
   [[ "$id" =~ ^[0-9a-f]{12,64}$ ]]
   docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id"
 }
-dc(){ docker compose --project-name "$project" --env-file "$file" -f "$base/compose.common.yml" -f "$base/compose.server$role.yml" -f "$base/compose.production.yml" "$@"; }
 value(){ sed -n "s/^$1=//p" "$file" | tail -n1; }
+dc(){
+  local compose_files=(-f "$base/compose.common.yml" -f "$base/compose.server$role.yml" -f "$base/compose.production.yml")
+  if [[ "$role" == 01 && -n "$(value ORCA_PROFILES)" ]]; then
+    compose_files+=(-f "$base/compose.orca.yml")
+  fi
+  docker compose --project-name "$project" --env-file "$file" "${compose_files[@]}" "$@"
+}
 preflight(){
   for tool in docker tailscale ss awk git; do command -v "$tool" >/dev/null; done
   test -r "$file"
@@ -99,6 +105,7 @@ case "$op" in
       cp "$(value CONFIG_FILE)" "$dest/config.json"
     fi
     dc build "$app"
+    if [[ "$role" == 01 && -n "$(value ORCA_PROFILES)" ]]; then dc build orca; fi
     # Validate the actual mounted secret before starting a replacement.
     dc run --rm --no-deps "$app" node --input-type=module -e "import {loadConfig} from './packages/config.js'; loadConfig('$role'==='02')"
     if [[ "$role" == 01 ]]; then

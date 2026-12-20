@@ -235,7 +235,7 @@ function snapmakerSlots(data, nozzleDiameters) {
         vendor: '',
         color: normalizeHexColor(colors[i] || ''),
         nozzle: nozzleDiameters[i] ?? diam ?? null,
-        loaded: true
+        loaded: false
       })
     }
   }
@@ -464,7 +464,7 @@ function slots(data, bambu, nozzleDiameters = []) {
         const tid = clean(String(t.id ?? ''))
         const material = clean(t.tray_type || '').trim()
         out.push({
-          id: units.length > 1 ? `AMS${unitId + 1}-${Number(tid) + 1}` : `AMS-${Number(tid) + 1}`,
+          id: units.length > 1 || unitId!==0 ? `AMS${unitId + 1}-${Number(tid) + 1}` : `AMS-${Number(tid) + 1}`,
           tool: Number.isInteger(Number(tid)) ? Number(tid) : null,
           material,
           subType: clean(t.tray_sub_brands || '').trim(),
@@ -506,7 +506,7 @@ function slots(data, bambu, nozzleDiameters = []) {
         vendor: '',
         color: normalizeHexColor(t.materialColor || ''),
         nozzle: nozzleDiameters[idx] ?? defaultNozzle,
-        loaded: Boolean(material)
+        loaded: t.hasFilament!==false&&t.hasFilament!==0&&Boolean(material)
       }
     })
   }

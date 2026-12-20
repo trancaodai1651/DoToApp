@@ -1,3 +1,4 @@
+import {canUpload,printModel} from '../connectors/library.js'
 import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
@@ -76,6 +77,9 @@ function makeConnector(d,onPoint){
 async function connect(d){
   if(connected.has(d.id))return
   const connector=makeConnector(d,p=>{
+    if(canUpload(cfg,d)&&p.capabilities?.startPrint==='supported'){
+      p.capabilities={...p.capabilities,uploadFile:'supported'}
+    }
     const old=last.get(d.id)
     if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 ||
        (p.objects?.length||0)!==(old.objects?.length||0) ||
@@ -173,6 +177,21 @@ async function syncProbes(){
   }catch{}
   setTimeout(syncProbes,2000)
 }
+const transferring=new Set()
+async function transfer(task,connector){
+  const id=task.printerId
+  let result
+  if(transferring.has(id))result={ok:false,error:'COMMAND_BUSY'}
+  else{
+    transferring.add(id)
+    try{
+      result=await printModel(cfg,connector,task.params,()=>connected.get(id)===connector)
+    }catch(e){
+      result={ok:false,error:/^[A-Z_]{3,40}$/.test(e.message)?e.message:'TRANSFER_FAILED'}
+    }finally{transferring.delete(id)}
+  }
+  await post('/command-result',JSON.stringify({id:task.id,...result})).catch(()=>{})
+}
 async function syncCommands(){
   try{
     const reply=await post('/command-tasks','{}')
@@ -185,6 +204,11 @@ async function syncCommands(){
         let result
         if(!connector||typeof connector.execute!=='function'){
           result={ok:false,error:'PRINTER_OFFLINE'}
+        }else if(task.action==='printModel'){
+          void transfer(task,connector)
+          continue
+        }else if(transferring.has(task.printerId)&&!['cancelPrint','pausePrint'].includes(task.action)){
+          result={ok:false,error:'COMMAND_BUSY'}
         }else{
           try{
             result=await connector.execute(task.action,task.params||{})

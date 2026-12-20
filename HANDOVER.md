@@ -1,5 +1,23 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+Người dùng yêu cầu trang riêng `/OrcaSlicer` và nút **Import tệp** ở trang chính Kho mẫu. Central phục vụ route và giữ phiên khi đăng nhập từ đường dẫn trực tiếp. OrcaSlicer nhận STL/3MF từ trình duyệt hoặc từ Kho mẫu, gọi worker đã duyệt và trả bản in để tải về. Kho mẫu nhận STL, 3MF, G-code vào mẫu có sẵn hoặc lưu mẫu mới cùng tệp trong một giao dịch. Xem [README module](modules/slicer/README.md).
+
+Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt. Các preset upstream đã thử với Bambu A1 PLA/PETG và Flashforge Creator 5/Pro PLA. Preset Snapmaker U1 nguyên bản gặp lỗi CLI Windows, nên cần preset đã nghiệm thu riêng cho máy này. Luồng nhập G-code Snapmaker vẫn dùng quy tắc hiện có.
+
+Phạm vi production được xác nhận riêng cho Central dotoaicloud01 qua Tailscale, gồm backup, migration 007 và worker. Kết quả trước triển khai là `/health/` HTTP 200, `/OrcaSlicer` HTTP 401 khi truy cập công khai. SSH đã đến máy đích nhưng chưa xác thực được khóa tạm do người dùng cấp quyền. Giữ quy trình phát hành có CI và kiểm riêng SHA ứng dụng, SHA bộ cài. Đẩy main có thể kích hoạt Edge ngoài phạm vi đã duyệt. Xem [kết quả](docs/17-TEST-RESULTS.md).
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+Tiếp quản từ `main` tại `cf6ddbd`, package `0.1.1-rc.2`. Đã đọc bàn giao và .ai trước khi sửa. Thay đổi ở workspace cục bộ. Chưa đẩy Git hoặc thay đổi máy chủ. Phiên sau đọc lại HANDOVER, .ai và README module trước khi viết mã, cập nhật các mốc này khi kết thúc.
+
+Kho mẫu lưu tệp thật và nhiều bản đã cắt qua migration `007.sql`. Dashboard cho chọn preset đã duyệt hoặc nhập bản in theo hãng. Central kiểm quyền, trạng thái máy và khay nhựa. Gateway nhận tệp một lần, kiểm SHA-256, tải lên máy rồi mới gửi lệnh. Xem [hướng dẫn vận hành và giới hạn](modules/slicer/README.md). Tối đa 32 MiB, một đầu, một loại nhựa, một bàn. Bambu Lab dùng gói 3MF chứa G-code. G-code thuần trên Flashforge và Snapmaker giữ nguyên đầu in.
+
+Windows Node 24.16.0 và PostgreSQL 17 tạm qua `TEST_DB` đạt 43/43. OrcaSlicer 2.5.4 portable cắt được STL và 3MF tổng hợp. Giao tiếp máy in chỉ thử bằng mô phỏng. Chưa chạy CI, build worker Linux, bootstrap Ubuntu hoặc triển khai thật. Cấu hình Compose và DOM giả lập đạt. WSL lỗi HCS_E_SERVICE_NOT_AVAILABLE, Docker daemon không chạy. Không xác minh SHA production hoặc điều khiển máy in. [Kết quả](docs/17-TEST-RESULTS.md).
+
+Tiếp theo kiểm tra image trong lab Ubuntu, preset thực, tài nguyên và firmware. Worker là overlay riêng, chưa thuộc bộ cài mặc định. Mặc định không duyệt worker hoặc danh sách verifiedUploads. Trước mọi thay đổi thật phải xác nhận phạm vi, sao lưu và ghim riêng SHA công cụ với SHA ứng dụng.
+
 ## Video Camera trực tiếp MJPEG (~30 FPS) & Đồng bộ chính xác nhựa / màu / cỡ béc từng đầu in
 
 Đã nâng cấp luồng camera từ chế độ lấy từng ảnh chậm sang **phát video trực tiếp `multipart/x-mixed-replace`** (`GET /camera/:id/stream`), đẩy khung hình tức thì từ `dotoaicloud02` (`CameraHub` `onFrame`, lên tới ~30 FPS, đồng bộ danh sách camera cần xem mỗi 500ms, thêm keepalive `camera.start_monitor` cho Snapmaker U1) và vá DOM tại chỗ khi có WebSocket telemetry để video không bao giờ bị nháy hay tải lại. Đồng thời bổ sung đọc thông số nhựa/màu/cỡ đầu phun thực của từng đầu in (`filament_detect` + `configfile.nozzle_diameter` cho Snapmaker U1, `ams`/`vt_tray`/`nozzle_diameter` cho Bambu Lab, `matlStationInfo` cho Flashforge), hỗ trợ đồng bộ ngược từ Trang 18 (`setSpool`) và xóa bỏ toàn bộ giá trị mặc định giả trên UI. Kiểm thử cục bộ Node `v24.16.0` đạt 36/36 unit test (38/38 trên CI Ubuntu `TEST_DB`), `.\tests\windows-commands.ps1` đạt và kiểm thử trình duyệt thực trên `http://127.0.0.1:19880/` xác nhận luồng video ổn định không reload, hiển thị đúng 4 đầu in thực tế với 0 lỗi console và 0 vi phạm CSP.

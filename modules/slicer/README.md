@@ -1,17 +1,40 @@
-# Điều phối cắt lớp
+# Kho mẫu, OrcaSlicer và in từ tệp
 
-1. Module điều phối cắt lớp thuộc lớp Policy, phạm vi Chưa gắn worker.
-2. Mã đặt tại modules/slicer/. Kiểm thử chung nằm trong tests/.
-3. policy.js loại đường dẫn, kích thước không hợp lệ và profile không tương thích. Chọn ứng viên có heartbeat mới, đủ bộ nhớ và đang rảnh. Chưa có khóa phân tán hoặc thực thi tệp.
-4. Nhận Metadata tệp và worker, trả Điều kiện chấp nhận hoặc null. Không tự mở thêm quyền điều khiển.
-5. Giao diện liên quan gồm Chưa có endpoint.
-6. Nơi lưu dữ liệu gồm Chưa ghi DB.
-7. Chưa phát việc vào queue. Chỉ trả điều kiện đầu vào.
-8. Cấu hình theo docs/24-ENVIRONMENT-VARIABLES.md. Không đưa bí mật vào tệp nguồn.
-9. Phụ thuộc JS thuần.
-10. Chỉ dùng qua import trong môi trường phát triển. Chưa có tiến trình riêng.
-11. Kiểm tra policy.js trước, chạy `node --test tests/operations.test.js` để kiểm tra phần liên quan. Mọi worker chưa nghiệm thu đều bị loại. Không nới hạn mức để ép nhận việc.
-12. Khi sửa, giữ hợp đồng Chưa có endpoint và bổ sung kiểm tra đầu vào rỗng, sai quyền và mất kết nối.
-13. Mọi worker chưa nghiệm thu đều bị loại. Không nới hạn mức để ép nhận việc.
-14. Quay về commit đã kiểm tra. Không đảo schema hoặc xóa trạng thái. Xem docs/14-BACKUP-RESTORE.md.
-15. Đã có mã nguồn. Chưa nghiệm thu trên máy chủ. Xem docs/17-TEST-RESULTS.md để biết phạm vi kiểm tra.
+## Dùng trên Dashboard
+
+1. Mở **Kho mẫu → Import tệp** để lưu STL, 3MF hoặc G-code vào mẫu mới hay mẫu có sẵn. Khi tạo mẫu mới, giao dịch lưu cả mẫu lẫn tệp. Có thể đặt tên và SKU hoặc dùng giá trị tự tạo.
+2. Mở **OrcaSlicer** trên thanh điều hướng hoặc truy cập `/OrcaSlicer` và đăng nhập DoToPrintFarm. Tải lên STL/3MF nguồn hoặc chọn tệp trong Kho mẫu, chọn preset và nhấn **Cắt lớp bằng OrcaSlicer**. Worker thực thi trên máy chủ. Kết quả được lưu vào mẫu và có nút tải xuống. Tệp nguồn tải trực tiếp cũng được lưu để dùng lại.
+   Worker cắt bàn 1 và giữ số chi tiết trong hình học. Các trường ước tính, tách vật thể và số lượng trong thẻ mẫu chỉ phục vụ lập kế hoạch.
+3. Với G-code hoặc 3MF đã cắt, chọn đúng model, loại nhựa (ví dụ PLA, PETG), cỡ đầu phun và chiều cao lớp trong biểu mẫu rồi **Thêm tệp vào mẫu**. Tệp giữ một bản thông số riêng kể cả khi sửa thẻ mẫu. Có thể thêm nhiều phiên bản cho cùng một SKU. Chỉ dùng G-code đã xem xét từ nguồn tin cậy. Việc kiểm tra tiêu đề và định dạng không chứng minh an toàn chuyển động, nhiệt hay mã lệnh. Nếu thiếu thông số trong tiêu đề, ứng dụng dựa vào khai báo lúc tải.
+4. Trong **Bản đã cắt**, chọn hãng, bản in, máy và khay phù hợp. Kiểm tra trực tiếp nhựa, bàn trống, đầu phun và tệp, chọn tùy chọn rồi **Gửi tệp và in**. Không tự đưa vào hàng đợi sản xuất. Kiểm tra telemetry sau khi gửi. Nếu mất kết nối hay hết thời gian chờ, đối chiếu máy trước khi thao tác lại.
+
+| Hãng | Tệp và chọn nhựa | Truyền và tùy chọn |
+|---|---|---|
+| Bambu Lab | 3MF có `Metadata/plate_1.gcode`, T0, khay AMS hoặc cuộn ngoài | FTPS rồi MQTT project_file, cân bàn, hiệu chỉnh lưu lượng, quay tua nhanh |
+| Flashforge Creator 5 / Pro | 3MF có G-code cho phép ánh xạ khay 1–4, G-code thuần giữ đầu đã cắt | uploadGcode với printNow tắt, sau đó printGcode, cân bàn, hiệu chỉnh lưu lượng và quay tua nhanh tùy firmware |
+| Snapmaker qua Moonraker | G-code hoặc trích G-code bàn 1 từ 3MF. Chỉ chọn khay trùng đầu đã cắt | Upload vào gcodes, tùy chọn cân bàn, chỉ gửi start sau khi thành công |
+
+Giới hạn hiện tại là một vật liệu, một đầu, một bàn có G-code, béc 0.4 hoặc 0.6 mm. Khi thiếu lệnh chọn đầu, dùng T0. Không viết lại G-code để đổi nhựa. Cần cắt lại nếu đổi loại nhựa. Tệp tải lên và G-code giải nén tối đa 32 MiB mỗi tệp. Có giới hạn tổng dung lượng khai báo trong 3MF là 256 MiB. Xóa mẫu sẽ xóa cả tệp đã lưu. Tệp đã chuyển lên máy in không bị xóa.
+
+## Cấu hình lab riêng
+
+- Migration `database/007.sql` tạo `farm.model_files` (bytea, SHA-256, thông số và thông tin tạo). Theo dõi dung lượng PostgreSQL và bản sao lưu. Phải sao lưu và kiểm tra khả năng phục hồi trước khi thay đổi DB hoặc hạ tầng thật. Chỉ dùng TEST_DB riêng khi kiểm thử.
+- [Compose bổ sung](../../infrastructure/docker/compose.orca.yml) ghép với compose.server01.yml trong lab Linux x86-64. Dùng `docker compose -f infrastructure/docker/compose.server01.yml -f infrastructure/docker/compose.orca.yml config --quiet` để kiểm tra với biến thử riêng. Worker build từ Dockerfile.orca, Node 24 và [OrcaSlicer 2.5.4](https://github.com/OrcaSlicer/OrcaSlicer/releases/tag/v2.5.4) có kiểm SHA-256. Tôn trọng giấy phép upstream khi phân phối. Không đưa image, preset thực hoặc dữ liệu máy vào Git.
+- `ORCA_PROFILES` trên host là đường dẫn tuyệt đối ngoài Git, chỉ đọc trong worker. Tạo `profiles.json` theo mẫu dưới. Mỗi id có thư mục cùng tên chứa `machine.json`, `process.json`, `filament.json` xuất đầy đủ từ OrcaSlicer, đúng phiên bản, máy, vật liệu, béc và lớp. Không dùng preset có script hậu xử lý. Bỏ thông tin mạng và bí mật. Chỉ đặt approved thành true sau khi kiểm tra tệp xuất và đối chiếu preset thực.
+
+```json
+[
+  {"id":"lab-pla","model":"Snapmaker U1","nozzle":0.4,"material":"PLA","layer":0.2,"approved":false}
+]
+```
+
+- `apps/orca.js` cung cấp GET /status và POST /slice/{profile}/{stl|3mf} trong mạng cô lập chỉ kết nối Central và worker. Không công khai cổng, gắn khóa Gateway, DB, socket Docker hay thư mục người dùng. Central dùng ORCA_URL của overlay. Dịch vụ mặc định từ chối chạy nếu thiếu ORCA_VERIFIED=1 hoặc ORCA_SANDBOX=1. Chỉ bật sau khi nghiệm thu môi trường cô lập. Worker nhận một việc, kiểm tra heartbeat và RAM theo policy.js, gọi [CLI](https://github.com/OrcaSlicer/OrcaSlicer/wiki/cli_actions) với [preset](https://github.com/OrcaSlicer/OrcaSlicer/wiki/cli_misc) và thư mục tạm riêng, giới hạn 240 giây.
+- Edge dùng `verifiedUploads` trong cấu hình JSON riêng, mặc định rỗng. Khai báo mảng đối tượng có trường `id` và `model` trùng chính xác từng máy sau khi nghiệm thu giao thức và tùy chọn trên firmware tương ứng. Không cấp uploadFile cho máy chưa nghiệm thu. Không công bố thông tin máy thật. Chỉ Admin, Operator và Super Admin truy cập tệp. In yêu cầu quyền và capability uploadFile, startPrint, thêm bedLevel nếu cân bàn. Giữ nguyên khóa commandsLocked, phạm vi máy và yêu cầu IDLE. Không chọn máy từ trạng thái cũ hoặc dùng nhựa suy đoán từ tệp trên máy.
+- Có thể chuẩn bị bốn preset từ nguồn OrcaSlicer v2.5.4 bằng `node scripts/prepare-orca-profiles.js <resources/profiles> <thư-mục-mới>`. Script hợp nhất preset và lưu ở trạng thái chờ duyệt. Bộ này gồm Bambu Lab A1 với PLA/PETG trên bàn Textured PEI và Flashforge Creator 5/Pro với PLA. Với các máy khác, dùng preset đã xuất và kiểm tra như trên.
+- `scripts/ops.sh` đọc ORCA_PROFILES từ env của Central 01 để ghép overlay, build worker và kiểm tra sức khỏe cùng Central. ORCA_VERIFIED trong cùng env xác nhận worker đã qua nghiệm thu. Cần kiểm tra backup, phạm vi hạ tầng, SHA công cụ và SHA ứng dụng trước khi kích hoạt.
+
+## Đường đi của dữ liệu
+
+Central nhận POST nhị phân /api/models/files cùng modelId, name, model, material, nozzle, layer trong query. GET cùng tuyến trả metadata và preset. GET /api/models/profiles trả preset đã duyệt. GET /api/models/download tải bản đã cắt sau khi kiểm phiên và vai trò. POST /api/models/remove-file gỡ tệp. POST /api/models/slice và /api/models/print tạo việc, GET /api/models/job?id=... theo dõi trong phiên của người tạo. Trạng thái tác vụ lưu tạm trong RAM, kết quả cắt lưu bền trong DB. Central giới hạn một lượt chuyển tệp in cùng lúc. Gateway lấy tệp một lần qua POST /print-file có xác thực trên đường riêng, kiểm lại SHA-256, model và trạng thái trước khi in. Không tự gửi lại khi lỗi. Nhật ký PRINT_MODEL ghi yêu cầu và kết quả chuyển lệnh, SENT chưa xác nhận máy đang in.
+
+Tham khảo [Bambu Lab MQTT](https://forum.bambulab.com/t/mqtt-for-a1/50033/25), [giao thức Creator 5 do cộng đồng ghi nhận](https://github.com/Parallel-7/flashforge-api-docs/wiki/Creator-5-Series) và [Moonraker](https://moonraker.readthedocs.io/en/latest/external_api/file_manager/). Phạm vi kiểm thử ở [báo cáo](../../docs/17-TEST-RESULTS.md).

@@ -1,12 +1,13 @@
 import tls from 'node:tls'
 import {readFileSync} from 'node:fs'
-import {inflateRawSync} from 'node:zlib'
+import {inflateRawSync,crc32} from 'node:zlib'
 import {clean,isPrivateIPv4} from './model.js'
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 
-export function extractZipEntries(buf, wantedNames) {
+export function extractZipEntries(buf, wantedNames, limit = 4 * 1024 * 1024, strict = false) {
   const result = new Map()
+  let remaining = limit
   if (!Buffer.isBuffer(buf) || buf.length < 22) return result
   // Find End of Central Directory (EOCD) signature 0x06054b50 scanning backwards
   let eocd = -1
@@ -20,9 +21,13 @@ export function extractZipEntries(buf, wantedNames) {
   if (eocd === -1) return result
   const totalEntries = buf.readUInt16LE(eocd + 10)
   const cdOffset = buf.readUInt32LE(eocd + 16)
+  const seen = new Set()
+  let expanded = 0
+  if (strict && (totalEntries > 4096 || cdOffset + buf.readUInt32LE(eocd + 12) !== eocd)) throw Error('INVALID_3MF')
   let pos = cdOffset
   for (let i = 0; i < totalEntries && pos + 46 <= buf.length; i++) {
     if (buf.readUInt32LE(pos) !== 0x02014b50) break
+    const expectedCrc = buf.readUInt32LE(pos + 16)
     const method = buf.readUInt16LE(pos + 10)
     const compSize = buf.readUInt32LE(pos + 20)
     const uncompSize = buf.readUInt32LE(pos + 24)
@@ -31,9 +36,19 @@ export function extractZipEntries(buf, wantedNames) {
     const commentLen = buf.readUInt16LE(pos + 32)
     const localOffset = buf.readUInt32LE(pos + 42)
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8')
+    if (strict) {
+      expanded += uncompSize
+      if (expanded > 268435456 || !name || name.length > 512 || /[\\:\0]|^\/|(?:^|\/)\.\.(?:\/|$)/.test(name) ||
+          seen.has(name.toLowerCase()) || (buf.readUInt16LE(pos + 8) & 1) || ![0,8].includes(method) ||
+          localOffset + 30 > cdOffset || buf.readUInt32LE(localOffset) !== 0x04034b50 ||
+          buf.readUInt16LE(localOffset + 8) !== method || buf.readUInt16LE(localOffset + 26) !== nameLen ||
+          buf.toString('utf8',localOffset+30,localOffset+30+nameLen) !== name ||
+          localOffset + 30 + nameLen + buf.readUInt16LE(localOffset+28) + compSize > cdOffset) throw Error('INVALID_3MF')
+      seen.add(name.toLowerCase())
+    }
     pos += 46 + nameLen + extraLen + commentLen
     const match = typeof wantedNames === 'function' ? wantedNames(name) : wantedNames.includes(name)
-    if (!match || uncompSize > 4 * 1024 * 1024) continue
+    if (!match || !uncompSize || uncompSize > remaining || (method !== 0 && method !== 8)) continue
     if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) continue
     const lNameLen = buf.readUInt16LE(localOffset + 26)
     const lExtraLen = buf.readUInt16LE(localOffset + 28)
@@ -42,10 +57,14 @@ export function extractZipEntries(buf, wantedNames) {
     if (dataEnd > buf.length) continue
     const raw = buf.subarray(dataStart, dataEnd)
     try {
-      if (method === 0) result.set(name, Buffer.from(raw))
-      else if (method === 8) result.set(name, inflateRawSync(raw))
+      if (method === 0 && raw.length !== uncompSize) continue
+      const entry = method === 0 ? Buffer.from(raw) : inflateRawSync(raw, {maxOutputLength: uncompSize})
+      if (entry.length !== uncompSize || (strict && crc32(entry) !== expectedCrc)) continue
+      remaining -= entry.length
+      result.set(name, entry)
     } catch {}
   }
+  if (strict && (seen.size !== totalEntries || pos !== eocd)) throw Error('INVALID_3MF')
   return result
 }
 
@@ -275,6 +294,29 @@ export function parseFtpsList(rawText, dir = '') {
     })
   }
   return files
+}
+
+export async function uploadBambuFile(config,name,data){
+  if(!/^doto-[a-f0-9-]{36}\.gcode\.3mf$/.test(name)||!data.length||data.length>MAX_ARCHIVE_BYTES)throw Error('INVALID_FILE')
+  const ftp=await openFtpsControl(config,65000)
+  let socket
+  try{
+    socket=await ftp.openPassive()
+    socket.setTimeout(45000,()=>socket.destroy(Error('FTPS_TIMEOUT')))
+    const done=new Promise((resolve,reject)=>{
+      socket.once('error',reject)
+      socket.once('close',()=>socket.writableFinished?resolve():reject(Error('FTPS_INCOMPLETE')))
+    })
+    const start=ftp.cmd('STOR /'+name).then(reply=>{
+      if(![125,150].includes(reply.code))throw Error('FTPS_UPLOAD_FAILED')
+      socket.end(data)
+    })
+    await Promise.all([start,done])
+    if((await ftp.readReply()).code!==226)throw Error('FTPS_INCOMPLETE')
+  }finally{
+    socket?.destroy()
+    ftp.close()
+  }
 }
 
 export async function listBambuFiles(config, dir = '') {

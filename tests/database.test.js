@@ -14,7 +14,7 @@ test('TC14 replay idempotency, printer lifecycle, workflow tables and account cr
   const db=new pg.Client({connectionString:process.env.TEST_DB})
   await db.connect()
   try{
-    for(const file of ['001.sql','002.sql','003.sql','004.sql','005.sql','006.sql']){
+    for(const file of ['001.sql','002.sql','003.sql','004.sql','005.sql','006.sql','007.sql']){
       const sql=readFileSync(new URL('../database/'+file,import.meta.url),'utf8')
       await db.query(sql)
       await db.query(sql)

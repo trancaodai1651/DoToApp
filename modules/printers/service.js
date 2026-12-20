@@ -42,7 +42,7 @@ export function sanitize(p) {
       vendor:clean(t.vendor||''),
       color:clean(t.color),
       nozzle:number(t.nozzle),
-      loaded:t.loaded===true||Boolean(clean(t.material))
+      loaded:t.loaded!==false&&(t.loaded===true||Boolean(clean(t.material)))
     })):[],
     objects:sanitizeObjects(p.objects),
     skippedObjects:Array.isArray(p.skippedObjects)?p.skippedObjects.slice(0,128).map(v=>clean(String(v))).filter(Boolean):[],

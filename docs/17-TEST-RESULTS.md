@@ -1,5 +1,28 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+| Phạm vi | Kết quả |
+|---|---|
+| Node 24.16.0 và TEST_DB PostgreSQL 17 | 43/43. Kiểm tra route trực tiếp, phân quyền, tải tệp, import nguyên tử và từ chối G-code trên luồng tệp nguồn. |
+| Chrome và OrcaSlicer portable 2.5.4 | Chrome 390 px đăng nhập từ route trực tiếp và cắt STL. Chrome 1280 px import 3MF từ Kho mẫu, mở trong OrcaSlicer, cắt và mở lại bản đã lưu. Import G-code và liệt kê bản đã cắt đạt. Không có lỗi JavaScript chưa xử lý. Dữ liệu tổng hợp. |
+| Preset OrcaSlicer v2.5.4 | Bambu A1 PLA/PETG và Creator 5/Pro PLA xuất G-code từ mô hình thử. Preset gốc Snapmaker U1 gặp lỗi CLI Windows và chưa được đưa vào bộ tạo preset. |
+| Bootstrap và rollback | Ubuntu WSL 26.04, Node 24.16.0 và PowerShell 7.6.9. `bash tests/bootstrap.sh`, `bash tests/rollback.sh` đạt. Kiểm tra PowerShell Windows và Compose 01 kèm overlay đạt. |
+
+Public trước triển khai trả HTTP 200 trên `/health/` và 401 trên `/OrcaSlicer` khi chưa đăng nhập. SSH qua Tailscale tới máy 01 chưa xác thực được. Chưa backup hoặc áp migration trên production. Không thử thiết bị thật.
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+| Phạm vi | Kết quả cục bộ |
+|---|---|
+| Node 24.16.0, PostgreSQL 17 thử riêng trên loopback | `npm test` đạt 43/43, không bỏ qua. Migration 001–007 chạy lặp trong TEST_DB. Đã dừng PostgreSQL thử. |
+| OrcaSlicer portable 2.5.4 x64 | Đối chiếu SHA-256 từ GitHub Releases. Module gọi CLI với khối lập phương STL và 3MF nguồn tổng hợp. Đọc được G-code bàn 1 lần lượt 98.852 và 98.902 byte với preset lab. Không kết luận preset in thật. |
+| HTTP và Gateway giả | Từ chối Viewer và Origin sai, lưu, liệt kê và gỡ tệp, chặn trùng, chỉ nhận dữ liệu một lần qua tuyến riêng. Thiếu quyền, stale, sai khay, sai hash, hết hạn hoặc đổi trạng thái trong lúc chuyển đều bị chặn. |
+| Connector và worker giả | Kiểm tra tham số MQTT, multipart Flashforge và Moonraker, lỗi cân bàn, worker chưa duyệt, đầu ra cắt lớp. Chưa thử FTPS với thiết bị hay lệnh in thật. |
+| Giao diện và cấu hình | jsdom thử chọn nguồn, preset, khay, xác nhận bàn và POST giả lập. Chưa kiểm tra trình duyệt thật. `node --check`, `tests/windows-commands.ps1`, Compose 01 kèm overlay Orca `config --quiet`, `git diff --check` đạt. |
+
+WSL Ubuntu không khởi động do HCS_E_SERVICE_NOT_AVAILABLE nên chưa chạy được `bash tests/bootstrap.sh`. Docker daemon không sẵn sàng, chưa build image hay thử worker Linux toàn trình. Chưa chạy CI, SSH, deploy, kiểm tra thiết bị hoặc dữ liệu production. Xem [giới hạn](../modules/slicer/README.md).
+
 ## Luồng video camera trực tiếp MJPEG (~30 FPS) & Đồng bộ đầu in / nhựa thực theo máy
 
 - **Kiểm thử cục bộ (Windows, Node `v24.16.0`):**

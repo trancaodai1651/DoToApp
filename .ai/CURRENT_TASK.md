@@ -1,5 +1,13 @@
 # Trạng thái triển khai
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+Đã triển khai chức năng trong workspace. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt. Production được duyệt phạm vi Central 01. Chờ xác thực SSH và đối chiếu phát hành theo HANDOVER.
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+Đã sửa workspace từ cf6ddbd. Nguồn STL/3MF, bản in theo ba hãng, quản lý preset, tác vụ và chuyển tệp qua Gateway. Windows Node 24.16.0 và PostgreSQL 17 tạm qua `TEST_DB` đạt 43/43. OrcaSlicer 2.5.4 portable cắt được STL và 3MF tổng hợp. Giao tiếp máy in chỉ thử bằng mô phỏng. Chưa chạy CI, build worker Linux, bootstrap Ubuntu hoặc triển khai thật. DOM và Compose config đạt. Chưa có preset sản xuất hoặc máy được nghiệm thu trong phiên. Không coi trạng thái SENT là máy đã in.
+
 ## Nâng cấp Video Camera MJPEG trực tiếp (~30 FPS) & Thông số đầu in thực
 
 Đã hoàn thiện luồng video trực tiếp `GET /camera/:id/stream` (push-on-frame từ Edge + `camera.start_monitor` cho Snapmaker U1 + cập nhật DOM tại chỗ không nháy trên Dashboard) và đọc dữ liệu thực cho từng đầu in (`filament_detect` + `configfile.nozzle_diameter`, `ams`/`vt_tray`, `matlStationInfo`, bỏ toàn bộ giá trị nhựa/màu giả). Đạt 36/36 unit test cục bộ Node 24, Windows checks và kiểm thử trình duyệt trực quan (0 lỗi console, 0 vi phạm CSP). Chuẩn bị đẩy lên `main` xác minh CI Ubuntu (38/38 test).

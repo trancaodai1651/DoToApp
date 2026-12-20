@@ -1,0 +1,29 @@
+# Optional Central + Orca overlay on Linux x86-64.
+services:
+  central:
+    environment:
+      ORCA_URL: http://orca:8782
+    networks: [default, slicing]
+  orca:
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.orca
+    environment:
+      ORCA_BIND: 0.0.0.0
+      ORCA_SANDBOX: "1"
+      ORCA_VERIFIED: ${ORCA_VERIFIED:-0}
+    volumes:
+      - "${ORCA_PROFILES:?set ORCA_PROFILES}:/profiles:ro"
+    networks: [slicing]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=1g,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 5g
+    cpus: 2.0
+    pids_limit: 256
+    init: true
+networks:
+  slicing:
+    internal: true

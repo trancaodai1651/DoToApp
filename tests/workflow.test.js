@@ -1,6 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {deflateRawSync} from 'node:zlib'
+import {deflateRawSync,crc32} from 'node:zlib'
+import {randomUUID} from 'node:crypto'
+import {prepareFile,digest} from '../modules/slicer/files.js'
+import {printOptions} from '../modules/slicer/print.js'
+import {LibraryController} from '../modules/slicer/controller.js'
+import {Flashforge,Snapmaker,Bambu} from '../connectors/lan.js'
+import {canUpload,upload,printModel} from '../connectors/library.js'
 import {normalizeModelInput,previewSlice} from '../modules/workflow/models.js'
 import {normalizeBatchCode,evaluateFilamentStock} from '../modules/workflow/queue.js'
 import {deriveAlertsFromPoint} from '../modules/workflow/alerts.js'
@@ -94,6 +100,7 @@ function buildMinimalZip(files){
     lh.writeUInt32LE(0x04034b50,0)
     lh.writeUInt16LE(20,4)
     lh.writeUInt16LE(8,8)
+    lh.writeUInt32LE(crc32(dataBuf),14)
     lh.writeUInt32LE(compBuf.length,18)
     lh.writeUInt32LE(dataBuf.length,22)
     lh.writeUInt16LE(nameBuf.length,26)
@@ -104,6 +111,7 @@ function buildMinimalZip(files){
     ch.writeUInt16LE(20,4)
     ch.writeUInt16LE(20,6)
     ch.writeUInt16LE(8,10)
+    ch.writeUInt32LE(crc32(dataBuf),16)
     ch.writeUInt32LE(compBuf.length,20)
     ch.writeUInt32LE(dataBuf.length,24)
     ch.writeUInt16LE(nameBuf.length,28)
@@ -229,4 +237,129 @@ test('CommandBroker, validateCommand safety bounds, rules and spool validators',
   assert.throws(()=>validateRulesInput({filamentRunout:'HACK'}),/INVALID_RULES/)
   assert.equal(validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'#2563eb'}).colorHex,'#2563EB')
   assert.throws(()=>validateSpoolInput({slotId:'T0',material:'PETG',colorHex:'not-hex'}),/INVALID_SPOOL/)
+})
+
+const code='; filament_type = PLA\n; nozzle_diameter = 0.4\n; layer_height = 0.2\nT0\nG1 X10 E5\n'
+const preset={model:'Snapmaker U1',material:'PLA',nozzle:0.4,layer:0.2}
+const zip=buildMinimalZip({'Metadata/plate_1.gcode':code})
+const ready=model=>prepareFile('part.gcode.3mf',zip,{...preset,model})
+const idle=(model,id)=>({model,id:'fixture',state:'IDLE',at:Date.now(),capabilities:{startPrint:'supported',uploadFile:'supported',bedLevel:'supported'},
+  slots:[{id,material:'PLA',tool:0,nozzle:0.4,loaded:true,color:'#112233'}]})
+const request={bedLevel:true,bedChecked:true,slotId:'T0'}
+
+test('library distinguishes source and ready files, preserves packages and rejects invalid or mismatched G-code',()=>{
+  assert.equal(prepareFile('Mẫu 1.3mf',buildMinimalZip({'3D/3dmodel.model':'<model/>'}),{}).kind,'source')
+  assert.throws(()=>prepareFile('p.3mf',buildMinimalZip({'../3d.model':'unsafe'}),{}),/INVALID_3MF/)
+  assert.throws(()=>prepareFile('p.3mf',buildMinimalZip({'3D/3dmodel.model':'<model/>','Metadata/project_settings.config':'{"post_process":["test"]}'}),{}),/INVALID_3MF/)
+  assert.equal(ready('Snapmaker U1').data.toString(),code)
+  assert.deepEqual(ready('A1').data,zip)
+  assert.equal(ready('Creator 5').settings.brand,'Flashforge')
+  assert.throws(()=>prepareFile('../p.gcode',Buffer.from(code),preset),/INVALID_FILE_NAME/)
+  assert.throws(()=>prepareFile('p.stl',Buffer.from('bad'),preset),/INVALID_STL/)
+  assert.throws(()=>prepareFile('p.gcode.3mf',Buffer.from('bad'),preset),/INVALID_3MF/)
+  assert.throws(()=>prepareFile('p.gcode',Buffer.from(code),{...preset,model:'A1'}),/BAMBU_3MF_REQUIRED/)
+  for(const change of [{material:'ABS'},{nozzle:0.6},{layer:0.16}]){
+    assert.throws(()=>prepareFile('p.gcode',Buffer.from(code),{...preset,...change}),/INCOMPATIBLE_PROFILE/)
+  }
+  assert.throws(()=>prepareFile('p.gcode',Buffer.from(code+'T1\n'),preset),/MULTI_TOOL/)
+  assert.throws(()=>prepareFile('p.gcode',Buffer.from('; printer_model = Bambu Lab A1\n'+code),preset),/INCOMPATIBLE_PROFILE/)
+  assert.throws(()=>prepareFile('p.3mf',buildMinimalZip({'Metadata/plate_1.gcode':code,'Metadata/plate_2.gcode':code}),preset),/MULTI_PLATE/)
+})
+
+test('print requires verified device, fresh matching telemetry, permissions, idle bed and compatible filament',()=>{
+  const file=ready('Snapmaker U1'),p=idle(file.settings.model,'T0')
+  const user={role:'Operator',printers:['fixture'],commands:['startPrint','uploadFile','bedLevel']}
+  assert.equal(canUpload({},p),false)
+  assert.equal(canUpload({verifiedUploads:[{id:p.id,model:p.model}]},p),true)
+  assert.equal(printOptions(p,file,request,user).bedLevel,true)
+  for(const op of user.commands){
+    assert.throws(()=>printOptions(p,file,request,{...user,commands:user.commands.filter(k=>k!==op)}),/DENIED/)
+    assert.throws(()=>printOptions({...p,capabilities:{...p.capabilities,[op]:'unverified'}},file,request,user),/UNVERIFIED/)
+  }
+  for(const patch of [{at:1},{state:'PAUSED'},{errors:['error']},{slots:[]},{model:'Snapmaker J1'}]){
+    assert.throws(()=>printOptions({...p,...patch},file,request,user))
+  }
+  for(const change of [{nozzle:0.6},{material:'PETG'},{loaded:false},{tool:2}]){
+    assert.throws(()=>printOptions({...p,slots:[{...p.slots[0],...change}]},file,request,user))
+  }
+  assert.throws(()=>printOptions(p,file,{...request,bedChecked:false},user),/BED_CHECK_REQUIRED/)
+  assert.throws(()=>printOptions(p,file,{...request,flow:true},user),/UNSUPPORTED_OPTION/)
+})
+
+test('vendor mapping, upload and start options stay distinct, failed leveling stops Snapmaker',async t=>{
+  const calls=[]
+  const fetchMock=t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    calls.push({url,...opts})
+    return Response.json(url.includes('7125')?{item:{path:'test.gcode',root:'gcodes'}}:{code:0})
+  })
+  const ff=new Flashforge({model:'Creator 5',host:'fixture.invalid'})
+  const mapping=printOptions(idle('Creator 5','2'),ready('Creator 5'),{...request,slotId:'2',timelapse:true})
+  await upload(ff,'test.3mf',zip)
+  assert.equal(calls[0].headers.printNow,'false')
+  assert.equal(calls[0].headers.materialMappings,undefined)
+  assert.equal(calls[0].body.get('gcodeFile').size,zip.length)
+  await ff.execute('startPrint',{file:'test.3mf',...mapping})
+  const payload=JSON.parse(calls[1].body)
+  assert.equal(payload.materialMappings[0].slotId,2)
+  assert.equal(payload.timeLapseVideo,true)
+  const snap=new Snapmaker({model:'Snapmaker U1',host:'fixture.invalid'})
+  await upload(snap,'test.gcode',Buffer.from(code))
+  assert.equal(calls[2].body.get('file').name,'test.gcode')
+  snap.moonrakerGcode=async()=>{throw Error('LEVEL_FAILED')}
+  await assert.rejects(snap.execute('startPrint',{file:'test.gcode',bedLevel:true}),/LEVEL_FAILED/)
+  assert.equal(fetchMock.mock.callCount(),3)
+  const b=new Bambu({model:'A1'})
+  let sent
+  b.publish=async data=>{if(data.print)sent=data.print}
+  b.seq=1
+  const options=printOptions(idle('A1','AMS2-2'),ready('A1'),{...request,slotId:'AMS2-2',flow:true})
+  await b.execute('startPrint',{file:'test.gcode.3mf',...options})
+  assert.deepEqual(sent.ams_mapping,[5])
+  assert.equal(sent.flow_cali,true)
+  assert.equal(sent.bed_leveling,true)
+  assert.equal(printOptions(idle('A1','T0'),ready('A1'),request).useAms,false)
+})
+
+test('only approved live Orca workers can create a stored print artifact',async t=>{
+  const lib=new LibraryController({url:'http://worker.invalid'})
+  const profile={...preset,approved:true,id:'lab'}
+  const status={id:'lab',engines:['orca'],slotsUsed:0,verified:true,sandbox:false,profiles:[profile],freeMiB:4096,beat:Date.now()}
+  let saved
+  lib.files={get:async()=>({name:'p.stl',id:'fixture',data:Buffer.from('abc'),bytes:3}),save:async(id,f)=>{saved=f}}
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(url.pathname==='/status')return Response.json(status)
+    assert.equal(url.pathname,'/slice/lab/stl')
+    return new Response(zip)
+  })
+  await assert.rejects(lib.slice({profile:'lab'},{}),/ORCA_OFFLINE/)
+  status.sandbox=true
+  await assert.rejects(lib.slice({profile:'other'},{}),/INCOMPATIBLE_PROFILE/)
+  await lib.slice({profile:'lab'},{})
+  assert.equal(saved.settings.sourceId,'fixture')
+  assert.equal(saved.data.toString(),code)
+})
+
+test('Edge will not start after file corruption, wrong printer, expiry or a state change during upload',async t=>{
+  const data=Buffer.from(code)
+  const current=idle('Snapmaker U1','T0')
+  const cfg={central:'https://central.invalid',verifiedUploads:[{id:current.id,model:current.model}]}
+  const file={...ready(current.model),id:randomUUID(),bytes:data.length,digest:digest(data)}
+  const params={...request,key:randomUUID(),file,deadline:Date.now()+30000}
+  let calls=0,started=0
+  const connector={config:{model:current.model,id:current.id,host:'fixture.invalid'},current,headers:()=>({}),
+    execute:async action=>{assert.equal(action,'startPrint');started++;return {ok:true}}}
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls++
+    if(String(url).endsWith('/print-file'))return new Response(data)
+    current.state='PRINTING'
+    return Response.json({item:{root:'gcodes',path:'doto-'+file.id+'.gcode'},print_started:false})
+  })
+  await assert.rejects(printModel(cfg,connector,{...params,deadline:0},()=>true),/EXPIRED/)
+  await assert.rejects(printModel(cfg,connector,params,()=>false),/EXPIRED/)
+  assert.equal(calls,0)
+  await assert.rejects(printModel(cfg,connector,{...params,file:{...file,digest:'wrong'}},()=>true),/INVALID_FILE/)
+  assert.equal(calls,1)
+  await assert.rejects(printModel(cfg,connector,params,()=>true),/BAD_STATE/)
+  assert.equal(calls,3)
+  assert.equal(started,0)
 })

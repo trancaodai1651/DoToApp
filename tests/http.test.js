@@ -25,6 +25,10 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
  try{
   for(let i=0;i<60;i++){if(await fetch(url+'/health/').then(r=>r.ok).catch(()=>false))break;await delay(150)}
   assert.equal((await fetch(url+'/api/printers')).status,401)
+  const orcaPage=await fetch(url+'/OrcaSlicer')
+  assert.equal(orcaPage.status,200)
+  assert.match(await orcaPage.text(),/id="view-orca"/)
+  assert.equal((await fetch(url+'/api/models/profiles')).status,401)
   assert.equal((await fetch(url+'/api/session')).status,401)
   assert.equal((await fetch(url+'/api/printer-enrollment')).status,401)
   const post=(endpoint,headers,data)=>fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
@@ -175,6 +179,66 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal((await post(url+'/api/models',privileged,{id:mId,sku:'BC-28',name:'Foot Cap',fileName:'foot.3mf',material:'PETG',partsPerPlate:12,gramsEstimate:160})).status,201)
   const preview=await (await post(url+'/api/models/slice-preview',privileged,{fileName:'foot.3mf',targetModel:'Creator 5 Pro',material:'PETG',nozzleMm:0.4,layerMm:0.16,partsPerPlate:12})).json()
   assert.equal(preview.ok,true)
+  const filesUrl=url+'/api/models/files?modelId='+mId
+  const addFile=(session,name,bytes)=>fetch(filesUrl+'&name='+name+'&model=Creator+5+Pro&nozzle=0.4&layer=0.2&material=PLA',{
+    method:'POST',headers:{...session,'Content-Type':'application/octet-stream'},body:bytes})
+  const gcode='; filament_type = PLA\n; printer_model = Flashforge Creator 5 Pro\nT0\nG1 X10 E1\n'
+  assert.equal((await addFile(headers,'x.gcode',gcode)).status,403)
+  assert.equal((await addFile({...privileged,origin:'https://wrong.invalid'},'x.gcode',gcode)).status,403)
+  const added=await addFile(privileged,'part.gcode',gcode)
+  assert.equal(added.status,201)
+  const asset=await added.json()
+  assert.equal(asset.settings.brand,'Flashforge')
+  assert.equal(asset.data,undefined)
+  const download=url+'/api/models/download?id='+asset.id+'&modelId='+mId
+  assert.equal((await fetch(download,{headers})).status,403)
+  const attachment=await fetch(download,{headers:privileged})
+  assert.match(attachment.headers.get('content-disposition'),/^attachment/)
+  assert.equal(await attachment.text(),gcode)
+  const importUrl=url+'/api/models/files?'+new URLSearchParams({name:'Mẫu khối.stl',title:'Imported STL',sourceOnly:'1'})
+  const binaryHeaders={...privileged,'Content-Type':'application/octet-stream'}
+  assert.equal((await fetch(importUrl,{method:'POST',headers:binaryHeaders,body:'bad stl'})).status,400)
+  const beforeImport=await (await fetch(url+'/api/models',{headers:privileged})).json()
+  assert.equal(beforeImport.some(m=>m.name==='Imported STL'),false)
+  const imported=await fetch(importUrl,{method:'POST',headers:binaryHeaders,body:'solid test\nfacet normal 0 0 0\n'})
+  assert.equal(imported.status,201)
+  const saved=await imported.json()
+  assert.equal(saved.model.fileName,'Mẫu khối.stl')
+  assert.equal(saved.file.modelId,saved.model.id)
+  assert.equal(saved.file.kind,'source')
+  assert.equal((await post(url+'/api/models/delete',privileged,{id:saved.model.id})).status,200)
+  const blocked=await fetch(importUrl.replace(encodeURIComponent('Mẫu khối.stl').replace('%20','+'),'print.gcode'),{
+    method:'POST',headers:binaryHeaders,body:gcode})
+  assert.equal((await blocked.json()).error,'SOURCE_REQUIRED')
+  assert.equal((await addFile(privileged,'x.gcode',gcode)).status,400)
+  const source=await addFile(privileged,'part.stl','solid test\nfacet normal 0 0 0\n')
+  assert.equal(source.status,201)
+  const fileList=await (await fetch(filesUrl,{headers:privileged})).json()
+  assert.equal(fileList.files.length,2)
+  assert.equal(fileList.files[0].kind,'source')
+  const sendInput={modelId:mId,id:asset.id,printerId:cameraId,slotId:'1',bedChecked:true}
+  assert.equal((await post(url+'/api/models/print',headers,sendInput)).status,403)
+  const privateUrl='http://127.0.0.1:19771/'
+  const edgeHeaders={authorization:'Bearer '+key}
+  const live={id:cameraId,state:'IDLE',at:Date.now(),slots:[{id:'1',tool:0,material:'PLA',loaded:true,nozzle:0.4}],
+    capabilities:{uploadFile:'supported',startPrint:'supported'}}
+  await post(privateUrl+'ingest',edgeHeaders,[{uuid:randomUUID(),point:live}])
+  const start=await (await post(url+'/api/models/print',privileged,sendInput)).json()
+  let task
+  for(let i=0;i<30&&!task;i++){
+    task=(await (await post(privateUrl+'command-tasks',edgeHeaders,{})).json()).tasks[0]
+    if(!task)await delay(40)
+  }
+  assert.equal(task?.action,'printModel')
+  const claim={key:task.params.key}
+  assert.equal((await post(privateUrl+'print-file',{},claim)).status,403)
+  assert.equal(await (await post(privateUrl+'print-file',edgeHeaders,claim)).text(),gcode)
+  assert.equal((await post(privateUrl+'print-file',edgeHeaders,claim)).status,404)
+  await post(privateUrl+'command-result',edgeHeaders,{id:task.id,ok:true})
+  await delay(80)
+  const job=await (await fetch(url+'/api/models/job?id='+start.id,{headers:privileged})).json()
+  assert.equal(job.status,'done')
+  assert.equal((await post(url+'/api/models/remove-file',privileged,{id:asset.id,modelId:mId})).status,200)
   const qRes=await post(url+'/api/queue',privileged,{batchCode:'BC-'+id.slice(0,6).toUpperCase(),modelId:mId,printerId:id,quantity:12})
   assert.equal(qRes.status,201)
   const qItem=(await qRes.json()).item

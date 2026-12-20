@@ -14,7 +14,7 @@ export function normalizeModelInput(raw,{allowEmptyId=false}={}) {
   const id=rawId||(allowEmptyId?slugifyPrinterId(modelSku+'-'+name):'')
   if(!id||!/^[a-z0-9_-]{1,48}$/.test(id))throw Error('INVALID_MODEL')
   const fileName=clean(raw.fileName||raw.file_name).trim()
-  if(!/^[a-zA-Z0-9._-]{1,96}\.(?:3mf|step|stl)$/i.test(fileName)||fileName.includes('..'))throw Error('INVALID_FILE_NAME')
+  if(!/^[\p{L}\p{M}\d _()+.-]{1,96}\.(?:3mf|step|stl|gcode)$/iu.test(fileName)||fileName.includes('..'))throw Error('INVALID_FILE_NAME')
   const fileBytes=raw.fileBytes==null?1048576:Number(raw.fileBytes)
   if(!Number.isSafeInteger(fileBytes)||fileBytes<=0||fileBytes>268435456)throw Error('INVALID_FILE_SIZE')
   const targetModel=typeof raw.targetModel==='string'?raw.targetModel.trim():'Creator 5 Pro'

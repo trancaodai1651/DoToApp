@@ -1,5 +1,17 @@
 # Tiếp theo
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+1. Đọc bàn giao và [README slicer](../modules/slicer/README.md) trước khi sửa. Chờ xác thực SSH Tailscale trên Central 01, đối chiếu SHA quy trình phát hành và dung lượng. Chuẩn bị backup trước thay đổi.
+2. Xác minh luồng production `/OrcaSlicer` qua đăng nhập với preset được duyệt. Kiểm tra riêng preset Snapmaker U1 trên worker Linux. Giữ phạm vi đã xác nhận cho Central, theo dõi cơ chế tự cập nhật Edge trước khi đẩy main.
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+1. Đọc HANDOVER, .ai và [README slicer](../modules/slicer/README.md). Windows Node 24.16.0 và PostgreSQL 17 tạm qua `TEST_DB` đạt 43/43. OrcaSlicer 2.5.4 portable cắt được STL và 3MF tổng hợp. Giao tiếp máy in chỉ thử bằng mô phỏng. Chưa chạy CI, build worker Linux, bootstrap Ubuntu hoặc triển khai thật.
+2. Xác minh Ubuntu Node 24, pwsh, bash tests/bootstrap.sh, build Dockerfile.orca và test overlay cô lập với preset thực. WSL máy cục bộ lỗi HCS_E_SERVICE_NOT_AVAILABLE.
+3. Kiểm tra trình duyệt, tệp sát ngưỡng 32 MiB, dung lượng DB, FTPS và tùy chọn theo firmware trong phạm vi được duyệt. Không bật verifiedUploads khi chưa nghiệm thu hoặc thử máy thật khi chưa được phép.
+4. Xác nhận phạm vi riêng trước triển khai, kiểm tra backup và migration 007, tách SHA công cụ và ứng dụng. Cập nhật bàn giao sau mỗi phiên.
+
 ## Nghiệm thu Video Camera trực tiếp & Thông số đầu in thực trên `https://3d.cloud09.id.vn/`
 
 1. Xác minh GitHub Actions `verify.yml` trên commit mới của `main` đạt 38/38 test Node 24 + `TEST_DB` PostgreSQL 17, `tests/bootstrap.sh`, Compose và lab hai máy.

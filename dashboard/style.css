@@ -588,3 +588,28 @@ progress.bar-lg { height: 11px; }
   .bed-obj-name { display: none; }
   .bed-obj-tag { font-size: 9.5px; padding: 2px 5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+
+.library-files { display:grid; grid-template-columns:minmax(0, 2fr) minmax(0, 3fr); gap:16px; margin-top:18px; align-items:start; }
+.library-files .card, .library-files .field, .file-row > div { min-width:0; overflow-wrap:anywhere; }
+.library-files h3 { font-size:15px; margin-bottom:8px; }
+.file-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 0; border-top:1px solid var(--border); font-size:14px; }
+.file-buttons { display:flex; gap:6px; flex-wrap:wrap; }
+#model-upload { max-width:100%; padding:10px; border:1px dashed var(--primary); }
+#model-upload::file-selector-button { border:none; border-radius:8px; background:var(--primary-soft); color:var(--primary-text); font-weight:600; padding:8px; margin-right:10px; cursor:pointer; }
+@media(max-width:900px){ .library-files { grid-template-columns:minmax(0,1fr); } }
+
+.orca-layout { display:grid; grid-template-columns:minmax(0, 1.25fr) minmax(0,1fr); align-items:start; gap:18px; }
+.orca-layout .card-title { margin-bottom:0; }
+.orca-layout .field, .orca-layout .card { min-width:0; }
+.orca-drop { display:grid; justify-items:center; gap:12px; padding:22px 14px; border:2px dashed var(--border-strong); border-radius:var(--radius-lg); background:var(--surface-2); text-align:center; }
+.orca-drop.is-dragging { background:var(--primary-soft); border-color:var(--primary); }
+.orca-drop label { display:grid; gap:5px; cursor:pointer; }
+.orca-drop label span { color:var(--muted); font-size:13px; }
+.file-upload { max-width:100%; }
+.file-upload::file-selector-button { padding:7px 10px; border:0; border-radius:8px; background:var(--primary-soft); color:var(--primary-text); font:inherit; font-weight:600; cursor:pointer; }
+.orca-result { display:grid; gap:9px; overflow-wrap:anywhere; }
+.orca-layout .form-feedback:empty, #import-feedback:empty { display:none; }
+.import-settings { border:1px solid var(--border); border-radius:var(--radius-lg); padding:12px; min-width:0; margin:0; }
+.import-settings legend { color:var(--text-2); font-size:13px; font-weight:600; padding:0 6px; }
+#import-feedback a { font-weight:700; text-decoration:underline; }
+@media(max-width:780px) { .orca-layout { grid-template-columns:minmax(0,1fr); } }

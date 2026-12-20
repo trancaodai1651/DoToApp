@@ -586,6 +586,12 @@ function syncDefaultSpool(){
 
 function showLogin(){
   state.session=null
+  state.editingModelId=null
+  state.modelDraft=null
+  $('view-models').replaceChildren()
+  $('view-orca').replaceChildren()
+  $('entity-dialog').close()
+  $('entity-dialog-body').replaceChildren()
   if(state.ws){try{state.ws.close()}catch{} state.ws=null}
   releaseStreamsIn(document)
   state.renderedOverviewKey=''
@@ -609,11 +615,20 @@ function showApp(session){
   $('account-modal-sub').textContent=`${session.name} · ${session.role}`
   applyLang()
   connectWs()
-  setView('overview')
+  if(/^\/OrcaSlicer\/?$/.test(location.pathname))setView('orca')
+  else{
+    const query=new URLSearchParams(location.search)
+    if(query.get('view')==='models'){
+      state.editingModelId=query.get('model')
+      setView('models')
+    }else setView('overview')
+  }
   void refreshAllData()
 }
 
 function setView(view,opts={}){
+  if(view!=='orca'&&/^\/OrcaSlicer\/?$/.test(location.pathname))history.replaceState(null,'',view==='models'?'/?view=models':'/')
+  document.title=view==='orca'?'OrcaSlicer · DoToPrintFarm':'doto · Print Farm'
   state.view=view
   if(opts.printerId)state.selectedPrinterId=opts.printerId
   if(opts.alertId)state.selectedAlertId=opts.alertId
@@ -782,6 +797,7 @@ function renderCurrentView(){
     case 'alerts': renderAlerts(); break
     case 'queue': renderQueue(); break
     case 'models': renderModels(); break
+    case 'orca': renderOrca(); break
     case 'production': renderProduction(); break
     case 'system': renderSystem(); break
   }
@@ -2641,10 +2657,464 @@ function openQueueDetailModal(id){
 /* ============================================================
    PAGE 9: MODELS LIBRARY & PREPARE PRINT FILE (KHO MẪU)
    ============================================================ */
+const filePicker=()=>`<div class="field">
+  <label for="model-upload">Tệp nguồn hoặc bản in đã cắt · tối đa 32 MiB</label>
+  <input type="file" id="model-upload" accept=".stl,.3mf,.gcode">
+  <p class="field-hint">G-code và 3MF đã cắt dùng máy đích, loại nhựa, béc và chiều cao lớp trong biểu mẫu. Chỉ nhập tệp đã kiểm tra từ nguồn tin cậy.</p>
+</div>`
+
+const fileError=e=>({
+  SOURCE_REQUIRED:'Hãy chọn STL hoặc 3MF nguồn chưa cắt lớp.',
+  INVALID_SKU:'SKU chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.',
+  LARGE:'Tệp vượt quá giới hạn 32 MiB.',
+  HTTP_413:'Tệp vượt quá giới hạn 32 MiB.',
+  ORCA_OFFLINE:'Chưa kết nối được OrcaSlicer.',
+  WORKER_BUSY:'OrcaSlicer đang bận hoặc thiếu bộ nhớ.',
+  COMMAND_BUSY:'Đang chuyển tệp khác. Vui lòng chờ tác vụ đó hoàn tất.',
+  UPLOAD_BUSY:'Kho mẫu đang nhận tệp khác. Vui lòng thử lại.',
+  TRANSFER_FAILED:'Không thể xác nhận kết quả chuyển tệp.',
+  LEVEL_FAILED:'Không thể xác nhận cân bàn.',
+  INVALID_MAPPING:'Không ánh xạ được đầu in với khay đã chọn.',
+  PRINT_REJECTED:'Máy từ chối lệnh in.',
+  SLICE_FAILED:'OrcaSlicer không cắt được tệp. Kiểm tra hình học và preset.',
+  INVALID_PROFILE:'Kiểm tra cấu hình máy, loại nhựa (ví dụ PLA) và đầu phun.',
+  INCOMPATIBLE_PROFILE:'Thông số tệp khác cấu hình máy, nhựa, béc hoặc chiều cao lớp.',
+  INCOMPATIBLE_FILAMENT:'Khay nhựa đã thay đổi hoặc không khớp tệp in.',
+  INVALID_GCODE:'Không tìm thấy G-code in hợp lệ.',
+  MULTI_PLATE:'Hãy xuất từng bàn thành một tệp riêng.',
+  MULTI_TOOL:'Chỉ hỗ trợ một đầu in trong mỗi tệp.',
+  BAMBU_3MF_REQUIRED:'Bambu Lab cần gói .gcode.3mf có G-code bàn 1.',
+  INVALID_3MF:'Tệp 3MF thiếu mô hình hoặc G-code bàn 1.',
+  INVALID_STL:'Tệp STL không hợp lệ.',
+  INVALID_FILE_SIZE:'Chọn tệp từ 1 byte đến 32 MiB.',
+  FILE_EXISTS:'Tệp này đã có trong kho.',
+  DENIED:'Tài khoản thiếu quyền tải tệp, in hoặc cân bàn.',
+  BAD_STATE:'Máy không còn rảnh hoặc đang báo lỗi.',
+  GATEWAY_OFFLINE:'Gateway đang ngoại tuyến.',
+  UNVERIFIED:'Gateway chưa xác minh tính năng này trên máy.',
+  GATEWAY_TIMEOUT:'Hết thời gian chờ phản hồi.'
+})[e.message]||e.message
+
+async function attachFile(modelId,file,values){
+  if(!file.size||file.size>33554432)throw Error('INVALID_FILE_SIZE')
+  const q=new URLSearchParams({modelId,name:file.name})
+  const fields={model:values.targetModel,material:values.material,nozzle:values.nozzleMm,layer:values.layerMm,
+    title:values.title,sku:values.sku,sourceOnly:values.sourceOnly?'1':undefined}
+  for(const [key,value] of Object.entries(fields))if(value!=null&&value!=='')q.set(key,value)
+  const r=await fetch('/api/models/files?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file})
+  if(r.status===401)showLogin()
+  if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'HTTP_'+r.status)
+  return r.json()
+}
+
+async function waitForJob(action,input){
+  const {id}=await api('/api/models/'+action,input)
+  for(let i=0;i<300;i++){
+    await new Promise(resolve=>setTimeout(resolve,1000))
+    const job=await api('/api/models/job?id='+id)
+    if(job.status==='done')return job.file
+    if(job.status==='failed')throw Error(job.error)
+  }
+  throw Error('GATEWAY_TIMEOUT')
+}
+
+function downloadModelFile(file){
+  const query=new URLSearchParams({modelId:file.modelId,id:file.id})
+  return '/api/models/download?'+query
+}
+
+function modelFilesLink(id){
+  return '/?view=models&model='+encodeURIComponent(id)
+}
+
+async function openImportModel(){
+  const dialog=$('entity-dialog')
+  const host=$('entity-dialog-body')
+  $('entity-dialog-title').textContent='Import tệp vào Kho mẫu'
+  $('entity-dialog-sub').textContent='STL, 3MF hoặc G-code · Tối đa 32 MiB'
+  host.innerHTML=`<form id="import-model-form" class="stack-form">
+    <div class="field"><label for="import-file">Tệp</label>
+      <input id="import-file" class="file-upload" name="file" type="file" accept=".stl,.3mf,.gcode" required></div>
+    <div class="field"><label for="import-model">Lưu vào</label>
+      <select id="import-model" name="modelId"><option value="">Mẫu mới</option></select></div>
+    <div class="field-row-2" id="import-new-model">
+      <div class="field"><label for="import-title">Tên mẫu</label><input id="import-title" name="title" maxlength="120" placeholder="Tên tệp nếu để trống"></div>
+      <div class="field"><label for="import-sku">SKU</label><input id="import-sku" name="sku" maxlength="80" placeholder="Tự tạo nếu để trống"></div>
+    </div>
+    <fieldset id="import-print-settings" class="import-settings stack-form">
+      <legend>Thông số nếu tệp đã cắt</legend>
+      <div class="field"><label for="import-target">Model máy</label>
+        <select id="import-target" name="targetModel">${modelOptionsHtml('Creator 5 Pro')}</select></div>
+      <div class="field-row-3">
+        <div class="field"><label for="import-material">Nhựa</label><input id="import-material" name="material" value="PLA" maxlength="32"></div>
+        <div class="field"><label for="import-nozzle">Đầu phun (mm)</label><select id="import-nozzle" name="nozzleMm"><option>0.4</option><option>0.6</option></select></div>
+        <div class="field"><label for="import-layer">Chiều cao lớp (mm)</label><input id="import-layer" name="layerMm" type="number" min="0.08" max="0.36" step="0.001" value="0.2" required></div>
+      </div>
+    </fieldset>
+    <p id="import-feedback" class="form-feedback" role="status"></p>
+    <button type="submit" class="btn btn-primary">Import tệp</button>
+  </form>`
+  const form=$('import-model-form')
+  const feedback=$('import-feedback')
+  const modelSelect=$('import-model')
+  const submit=form.querySelector('button[type=submit]')
+  const fileInput=$('import-file')
+  let models=state.models
+  const populateModels=()=>{
+    const selected=modelSelect.value
+    modelSelect.innerHTML='<option value="">Mẫu mới</option>'+models.map(m=>`<option value="${esc(m.id)}">${esc(m.name)} · ${esc(m.sku)}</option>`).join('')
+    if(models.some(m=>m.id===selected))modelSelect.value=selected
+  }
+  populateModels()
+  dialog.showModal()
+  void api('/api/models').then(rows=>{
+    if(!form.isConnected||!dialog.open)return
+    models=rows
+    populateModels()
+  }).catch(()=>{})
+  modelSelect.onchange=()=>{
+    const selected=models.find(m=>m.id===modelSelect.value)
+    $('import-new-model').hidden=!!selected
+    if(!selected)return
+    form.elements.targetModel.value=selected.targetModel
+    form.elements.material.value=selected.material
+    form.elements.nozzleMm.value=selected.nozzleMm
+    form.elements.layerMm.value=selected.layerMm
+  }
+  fileInput.onchange=()=>{
+    const source=/\.stl$/i.test(fileInput.files[0]?.name||'')
+    $('import-print-settings').hidden=source
+    $('import-print-settings').disabled=source
+  }
+  form.onsubmit=async ev=>{
+    ev.preventDefault()
+    const {modelId,...values}=Object.fromEntries(new FormData(form))
+    const file=fileInput.files[0]
+    if(!file||submit.disabled)return
+    submit.disabled=true
+    feedback.className='form-feedback'
+    feedback.textContent='Đang nhập tệp…'
+    try{
+      const imported=await attachFile(modelId,file,values)
+      const saved=imported.file||imported
+      if(imported.model)state.models=[imported.model,...state.models]
+      if(!dialog.open||!form.isConnected){
+        toast('Đã nhập '+saved.name+' vào Kho mẫu.','ok')
+        return
+      }
+      fileInput.value=''
+      feedback.className='form-feedback ok'
+      feedback.textContent='Đã nhập '+saved.name+'. '
+      const link=document.createElement('a')
+      link.className='text-link'
+      link.href=saved.kind==='source'?orcaModelLink(saved.modelId,saved.id):modelFilesLink(saved.modelId)
+      link.textContent=saved.kind==='source'?'Mở trong OrcaSlicer':'Xem bản đã cắt'
+      feedback.append(link)
+      if(state.view==='models'&&!state.editingModelId)renderModels()
+    }catch(err){
+      feedback.className='form-feedback error'
+      feedback.textContent=fileError(err)
+    }finally{submit.disabled=false}
+  }
+}
+
+function orcaModelLink(modelId,fileId){
+  const query=new URLSearchParams({model:modelId})
+  if(fileId)query.set('file',fileId)
+  return '/OrcaSlicer?'+query
+}
+
+function renderOrca(){
+  const host=$('view-orca')
+  if(host.childElementCount)return
+  if(!canOperate()){
+    host.innerHTML='<div class="empty-state"><h1>OrcaSlicer</h1><p>Cần quyền vận hành để nhập và cắt lớp tệp.</p></div>'
+    return
+  }
+  const initial=new URLSearchParams(location.search)
+  host.innerHTML=`<div class="page-head">
+    <div><h1 class="page-title">OrcaSlicer</h1><p class="page-subtitle">Cắt lớp STL và 3MF trên DoToPrintFarm</p></div>
+    <a class="btn btn-soft" href="/?view=models">Kho mẫu</a>
+  </div>
+  <div class="orca-layout">
+    <form id="orca-form" class="card stack-form">
+      <h2 class="card-title">Tệp nguồn</h2>
+      <div class="field">
+        <label for="orca-method">Chọn nguồn</label>
+        <select id="orca-method" name="method"><option value="local">Tải tệp từ máy tính</option><option value="library">Chọn từ Kho mẫu</option></select>
+      </div>
+      <div class="orca-drop" id="orca-drop">
+        <label for="orca-file"><strong>Chọn hoặc kéo tệp vào đây</strong><span>STL, 3MF · Tối đa 32 MiB</span></label>
+        <input type="file" id="orca-file" class="file-upload" name="file" accept=".stl,.3mf">
+      </div>
+      <div class="stack-form" id="orca-library" hidden>
+        <div class="field"><label for="orca-model">Mẫu</label><select id="orca-model"><option value="">Chọn mẫu</option></select></div>
+        <div class="field"><label for="orca-source">STL / 3MF</label><select id="orca-source"></select></div>
+      </div>
+      <div class="field">
+        <label for="orca-profile">Preset cắt lớp</label>
+        <select id="orca-profile" required><option value="">Đang lấy preset…</option></select>
+        <span class="field-hint" id="orca-worker" role="status"></span>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-primary" type="submit" disabled>Cắt lớp bằng OrcaSlicer</button>
+        <button class="btn btn-ghost" type="button" id="orca-refresh">Làm mới preset</button>
+      </div>
+    </form>
+    <section class="card stack-form">
+      <h2 class="card-title">Kết quả cắt lớp</h2>
+      <p id="orca-message" class="form-feedback" role="status"></p>
+      <div id="orca-result" class="orca-result"><p class="muted">Sau khi cắt, bản in xuất hiện ở đây và trong Kho mẫu.</p></div>
+    </section>
+  </div>`
+
+  const form=$('orca-form'),button=form.querySelector('button[type=submit]'),refresh=form.querySelector('#orca-refresh')
+  const method=$('orca-method'),drop=$('orca-drop'),input=$('orca-file')
+  const model=$('orca-model'),source=$('orca-source'),preset=$('orca-profile')
+  const result=$('orca-result'),message=$('orca-message'),worker=$('orca-worker')
+  let imported=null,busy=false
+  const updateButton=()=>{
+    const hasSource=method.value==='local'?!!input.files.length:!!source.value
+    button.disabled=busy||!preset.value||!hasSource
+  }
+  const refreshPreset=async()=>{
+    const selected=preset.value
+    refresh.disabled=true
+    worker.textContent='Đang kết nối OrcaSlicer…'
+    try{
+      const {profiles,online}=await api('/api/models/profiles')
+      preset.innerHTML='<option value="">Chọn preset</option>'+profiles.map(p=>`<option value="${esc(p.id)}">${esc(p.brand+' · '+p.model+' · '+p.material+' · '+p.nozzle+' mm · lớp '+p.layer+' mm · '+p.id)}</option>`).join('')
+      preset.value=profiles.some(p=>p.id===selected)?selected:profiles.length===1?profiles[0].id:''
+      worker.textContent=profiles.length?'Cắt bàn số 1 theo preset đã duyệt.':online?'Máy chủ chưa có preset đã duyệt.':'Máy chủ OrcaSlicer chưa sẵn sàng.'
+    }catch(err){worker.textContent=fileError(err)}
+    finally{
+      refresh.disabled=false
+      updateButton()
+    }
+  }
+  const loadSources=async(selected='')=>{
+    const id=model.value
+    source.replaceChildren(new Option(id?'Đang lấy tệp…':'Chọn mẫu',''))
+    updateButton()
+    if(!id)return
+    try{
+      const {files}=await api('/api/models/files?'+new URLSearchParams({modelId:id,profiles:'0'}))
+      if(model.value!==id)return
+      const sources=files.filter(f=>f.kind==='source')
+      source.replaceChildren(new Option(sources.length?'Chọn tệp nguồn':'Mẫu chưa có STL / 3MF nguồn',''))
+      for(const f of sources)source.add(new Option(f.name,f.id))
+      if(sources.some(f=>f.id===selected))source.value=selected
+      else if(sources.length===1)source.value=sources[0].id
+    }catch(err){message.textContent=fileError(err)}
+    finally{updateButton()}
+  }
+  const showMethod=()=>{
+    const local=method.value==='local'
+    drop.hidden=!local
+    $('orca-library').hidden=local
+    updateButton()
+  }
+  method.onchange=showMethod
+  model.onchange=()=>void loadSources()
+  source.onchange=preset.onchange=updateButton
+  input.onchange=()=>{imported=null;updateButton()}
+  drop.ondragover=ev=>{
+    ev.preventDefault()
+    if(!busy)drop.classList.add('is-dragging')
+  }
+  drop.ondragleave=()=>drop.classList.remove('is-dragging')
+  drop.ondrop=ev=>{
+    ev.preventDefault()
+    drop.classList.remove('is-dragging')
+    if(busy||!ev.dataTransfer.files.length)return
+    const transfer=new DataTransfer()
+    transfer.items.add(ev.dataTransfer.files[0])
+    input.files=transfer.files
+    input.onchange()
+  }
+  $('orca-refresh').onclick=refreshPreset
+  form.onsubmit=async ev=>{
+    ev.preventDefault()
+    if(button.disabled)return
+    const local=method.value==='local'
+    const selectPreset=preset.value
+    busy=true
+    for(const element of form.elements)element.disabled=true
+    message.className='form-feedback'
+    try{
+      let target={modelId:model.value,id:source.value}
+      if(local){
+        if(!imported){
+          message.textContent='Đang nhập tệp nguồn vào Kho mẫu…'
+          const saved=await attachFile('',input.files[0],{sourceOnly:true})
+          imported={modelId:saved.file.modelId,id:saved.file.id}
+          model.add(new Option(saved.model.name,saved.model.id))
+        }
+        target=imported
+      }
+      message.textContent='OrcaSlicer đang cắt lớp…'
+      const file=await waitForJob('slice',{...target,profile:selectPreset})
+      const settings=file.settings
+      message.className='form-feedback ok'
+      message.textContent='Đã cắt lớp và lưu bản in.'
+      result.innerHTML=`<strong>${esc(file.name)}</strong>
+        <p class="muted">${esc(settings.brand+' · '+settings.model+' · '+settings.material)} · ${(file.bytes/1048576).toFixed(2)} MiB</p>
+        <div class="page-actions">
+          <a class="btn btn-primary" href="${downloadModelFile(file)}" download>Tải bản đã cắt</a>
+          <a class="btn btn-soft" href="${modelFilesLink(file.modelId)}">Mở trong Kho mẫu</a>
+        </div>`
+    }catch(err){
+      message.className='form-feedback error'
+      message.textContent=fileError(err)
+    }finally{
+      for(const element of form.elements)element.disabled=false
+      busy=false
+      updateButton()
+    }
+  }
+
+  if(initial.get('model'))method.value='library'
+  showMethod()
+  void refreshPreset()
+  void api('/api/models').then(rows=>{
+    const selected=model.value||initial.get('model')
+    for(const m of rows)model.add(new Option(m.name+' · '+m.sku,m.id))
+    if([...model.options].some(opt=>opt.value===selected)){
+      model.value=selected
+      void loadSources(initial.get('file')||'')
+    }
+  }).catch(err=>{message.textContent=fileError(err)})
+}
+
+async function loadModelFiles(modelId){
+  const panel=$('model-files')
+  if(!panel)return
+  try{
+    const {files,profiles,online}=await api('/api/models/files?modelId='+encodeURIComponent(modelId))
+    if(!panel.isConnected)return
+    const sources=files.filter(f=>f.kind==='source')
+    const ready=files.filter(f=>f.kind==='ready')
+    const summary=s=>esc(s.model+' · '+s.material+' · béc '+s.nozzle+' mm · lớp '+s.layer+' mm')
+    const row=f=>`<div class="file-row">
+      <div><strong>${esc(f.name)}</strong>
+        <div class="small muted">${(f.bytes/1048576).toFixed(2)} MiB · ${f.kind==='ready'?summary(f.settings):'Tệp nguồn'}</div>
+      </div>
+      <div class="file-buttons">
+        ${f.kind==='ready'?`<button type="button" class="btn btn-primary btn-sm" data-print="${f.id}">Chọn máy &amp; in</button>`:''}
+        ${f.kind==='ready'?`<a class="btn btn-soft btn-sm" href="${downloadModelFile(f)}" download>Tải tệp</a>`:
+          `<a class="btn btn-soft btn-sm" href="${orcaModelLink(modelId,f.id)}">Mở trong OrcaSlicer</a>`}
+        <button type="button" class="btn btn-soft-danger btn-sm" data-remove="${f.id}">Xóa tệp</button>
+      </div></div>`
+    panel.innerHTML=`<div class="card stack-form">
+      <h2 class="card-title">Tệp của mẫu <span class="pill pill-neutral">${files.length} tệp</span></h2>
+      ${filePicker()}
+      <button type="button" class="btn btn-soft" data-attach="1">Thêm tệp vào mẫu</button>
+      ${sources.map(row).join('')}
+      <h3>OrcaSlicer</h3>
+      ${profiles.length?`<div class="field"><label for="slice-source">Tệp nguồn · bàn 1</label>
+        <select id="slice-source">${sources.map(f=>`<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="slice-profile">Preset đã duyệt</label>
+        <select id="slice-profile">${profiles.map(p=>`<option value="${esc(p.id)}">${summary(p)} · ${esc(p.id)}</option>`).join('')}</select></div>
+        <p class="small muted">Cắt bàn 1 với số chi tiết của tệp gốc. Thông số cắt lấy từ preset.</p>
+        <button type="button" class="btn btn-primary" data-orca="1" ${sources.length?'':'disabled'}>Cắt lớp bằng OrcaSlicer</button>`:
+        `<p class="small muted">${online?'Chưa có preset được duyệt.':'OrcaSlicer chưa kết nối.'} Vẫn có thể thêm bản đã cắt.</p>`}
+      <button type="button" class="btn btn-ghost btn-sm" data-refresh="1">Làm mới</button>
+    </div><div class="card stack-form">
+      <h2 class="card-title">Bản đã cắt <span class="pill pill-primary">${ready.length} bản</span></h2>
+      ${['Bambu Lab','Flashforge','Snapmaker'].map(brand=>{
+        const group=ready.filter(f=>f.settings.brand===brand)
+        return `<section><h3>${brand}</h3>${group.map(row).join('')||'<p class="small muted">Chưa có bản in</p>'}</section>`
+      }).join('')}
+    </div>`
+    panel.onclick=async ev=>{
+      const btn=ev.target.closest('button')
+      if(!btn||btn.disabled)return
+      const d=btn.dataset
+      if(d.print)return openLibraryPrint(ready.find(f=>f.id===d.print))
+      if(d.remove&&!confirm('Xóa tệp này khỏi mẫu?'))return
+      const file=$('model-upload').files[0]
+      if(d.attach&&!file)return toast('Hãy chọn tệp.','error')
+      const label=btn.textContent
+      btn.disabled=true
+      try{
+        if(d.attach){
+          btn.textContent='Đang tải lên…'
+          await attachFile(modelId,file,readModelForm())
+          toast('Đã thêm tệp vào mẫu.','ok')
+        }
+        if(d.remove)await api('/api/models/remove-file',{id:d.remove,modelId})
+        if(d.orca){
+          btn.textContent='OrcaSlicer đang cắt lớp…'
+          await waitForJob('slice',{modelId,id:$('slice-source').value,profile:$('slice-profile').value})
+          toast('Đã lưu bản in từ OrcaSlicer.','ok')
+        }
+        if(panel.isConnected)await loadModelFiles(modelId)
+      }catch(e){toast(fileError(e),'error')}
+      finally{btn.disabled=false;btn.textContent=label}
+    }
+  }catch(e){panel.textContent='Không thể tải tệp của mẫu. '+fileError(e)}
+}
+
+function openLibraryPrint(file){
+  const s=file.settings
+  const dlg=$('entity-dialog')
+  const bodyEl=$('entity-dialog-body')
+  $('entity-dialog-title').textContent='In từ Kho mẫu'
+  $('entity-dialog-sub').textContent=file.name+' · '+s.model+' · '+s.material+' · '+s.nozzle+' mm'
+  const targets=state.printers.filter(p=>p.model===s.model&&p.state==='IDLE'&&!p.errors?.length&&
+    p.capabilities?.startPrint==='supported'&&p.capabilities?.uploadFile==='supported')
+  bodyEl.innerHTML=`<form id="library-print" class="stack-form">
+    <div class="field"><label for="library-target">Máy in đang rảnh</label>
+    <select id="library-target" required>${targets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="library-slot">Khay nhựa phù hợp</label><select id="library-slot" required></select></div>
+    <p id="library-warning" class="small muted" role="status"></p>
+    <label class="check-row"><input type="checkbox" name="level">Tự động cân bàn trước khi in</label>
+    ${isSnapmakerModel(s.model)?'':`<label class="check-row"><input type="checkbox" name="flow">Tự hiệu chỉnh lưu lượng</label>
+    <label class="check-row"><input type="checkbox" name="timelapse">Quay tua nhanh</label>`}
+    <label class="check-row"><input type="checkbox" name="checkedBed" required>Tôi đã kiểm tra G-code, đúng máy, đúng nhựa và bàn in trống.</label>
+    <button type="submit" class="btn btn-primary">Gửi tệp và in</button>
+  </form>`
+  const form=$('library-print'),target=$('library-target'),slot=$('library-slot'),submit=form.querySelector('button')
+  target.onchange=()=>{
+    const p=targets.find(x=>x.id===target.value)
+    const slots=(p?.slots||[]).filter(t=>t.loaded&&t.material.trim().toUpperCase()===s.material&&t.nozzle===s.nozzle&&
+      (s.packaged?(isBambuModel(s.model)?s.tool===0&&/^(T0|AMS[1-4]?-[1-4])$/.test(t.id):/^[1-4]$/.test(t.id)&&!!t.color):t.tool===s.tool))
+    slot.innerHTML=slots.map(t=>`<option value="${esc(t.id)}">${esc(t.id+' · '+t.material+' '+(t.color||''))}</option>`).join('')
+    form.elements.level.disabled=p?.capabilities?.bedLevel!=='supported'
+    form.elements.level.checked=!form.elements.level.disabled
+    form.elements.checkedBed.checked=false
+    submit.disabled=!slots.length
+    $('library-warning').textContent=!p?'Chưa có máy đúng model đang rảnh và đã xác minh tải tệp.':!slots.length?'Máy chưa báo khay nhựa và béc phù hợp.':s.packaged?'':'G-code giữ nguyên đầu T'+s.tool+'.'
+  }
+  target.onchange()
+  slot.onchange=()=>{form.elements.checkedBed.checked=false}
+  form.onsubmit=async ev=>{
+    ev.preventDefault()
+    if(submit.disabled)return
+    submit.disabled=true
+    submit.textContent='Đang chuyển tệp…'
+    const fields=form.elements
+    const input={modelId:file.modelId,id:file.id,printerId:target.value,slotId:slot.value,bedChecked:fields.checkedBed.checked,
+      bedLevel:fields.level.checked,flow:!!fields.flow?.checked,timelapse:!!fields.timelapse?.checked}
+    for(const el of form.elements)el.disabled=true
+    try{
+      await waitForJob('print',input)
+      if(form.isConnected)dlg.close()
+      toast('Đã gửi lệnh. Theo dõi trạng thái trên máy in.','ok')
+    }catch(e){
+      submit.textContent='Chưa xác nhận lệnh in'
+      const message=fileError(e)+' Kiểm tra máy trước khi gửi lại.'
+      if(form.isConnected)$('library-warning').textContent=message
+      toast(message,'error')
+    }
+  }
+  dlg.showModal()
+}
+
 function getEditingModel(){
   if(state.modelDraft)return state.modelDraft
   if(state.editingModelId==='__new__'){
-    return {id:'',sku:'',name:'',version:1,fileName:'mau_moi.3mf',targetModel:'Creator 5 Pro',material:'PETG Đen',nozzleMm:0.4,layerMm:0.16,partsPerPlate:12,gramsEstimate:160,printMinutes:240,splitObjects:true,notes:''}
+    return {id:'',sku:'',name:'',version:1,fileName:'mau_moi.3mf',targetModel:'Creator 5 Pro',material:'PLA',nozzleMm:0.4,layerMm:0.2,partsPerPlate:1,gramsEstimate:0,printMinutes:60,splitObjects:true,notes:''}
   }
   return state.models.find(m=>m.id===state.editingModelId)||null
 }
@@ -2659,7 +3129,7 @@ function renderModels(){
       <div class="page-head">
         <div>
           <h1 class="page-title">Chuẩn bị tệp in</h1>
-          <p class="page-subtitle">Cấu hình máy đích, nhựa, đầu phun, chiều cao lớp và kiểm tra quy tắc cắt lớp trước khi đưa vào hàng đợi.</p>
+          <p class="page-subtitle">Lưu tệp gốc để cắt bằng OrcaSlicer hoặc thêm bản đã cắt theo hãng máy in.</p>
         </div>
       </div>
 
@@ -2684,11 +3154,12 @@ function renderModels(){
             <div class="kv-row"><span class="kv-key">Nhựa ước tính</span><span class="kv-val">${sl.estimatedGrams} g</span></div>
             <div class="kv-row"><span class="kv-key">Số lớp ước tính</span><span class="kv-val">${sl.estimatedLayers} lớp</span></div>
             <div class="kv-row"><span class="kv-key">Bỏ qua từng mẫu</span><span class="kv-val">${sl.splitObjects?`Hỗ trợ (${sl.objectLabels.length} vùng)`:'Chưa bật'}</span></div>
-          </div>`:'<p class="small muted">Nhấn "Cắt lớp và xem trước" để xác thực tên tệp, đầu phun, vật liệu và ước tính thời gian in.</p>'}
+          </div>`:'<p class="small muted">Ước tính theo thông số mẫu. Lưu mẫu để quản lý tệp và cắt lớp bằng OrcaSlicer.</p>'}
         </div>
 
         <form id="model-editor-form" class="card stack-form" data-model-id="${esc(editing.id||'')}">
           <h2 class="card-title">Cấu hình mẫu &amp; thông số in</h2>
+          ${!editing.id&&canOperate()?filePicker():''}
           <div class="field-row-2">
             <div class="field">
               <label for="mf-name">Tên sản phẩm</label>
@@ -2702,7 +3173,7 @@ function renderModels(){
 
           <div class="field-row-2">
             <div class="field">
-              <label for="mf-file">Tên tệp (.3mf / .stl / .step)</label>
+              <label for="mf-file">Tên tệp tham chiếu</label>
               <input id="mf-file" name="fileName" value="${esc(editing.fileName)}" placeholder="boc_chan_28mm.3mf" required>
             </div>
             <div class="field">
@@ -2715,8 +3186,8 @@ function renderModels(){
 
           <div class="field-row-3">
             <div class="field">
-              <label for="mf-material">Cấu hình nhựa</label>
-              <input id="mf-material" name="material" value="${esc(editing.material)}" placeholder="PETG Đen" required>
+              <label for="mf-material">Loại nhựa</label>
+              <input id="mf-material" name="material" value="${esc(editing.material)}" placeholder="PETG" required>
             </div>
             <div class="field">
               <label for="mf-nozzle">Đầu phun (mm)</label>
@@ -2755,13 +3226,15 @@ function renderModels(){
 
           <div class="modal-actions">
             ${editing.id&&canOperate()?`<button type="button" class="btn btn-soft-danger" data-delete-model="${esc(editing.id)}">Xóa mẫu</button>`:''}
-            ${canOperate()?`<button type="button" class="btn btn-ghost" data-slice-preview="1">Cắt lớp và xem trước</button>
+            ${canOperate()?`<button type="button" class="btn btn-ghost" data-slice-preview="1">Ước tính</button>
             <button type="submit" class="btn btn-soft">Lưu kho mẫu</button>
             <button type="button" class="btn btn-primary" data-model-to-queue="1">Đưa vào hàng đợi</button>`:''}
           </div>
         </form>
       </div>
+      ${editing.id&&canOperate()?'<div class="library-files" id="model-files">Đang tải tệp…</div>':''}
     `
+    if(editing.id&&canOperate())void loadModelFiles(editing.id)
     return
   }
 
@@ -2769,10 +3242,12 @@ function renderModels(){
     <div class="page-head">
       <div>
         <h1 class="page-title">Kho mẫu 3D</h1>
-        <p class="page-subtitle">Quản lý tệp mẫu .3mf / .stl, cấu hình nhựa chuẩn và chuẩn bị bàn in đưa vào hàng đợi.</p>
+        <p class="page-subtitle">Cắt STL và 3MF bằng OrcaSlicer hoặc in từ G-code đã lưu theo hãng.</p>
       </div>
       <div class="page-actions">
-        ${canOperate()?`<button type="button" class="btn btn-primary" data-new-model="1">+ Chuẩn bị tệp in</button>`:''}
+        ${canOperate()?`<a class="btn btn-soft" href="/OrcaSlicer">OrcaSlicer</a>
+        <button type="button" class="btn btn-ghost" data-new-model="1">Tạo mẫu</button>
+        <button type="button" class="btn btn-primary" data-import-model="1">Import tệp</button>`:''}
       </div>
     </div>
 
@@ -2792,14 +3267,14 @@ function renderModels(){
           <div class="kv-row"><span class="kv-key">Lớp / Ước tính</span><span class="kv-val">${m.layerMm}mm · ${m.gramsEstimate}g · ${fmtDuration(m.printMinutes*60)}</span></div>
         </div>
         <div class="modal-actions mt-8">
-          <button type="button" class="btn btn-soft btn-sm" data-open-model="${esc(m.id)}">Chuẩn bị tệp</button>
+          <button type="button" class="btn btn-soft btn-sm" data-open-model="${esc(m.id)}">Tệp, cắt lớp &amp; in</button>
           ${canOperate()?`<button type="button" class="btn btn-primary btn-sm" data-quick-queue-model="${esc(m.id)}">Đưa vào hàng đợi</button>`:''}
         </div>
       </article>`).join('')}
     </div>`:`<div class="empty-state">
       <h3>Kho mẫu đang trống</h3>
       <p class="muted">Lưu sẵn cấu hình tệp .3mf/.stl, loại nhựa và số mẫu trên bàn in để tạo lô sản xuất nhanh.</p>
-      ${canOperate()?`<button type="button" class="btn btn-primary" data-new-model="1">+ Chuẩn bị tệp in đầu tiên</button>`:''}
+
     </div>`}
   `
 }
@@ -2809,6 +3284,8 @@ function readModelForm(){
   if(!form)return null
   return {
     id:form.dataset.modelId||undefined,
+    fileBytes:form.dataset.modelId?getEditingModel()?.fileBytes:$('model-upload')?.files[0]?.size,
+    version:getEditingModel()?.version,notes:getEditingModel()?.notes,
     name:form.querySelector('#mf-name').value.trim(),
     sku:form.querySelector('#mf-sku').value.trim(),
     fileName:form.querySelector('#mf-file').value.trim(),
@@ -3585,10 +4062,12 @@ document.addEventListener('click',async ev=>{
     return
   }
 
+  if(el.dataset.importModel){void openImportModel();return}
   if(el.dataset.newModel){state.editingModelId='__new__';state.modelDraft=null;state.sliceResult=null;renderModels();return}
   if(el.dataset.openModel){state.editingModelId=el.dataset.openModel;state.modelDraft=null;state.sliceResult=null;renderModels();return}
   if(el.dataset.closeModelEditor){state.editingModelId=null;state.modelDraft=null;state.sliceResult=null;renderModels();return}
   if(el.dataset.slicePreview){
+    if($('model-upload')?.files.length)return toast('Vui lòng lưu tệp trước khi ước tính.')
     const payload=readModelForm()
     state.modelDraft={...(getEditingModel()||{}),...payload}
     try{
@@ -3599,6 +4078,7 @@ document.addEventListener('click',async ev=>{
     return
   }
   if(el.dataset.deleteModel){
+    if(!confirm('Xóa mẫu và toàn bộ tệp đính kèm?'))return
     try{
       await api('/api/models/delete',{id:el.dataset.deleteModel})
       state.editingModelId=null
@@ -3690,6 +4170,13 @@ document.addEventListener('click',async ev=>{
 
 document.addEventListener('change',ev=>{
   const tEl=ev.target
+  if(tEl.id==='model-upload'&&state.editingModelId==='__new__'&&tEl.files[0]){
+    const name=tEl.files[0].name
+    const stem=name.replace(/\.[^.]+$/,'')
+    $('mf-file').value=(stem.replace(/[^a-z0-9_-]/ig,'_').slice(0,90)||'model')+'.'+name.split('.').at(-1)
+    if(!$('mf-name').value)$('mf-name').value=stem
+    return
+  }
   if(tEl.id==='pf-model'){
     readPrinterForm()
     renderPrinters()
@@ -3910,6 +4397,8 @@ document.addEventListener('submit',async ev=>{
   if(form.id==='model-editor-form'){
     ev.preventDefault()
     const payload=readModelForm()
+    const file=$('model-upload')?.files[0]
+    if(payload.id&&file)return toast('Nhấn Thêm tệp vào mẫu để lưu tệp đã chọn.')
     try{
       if(payload.id){
         await api('/api/models/update',payload)
@@ -3917,7 +4406,12 @@ document.addEventListener('submit',async ev=>{
       }else{
         const r=await api('/api/models',payload)
         state.editingModelId=r.model?.id||null
-        toast('Đã lưu mẫu vào Kho mẫu.','ok')
+        if(file){
+          try{
+            await attachFile(state.editingModelId,file,payload)
+            toast('Đã lưu mẫu và tệp.','ok')
+          }catch(e){toast('Đã lưu mẫu, chưa thêm tệp. '+fileError(e),'error')}
+        }else toast('Đã lưu mẫu vào Kho mẫu.','ok')
       }
       state.modelDraft=null
       state.models=await api('/api/models')

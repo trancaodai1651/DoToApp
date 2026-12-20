@@ -1,5 +1,13 @@
 # PROJECT CONTEXT
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+DoToPrintFarm có route `/OrcaSlicer` dùng tài khoản hiện có và Import tệp trực tiếp trong Kho mẫu. Central nối worker nội bộ và lưu đầu ra vào DB. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+Central lưu tệp trong farm.model_files (007). Worker Orca cô lập tùy chọn, Gateway nhận tệp qua tuyến riêng. Xem [README](../modules/slicer/README.md) và HANDOVER trước khi sửa. Windows Node 24.16.0 và PostgreSQL 17 tạm qua `TEST_DB` đạt 43/43. OrcaSlicer 2.5.4 portable cắt được STL và 3MF tổng hợp. Giao tiếp máy in chỉ thử bằng mô phỏng. Chưa chạy CI, build worker Linux, bootstrap Ubuntu hoặc triển khai thật.
+
 Bản nâng cấp trên `main` (từ `v0.1.1-rc.2`) cải tiến toàn diện UI/UX Dashboard, mở rộng thêm/sửa/gỡ máy in quản lý qua Dashboard (giữ nguyên ranh giới bí mật LAN chỉ nằm tại Edge 02), thêm đổi mật khẩu lưu bằng scrypt trong PostgreSQL (`003.sql`, tối thiểu 6 ký tự, không lưu bí mật trong Git), và bổ sung bộ tự động cập nhật có cổng CI cho hai máy chủ (`scripts/bootstrap/auto-update.py`).
 
 0.1.1-rc.2 thêm menu tài khoản và xác nhận đăng ký máy từ Gateway. Central lưu metadata và audit qua PostgreSQL. Edge giữ thông tin LAN. Sửa mã trong thư mục làm việc cục bộ, đẩy lên GitHub, rồi đồng bộ hai máy đích từ SHA release đã qua CI. Ghim SHA công cụ riêng. Phiên bản ứng dụng đã qua CI là [v0.1.1-rc.2](https://github.com/trancaodai1651/DoToApp/releases/tag/v0.1.1-rc.2).

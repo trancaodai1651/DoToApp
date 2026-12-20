@@ -1,5 +1,17 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Trang web OrcaSlicer và Import tệp
+
+- Thêm `/OrcaSlicer` vào DoToPrintFarm và nút Import tệp trên Kho mẫu. Hỗ trợ mở tệp nguồn đã lưu, cắt bằng preset và tải bản đã cắt qua phiên đăng nhập.
+- Lưu đồng thời mẫu và tệp với luồng import. Thêm công cụ chuẩn bị preset OrcaSlicer v2.5.4 và hỗ trợ cấu hình Compose tùy chọn cho Central.
+- Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.
+
+## 20/12/2026 · Kho mẫu và OrcaSlicer
+
+- Thêm lưu tệp nguồn và bản đã cắt theo hãng trong Kho mẫu, migration `007.sql`, worker OrcaSlicer tùy chọn và theo dõi tác vụ.
+- Thêm chuyển tệp qua Gateway, lọc model, vật liệu, béc và quyền. Hỗ trợ tùy chọn cân bàn, lưu lượng và quay tua nhanh theo hãng. Dừng lệnh khởi động Snapmaker nếu cân bàn lỗi.
+- Windows Node 24.16.0 và PostgreSQL 17 tạm qua `TEST_DB` đạt 43/43. OrcaSlicer 2.5.4 portable cắt được STL và 3MF tổng hợp. Giao tiếp máy in chỉ thử bằng mô phỏng. Chưa chạy CI, build worker Linux, bootstrap Ubuntu hoặc triển khai thật. Giới hạn và cách bật trong [README slicer](modules/slicer/README.md).
+
 ## 20/12/2026 · Video Camera MJPEG trực tiếp thời gian thực & Đọc chính xác thông số từng đầu in
 
 - **Luồng video camera mượt mà không lag (`modules/camera/hub.js`, `modules/camera/mjpeg.js`, `modules/printers/service.js`, `apps/edge.js`, `apps/central.js`, `infrastructure/docker/farm.conf`, `dashboard/app.js`):**

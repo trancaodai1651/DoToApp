@@ -223,9 +223,10 @@ export class Bambu extends Connector {
           url: `file:///sdcard/${file}`,
           param: `Metadata/plate_${params.plate || 1}.gcode`,
           subtask_id: '0',
-          use_ams: true,
-          timelapse: false,
-          flow_cali: false,
+          use_ams: params.useAms!==false,
+          ...(params.amsMapping?{ams_mapping:params.amsMapping}:{}),
+          timelapse: params.timelapse===true,
+          flow_cali: params.flow===true,
           bed_leveling: params.bedLevel === true
         }
       }
@@ -307,6 +308,9 @@ export class Flashforge extends Connector {
           serialNumber: c.serial,
           checkCode: c.code,
           fileName: params.file,
+          ...(params.materialMappings?{materialMappings:params.materialMappings}:{}),
+          flowCalibration:params.flow===true,
+          timeLapseVideo:params.timelapse===true,
           levelingBeforePrint: params.bedLevel === true
         }),
         signal: AbortSignal.timeout(6000)
@@ -463,14 +467,16 @@ export class Snapmaker extends Connector {
     }
     void poll()
   }
-  async moonrakerGcode(script) {
+  async moonrakerGcode(script,timeoutMs=6000) {
     const r = await fetch(`http://${this.config.host}:7125/printer/gcode/script?script=${encodeURIComponent(script)}`, {
-      method: 'POST', redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(6000)
+      method: 'POST', redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(timeoutMs)
     })
     if (!r.ok) throw Error('HTTP_' + r.status)
-    return r.json()
+    const reply=await r.json()
+    if(reply.error)throw Error('GCODE_REJECTED')
+    return reply
   }
-  async execute(action, params = {}) {
+  async execute(action, params = {}, recheck) {
     const started = Date.now()
     const base = `http://${this.config.host}:7125`
     if (action === 'listFiles') {
@@ -501,11 +507,16 @@ export class Snapmaker extends Connector {
       return {ok: r.ok, error: r.ok ? undefined : 'HTTP_' + r.status, latencyMs: Date.now() - started}
     }
     if (action === 'startPrint') {
-      if (params.bedLevel) await this.moonrakerGcode('G28\nBED_MESH_CALIBRATE').catch(() => {})
+      if (params.bedLevel) {
+        const leveled=await this.moonrakerGcode('G28\nBED_MESH_CALIBRATE',recheck?90000:6000)
+        if(leveled.result!=='ok')throw Error('LEVEL_FAILED')
+        recheck?.()
+      }
       const r = await fetch(`${base}/printer/print/start?filename=${encodeURIComponent(params.file)}`, {
         method: 'POST', redirect: 'error', headers: this.headers(), signal: AbortSignal.timeout(6000)
       })
-      return {ok: r.ok, error: r.ok ? undefined : 'HTTP_' + r.status, latencyMs: Date.now() - started}
+      const ok=r.ok&&(await r.json()).result==='ok'
+      return {ok, error: ok ? undefined : 'PRINT_REJECTED', latencyMs: Date.now() - started}
     }
     if (action === 'skipObjects') {
       const lines = params.objects.map(name => `EXCLUDE_OBJECT NAME=${String(name).replace(/[^a-zA-Z0-9._:-]/g, '')}`)
