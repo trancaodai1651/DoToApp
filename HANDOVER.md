@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## OrcaSlicer trong bộ cài desktop và Kho mẫu trên web
+
+Web bỏ giao diện OrcaSlicer. Các link `/OrcaSlicer` cũ chuyển về Kho mẫu và giữ mẫu đang được mở nếu có. Kho mẫu tiếp tục quản lý STL, 3MF, bản đã cắt và in qua thao tác xác nhận. Print host OctoPrint giữ tương thích với khóa đã cấp.
+
+Central 01 và Gateway 02 cập nhật qua bộ tự triển khai sau CI cho `0e56ce6`. HTTPS trả 200 cho dashboard và health, trả 303 cho đường dẫn cũ và kiểm tra SHA-256 của dashboard trùng đúng mã đã qua CI. Gateway 02 báo active cùng SHA, container khỏe, SQLite đạt với 0 bản ghi chờ lúc kích hoạt. [CI production](https://github.com/trancaodai1651/DoToApp/actions/runs/50643710737)
+
+GitHub Releases đã phát hành bản thử nghiệm `0.2.0-beta.5` tại `cfa3ff8`, gồm OrcaSlicer 2.5.4 bản chính thức và hồ sơ riêng theo tài khoản hệ điều hành. Windows giữ cửa sổ slicer trong phần nội dung của app và có cả Setup.exe lẫn ZIP. macOS mở cửa sổ native riêng từ bundle DoToPrintFarm, có DMG cho Apple Silicon và Intel. Gói Windows chưa ký Authenticode và gói macOS chưa được Apple notarize. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5) · [Hướng dẫn desktop](docs/deployment/DESKTOP_APP.md)
+
+Sau cập nhật, Windows vẫn đi qua tuyến Tailscale của Gateway 02 và kết nối được cổng LAN của Creator 5 Pro 02. Kiểm tra này xác nhận đường truyền TCP. Test xác thực Flashforge, việc lưu rồi mở lại preset trên máy thực và gửi lô in còn chờ nghiệm thu. [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
+
 ## DoToPrintFarm Windows với OrcaSlicer và LAN Gateway 02
 
 Bản Windows beta.3 `a294e4a` đã qua CI và phát hành ZIP x64, kèm OrcaSlicer chính thức 2.5.4. Giao diện native mở ở vùng nội dung của DoToPrintFarm, giữ hai menu để chuyển giữa slicer và dashboard. OrcaSlicer đọc project và lưu preset theo profile Windows của ứng dụng. Flashforge dùng host Flashforge và mã truy cập thiết bị. Bambu dùng ghép nối chính thức theo firmware. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3) · [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50634221594)

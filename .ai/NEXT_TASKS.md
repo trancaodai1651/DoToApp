@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## DoToPrintFarm desktop cho Windows và macOS
+
+Nghiệm thu bộ cài trên máy Mac thật. Trên Windows và macOS, kiểm tra thêm thiết bị LAN trong OrcaSlicer, Test xác thực và nạp lại preset sau khi thoát app. Nghiệm thu in thật do chủ máy thực hiện.
+
 ## Windows tích hợp OrcaSlicer và LAN Gateway 02
 
 Windows đã nhận đúng ba tuyến `/32` qua Gateway 02 và kết nối TCP 8898 tới Creator 5 Pro 02. Dùng thông tin xác thực LAN của máy để hoàn tất Test Flashforge, lưu preset vật lý và xác nhận app nạp lại preset. Việc gửi lô in thật do chủ máy thực hiện.

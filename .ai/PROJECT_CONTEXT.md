@@ -1,12 +1,12 @@
 # PROJECT CONTEXT
 
-## Ứng dụng Windows
+## Ứng dụng desktop
 
-`apps/windows` đóng gói OrcaSlicer chính thức vào DoToPrintFarm Windows x64. OrcaHost giữ cửa sổ OrcaSlicer ở vùng nội dung của DoToPrintFarm, OrcaSlicer lưu preset và kết nối trong profile Windows riêng của app. Menu DoToPrintFarm chuyển về dashboard. Với kết nối LAN trực tiếp, Windows đi tới IP từng máy in theo các tuyến Tailscale được Gateway 02 quảng bá và tailnet cấp quyền. Tag `windows-v*` chạy quy trình phát hành riêng trong `.github/workflows/windows-app-release.yml`.
+`apps/desktop` đóng gói OrcaSlicer chính thức cho Windows và macOS. Windows giữ cửa sổ OrcaSlicer ở vùng nội dung DoToPrintFarm. macOS mở cửa sổ native từ bundle. OrcaSlicer lưu preset và kết nối trong profile riêng của app. Máy trạm đi tới IP từng máy in theo tuyến được Gateway 02 quảng bá và tailnet cấp quyền. Tag `desktop-v*` chạy quy trình phát hành Windows Setup, ZIP và macOS DMG trong `.github/workflows/desktop-release.yml`.
 
 ## OrcaSlicer native và máy in lưu qua Gateway 02
 
-Máy người dùng cắt bằng OrcaSlicer cài cục bộ. Cầu OctoPrint `/orca-host/<printer>` dùng khóa riêng cho tài khoản và máy, nhận bản đã cắt vào Kho mẫu. Không chuyển tiếp lệnh hoặc xác thực LAN của máy in đến OrcaSlicer. Gateway 02 làm nhiệm vụ in sau xác nhận web.
+Dashboard web giữ Kho mẫu và chuyển URL slicer cũ về Kho mẫu. Cầu OctoPrint `/orca-host/<printer>` duy trì khóa đã cấp theo tài khoản và máy để nhận bản đã cắt. Gateway 02 làm nhiệm vụ in sau xác nhận web. Bản desktop có thêm luồng trực tiếp từ OrcaSlicer tới máy in qua mạng LAN được phép.
 
 Bambu lấy tổng giờ từ `print.printer.print_time` của báo cáo LAN nếu có số hợp lệ, rồi chuẩn hóa sang giây cho Ember.
 
