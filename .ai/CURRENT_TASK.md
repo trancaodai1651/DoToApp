@@ -4,6 +4,8 @@
 
 Đã đổi luồng OrcaSlicer sang cắt trên máy người dùng và thêm print host lưu bản cắt vào Kho mẫu của thiết bị đã đăng ký. Đã đọc được bộ đếm tổng giờ của A1 qua Gateway 02 và ưu tiên dữ liệu máy. Chủ dự án xác nhận triển khai hai máy sau CI.
 
+`a345284` đã qua CI và kích hoạt cả 01 và 02. Gateway SQLite đạt, 0 bản ghi chờ. Snapshot thật báo nguồn giờ Bambu là `machine`. Đã kiểm tra workspace qua HTTPS, noVNC đã đóng và print host yêu cầu khóa. Luồng upload và cấp khóa đã được thử trong lab. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50592321692)
+
 ## Ember · Khối lượng lô và giờ tích lũy
 
 Đã nối nguồn khối lượng theo máy, giờ tích lũy và đưa vào bốn theme cùng bản sửa nhiệt độ theo khay Flashforge. Node 24 với TEST_DB đạt 59/59, Python đạt 5 ca và render lab đạt. Phạm vi 01 và 02 sau CI đã được xác nhận.

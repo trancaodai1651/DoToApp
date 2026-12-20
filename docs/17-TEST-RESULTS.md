@@ -5,7 +5,8 @@
 - Đọc MQTT LAN bằng Gateway 02 và thấy Bambu A1 trả `print.printer.print_time` trong báo cáo đầy đủ. Ca hồi quy kiểm tra trường số, trường thiếu hoặc sai và bản tin thay đổi một phần.
 - Lab HTTP kiểm tra tải STL từ Kho mẫu, vô hiệu cắt trên host, cấp và đổi khóa OctoPrint đúng máy, chặn Viewer, chặn yêu cầu bắt đầu in từ kết nối này và lưu G-code đúng máy.
 - Chromium với API giả lập xác nhận nút tải tệp, màn hình tạo khóa, chọn máy lưu và mở biểu mẫu thêm máy LAN. Chưa chạy OrcaSlicer native trên Windows hoặc macOS để nghiệm thu giao diện.
-- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Năm ca Ember Python đạt.
+- Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 60/60. Năm ca Ember Python, bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt. Bản `a345284` qua CI. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50592321692)
+- Kích hoạt 01/02. Gateway khỏe, SQLite đạt và 0 bản ghi chờ. Snapshot thật báo nguồn tổng giờ Bambu là `machine`. HTTPS workspace và health trả 200, noVNC trả 404 và print host thiếu khóa trả 401.
 
 ## Ember · Gram nhựa và giờ in
 

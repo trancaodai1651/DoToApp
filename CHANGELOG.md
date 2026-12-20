@@ -4,6 +4,8 @@
 
 Chuyển luồng cắt mặc định sang OrcaSlicer cài trên Windows hoặc macOS. Thêm địa chỉ và khóa OctoPrint bền theo máy để đưa bản đã cắt vào Kho mẫu, rồi xác nhận in qua Gateway 02. Không cần đăng ký lại máy khi cắt tệp mới. Ember ưu tiên bộ đếm giờ LAN của Bambu Lab khi có.
 
+Bản `a345284` đã qua CI và kích hoạt trên cả Central 01 và Gateway 02.
+
 ## Ember · Khối lượng lô in và tổng thời gian
 
 Thêm số gram nhựa dự kiến của tệp đang in và tổng giờ in từng máy cho Mint, Azure, Amber, Iris. Hiện nguồn tổng thời gian phân biệt giữa bộ đếm máy và lịch sử DoToPrintFarm.

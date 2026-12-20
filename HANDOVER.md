@@ -6,6 +6,8 @@ Trên Windows hoặc macOS, OrcaSlicer được cài và chạy trên máy ngư�
 
 Gateway xác nhận báo cáo MQTT LAN đầy đủ của Bambu Lab A1 có `print.printer.print_time`. Bộ đếm giờ của máy được ưu tiên trong Ember. Các bản tin cập nhật một phần không làm mất số đã đọc. Nếu máy chưa có trường hợp lệ, sử dụng nhãn tổng giờ ghi nhận từ lịch sử. [Tham chiếu bộ đếm](https://drozmotix.github.io/adapter/bambulab/cloud)
 
+`a345284` đã qua CI và kích hoạt trên Central 01 lẫn Gateway 02. Gateway khỏe và SQLite đạt với 0 bản ghi chờ. Snapshot thật xác nhận Bambu dùng nguồn `machine`. HTTPS trả trang OrcaSlicer mới, từ chối OctoPrint host thiếu khóa và trả 404 trên noVNC. Lab xác nhận tải tệp, đăng ký LAN, lưu với khóa đúng máy và chặn bắt đầu in qua print host. Chưa nghiệm thu trực tiếp bằng OrcaSlicer native Windows/macOS trong phiên này. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50592321692)
+
 ## Ember · Khối lượng nhựa của lô và tổng giờ in
 
 Cả bốn theme có số gram dự kiến của tệp đang in và tổng giờ in từng máy. Flashforge ghép đúng tên tệp trong `gcodeListDetail` và dùng bộ đếm phút tích lũy. Bambu đọc khối lượng của bàn trong gói 3MF đang chạy. Snapmaker dùng metadata Moonraker và tổng thời gian trong lịch sử máy. Nếu máy chưa gửi bộ đếm, Central tích lũy từ lịch sử telemetry theo lô và loại khoảng mất dữ liệu hơn 45 giây. Nhãn “Tổng ghi nhận” chỉ tính phần DoToPrintFarm đã ghi.
