@@ -1,5 +1,19 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Kiểm tra dữ liệu Exclude Objects
+
+Tệp được gửi lại là dự án 3MF xuất từ Bambu Studio, có 6 bàn và 16 vật thể ở bàn 2. Dự án lưu `exclude_object=0` và `gcode_label_objects=0`. Gói có ảnh chọn vật thể và 16 hộp bao trong JSON xem trước bàn 2. Bộ ID của 16 hộp bao không trùng `identify_id` dùng trong sơ đồ. `slice_info.config` không có phần tử vật thể và gói không có G-code. Các kết quả chỉ áp dụng cho tệp đã nhận, chưa xác định dữ liệu của lô trên máy.
+
+Kiểm thử ngoại tuyến bằng OrcaSlicer với preset Creator 5 Pro và hai vật thể giả lập. Khi bật Exclude Objects, bản xuất có 2 định nghĩa có tên, 95 mốc bắt đầu và 95 mốc kết thúc. Khi tắt, bản xuất có 0 mốc loại trừ. Cả hai vẫn có 2 hộp bao xem trước. Flash Studio CLI cục bộ báo lỗi tải STL trong bài thử, nên kết quả so sánh đến từ OrcaSlicer.
+
+Qua Gateway 02, truy vấn chỉ đọc `/detail` trên Creator 5 Pro thật trả firmware 2.0.0 và trạng thái `printing`. Tên tệp có hậu tố bàn 5. Phản hồi chứa `printFileName` và không có trường riêng cho bàn in, danh sách vật thể hay vật thể đã bỏ qua. Quan sát này áp dụng cho mẫu telemetry của lô đang chạy, không khẳng định các endpoint khác.
+
+Tài liệu LayerPal trên Creator 5 Pro liệt kê bỏ vật thể ngoài phạm vi LAN đã hỗ trợ. Tài liệu Creator 5 Series chỉ xác nhận điều khiển cả lô và phản hồi thành công chưa chứng minh máy thực thi. Tính năng bỏ vật thể qua LAN vẫn chờ bằng chứng về định danh lô, ánh xạ đối tượng, lệnh và trạng thái xác nhận. Xem [ghi chú giao thức](connectors/README.md).
+
+Để kiểm tra bản đã gửi lên máy, cần tệp của chính lô đó. Trong Flash Studio, thao tác tương ứng là bật **Exclude Objects**, cắt lại bàn 2 nếu tạo lô thử mới, rồi dùng **File → Export → Export plate sliced file** để lấy gói có G-code. Không dùng ID của ảnh hoặc hộp bao làm ID điều khiển.
+
+Kiểm thử hồi quy trên Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 55/55. Bootstrap Ubuntu với PowerShell 7.6.9 đạt. Chỉ cập nhật tài liệu và bằng chứng. Bản triển khai giữ `53834b2`. Không gửi lệnh điều khiển thiết bị.
+
 ## OrcaSlicer · Danh sách máy và nhập tệp in
 
 Bản ứng dụng `53834b2187c102c540686a5961b40eb71994bd4d` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50574232940). Central 01 và Gateway 02 sao lưu trước khi cập nhật và xác nhận cùng SHA trong nhật ký qua SSH Tailscale. Gateway khỏe, SQLite OK, hàng chờ bằng 0. HTTPS trả 200 cho trang OrcaSlicer và hai tệp JavaScript đối chiếu đúng SHA. API tệp in yêu cầu đăng nhập. Chưa xác nhận luồng nhập bằng tài khoản production.

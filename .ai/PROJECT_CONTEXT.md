@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Dữ liệu đối tượng của Creator 5 Pro
+
+Ở dự án đối chiếu, JSON xem trước bàn 2 và `model_settings.config` có cùng số vật thể nhưng dùng hai bộ ID khác nhau. ID từ ảnh và tệp dự án chỉ dùng để vẽ sơ đồ. Tùy chọn Exclude Objects khi cắt có thể tạo mốc trên G-code độc lập với hình xem trước. Giao thức LAN của firmware gốc 2.0.0 chưa xác nhận ID hoặc trạng thái bỏ qua cho lô hiện tại.
+
 ## OrcaSlicer · Máy in và tệp in
 
 Central và Gateway cùng chạy `53834b2`. Orca Desktop giữ môi trường cách ly. Thanh web lấy danh sách máy DoToPrintFarm theo quyền hiện có. Tệp đã cắt nhập từ máy được lưu một lần trong Kho mẫu. `targetPrinterId` trong metadata tùy chọn giới hạn bản in cho máy cụ thể và được kiểm ở cả Central và Gateway. Khi thiếu trường này, áp dụng kiểm tra model như trước. `awaitingClear` báo Flashforge đã hoàn tất nhưng chưa báo sẵn sàng nhận lô mới.

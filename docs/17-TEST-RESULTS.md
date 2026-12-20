@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Creator 5 Pro 2.0.0 · Xác minh Exclude Objects ngoại tuyến
+
+- Tệp dự án có 6 bàn. Bàn 2 có 16 `identify_id` riêng biệt và 16 hộp bao xem trước. Không có ID hộp nào trùng bộ `identify_id`. Tệp không chứa G-code. Cấu hình dự án có `exclude_object=0` và `gcode_label_objects=0`. `slice_info.config` không có mục vật thể.
+- Với hai vật thể thử trong OrcaSlicer và preset Creator 5 Pro, bật Exclude Objects tạo 2 định nghĩa có tên, 95 mốc bắt đầu và 95 mốc kết thúc. Tắt tùy chọn cho 0 mốc loại trừ. Cả hai bản cắt có 2 hộp bao xem trước. Flash Studio CLI cục bộ báo lỗi nạp STL nên chưa có bản xuất đối chứng từ CLI của hãng.
+- Đọc `/detail` qua Gateway 02 trên một Creator 5 Pro đang in, đúng firmware 2.0.0. Tên tệp có hậu tố bàn 5. Có trường `printFileName`, không có trường số bàn riêng hay danh sách vật thể hoặc vật thể đã bỏ. Đây là một mẫu trạng thái đang in, giới hạn ở endpoint đọc `/detail`.
+- Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 55/55, không bỏ qua. `bash tests/bootstrap.sh` với PowerShell 7.6.9 đạt. Không tải tệp lên production hoặc gửi lệnh điều khiển máy in.
+
 ## OrcaSlicer · Máy in và tệp in
 
 - Ubuntu Node 24.16.0 với PostgreSQL 17.12 dùng riêng qua TEST_DB đạt 55/55. Kiểm tra tệp riêng không xuất hiện trên máy khác, dùng chung đúng model và từ chối máy sai model. Kiểm tra Flashforge báo hoàn tất, chờ dọn bàn và trở lại sẵn sàng.
