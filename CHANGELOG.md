@@ -1,5 +1,13 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · OrcaSlicer Desktop, bàn in và màn hình Ember
+
+Tại /OrcaSlicer chọn tệp nguồn rồi mở OrcaSlicer Desktop. Ứng dụng Linux 2.5.4 dùng hiển thị từ xa, một phiên riêng, ngoại tuyến, mặc định A1 0,4 mm. Tải tệp từ Home trước khi đóng. Phiên mất kết nối quá 2 phút hoặc đủ 4 giờ sẽ xóa tệp tạm. Cắt nhanh vẫn dùng worker và preset đã duyệt. Không có thay đổi schema.
+
+Bambu phân loại HMS, lưu attr và print_error, giữ FAILED riêng. Không suy đoán nguyên nhân từ dữ liệu cũ thiếu attr. Lấy ID vật thể và khung bao theo bàn từ pick PNG hoặc JSON khớp ID. Cấm bỏ qua khi thiếu ánh xạ hoặc đổi lô. Ember có preset tùy chọn trong scripts/ember, cần cài riêng sau khi hai máy cập nhật.
+
+Phòng thử đạt 50/50 npm test với Node 24.16.0 và TEST_DB riêng. Ubuntu với Node 24 và pwsh đạt bootstrap, rollback giả lập. Chrome qua WebSocket cắt STL 10 mm được 50 lớp, luồng cắt nhanh đọc 3MF từ Kho mẫu và tải kết quả. Tệp đối chiếu riêng khớp 12 vị trí. Pillow hiển thị 5 dòng và xử lý dữ liệu cũ. Chưa thử bỏ qua trên thiết bị thật. Không gửi lệnh máy in. Trước phát hành, nhật ký cả hai máy xác nhận aeb6e68. Chờ CI, kích hoạt và xác minh riêng.
+
 ## 20/12/2026 · Xem và cắt 3MF lưới dày
 
 - Xử lý 3MF trong giới hạn 256 MiB giải nén đã quy định. Hiển thị lưới dày bằng khung nhìn rút gọn trong khi OrcaSlicer vẫn cắt toàn bộ hình học nguồn.

@@ -29,12 +29,19 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal(orcaPage.status,200)
   assert.match(await orcaPage.text(),/id="view-orca"/)
   assert.equal((await fetch(url+'/api/models/profiles')).status,401)
+  assert.equal((await fetch(url+'/api/desktop/files')).status,401)
+  assert.equal((await fetch(url+'/novnc/core/rfb.js')).status,200)
+  assert.equal((await fetch(url+'/novnc/core/package.json')).status,404)
   assert.equal((await fetch(url+'/api/session')).status,401)
   assert.equal((await fetch(url+'/api/printer-enrollment')).status,401)
   const post=(endpoint,headers,data)=>fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data)})
   const inventory='http://127.0.0.1:19771/printer-inventory'
   const enroll=url+'/api/printer-enrollment'
   const staged={id:'staged-'+id,name:'Staged fixture',model:'Creator 5',group:'Lab',camera:true}
+  const display='http://127.0.0.1:19771/screen-status'
+  assert.equal((await post(display,{},{})).status,403)
+  const lcd=await (await post(display,{authorization:'Bearer '+key},{})).json()
+  assert.ok(lcd.printers.some(p=>p.name==='Fixture'))
   assert.equal((await post(inventory,{},[staged])).status,403)
   assert.equal((await post(url+'/printer-inventory',{origin,authorization:'Bearer '+key},[staged])).status,401)
   const offer=()=>post(inventory,{authorization:'Bearer '+key},[{...staged,code:'fixture-secret'}]).then(r=>r.json())
@@ -44,6 +51,7 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal(login.status,200)
   headers.cookie=login.headers.get('set-cookie').split(';')[0]
   assert.deepEqual(await (await fetch(url+'/api/session',{headers})).json(),{name:'operator',role:'Viewer',canAddPrinters:false})
+  assert.equal((await post(url+'/api/desktop/start',headers,{})).status,403)
   assert.equal((await fetch(enroll,{headers})).status,403)
   assert.equal((await post(enroll,headers,{id:staged.id})).status,403)
   assert.equal((await post(url+'/api/printers',headers,{name:'Viewer Try',model:'A1'})).status,403)

@@ -662,3 +662,23 @@ progress.bar-lg { height: 11px; }
   .orca-stage { min-height:380px; }
   .orca-gesture { display:none; }
 }
+.orca-actions { flex-wrap:wrap; }
+.studio-session[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto; width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; color:#eff7f8; background:#171f22; overflow:hidden; }
+.studio-session header,.studio-session footer { display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:#283335; padding:7px 14px; font-size:13px; }
+.studio-session footer { color:#cfdddf; font-size:12px; }
+.studio-session header span { flex:1; min-width:120px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.studio-session button { background:#425154; border:none; border-radius:5px; color:white; padding:7px 12px; cursor:pointer; }
+.studio-session button:hover,.studio-session [data-files] { background:#08795d; }
+.studio-session aside { position:absolute; z-index:4; right:12px; top:64px; background:white; color:#192725; padding:20px; width:min(90vw,350px); border-radius:10px; box-shadow:0 10px 36px #0004; max-height:65vh; overflow:auto; }
+.studio-session aside button { float:right; }
+.studio-session aside a { display:block; padding:8px; color:#075944; overflow-wrap:anywhere; }
+.studio-session main { min-height:0; min-width:0; padding:0; overflow:hidden; }
+.studio-session [hidden] { display:none; }
+.plate-map { display:block; width:min(100%,560px); margin:10px auto; border:2px solid #637270; background:repeating-linear-gradient(0deg,#73808055 0 1px,transparent 1px 5%),repeating-linear-gradient(90deg,#73808055 0 1px,transparent 1px 5%),#263332; }
+.plate-map g { cursor:pointer; fill:#89dfc6; stroke:#112e29; stroke-width:2; }
+.plate-map g.selected,.plate-map g:hover { fill:#ffd372; }
+.plate-map g.skipped { fill:#97a2a2; cursor:default; }
+.plate-map text { fill:#102120; stroke:none; font-weight:700; }
+.plate-list { display:flex; gap:6px; flex-wrap:wrap; max-height:240px; overflow:auto; }
+.plate-list button { white-space:normal; overflow-wrap:anywhere; }
+.plate-list button[aria-pressed=true] { color:#392504; background:#ffd372; }

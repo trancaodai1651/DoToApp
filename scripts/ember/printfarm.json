@@ -1,0 +1,11 @@
+{
+  "name":"DoTo Print Farm",
+  "description":"Tiến độ và tình trạng máy in 3D",
+  "font":"DejaVu Sans",
+  "bg":"#101927",
+  "palette":{"text":"#edf3ff","a1":"#45e0ab","track":"#2c4056"},
+  "widgets":[
+    {"type":"rect","name":"Dấu nhấn","x":14,"y":15,"w":5,"h":24,"radius":2,"color":"a1"},
+    {"type":"text","name":"Tiêu đề","x":29,"y":13,"text":"DoTo Print Farm","size":21,"weight":700,"color":"text"}
+  ]
+}

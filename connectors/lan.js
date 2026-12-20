@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import mqtt from 'mqtt'
 import net from 'node:net'
 import {readFileSync} from 'node:fs'
@@ -52,13 +53,41 @@ function sendFlashforgeTcpGcode(host, lines, timeoutMs = 4500) {
   })
 }
 
+export function bambuPlateSource(report) {
+  const paths=[report.gcode_file,report.param,report.url].filter(s=>typeof s==='string')
+  const plates=new Set()
+  for(const path of paths){
+    const match=/(?:^|\/)plate_(\d+)\.gcode$/i.exec(path)
+    if(match)plates.add(+match[1])
+  }
+  if(report.plate_idx!=null)plates.add(Number(report.plate_idx))
+  if(plates.size>1)return {files:[],plate:null}
+  const plate=plates.size?[...plates][0]:null
+  const files=new Set()
+  for(const path of [...paths,report.subtask_name]){
+    if(!path||typeof path!=='string'||/[\x00-\x1f\\]|\.\./.test(path))continue
+    const base=path.replace(/^(?:file|ftp):\/\/\//i,'').replace(/^\/+/,'').replace(/^(?:mnt\/)?sdcard\//i,'')
+    if(!base||base.includes(':')||/^(?:Metadata\/)?plate_\d+\.gcode$/i.test(base))continue
+    const name=base.split('/').pop()
+    if(/\.3mf$/i.test(base)){
+      files.add(base)
+      if(!base.includes('/')){files.add('cache/'+name);files.add('model/'+name)}
+    }else if(path===report.subtask_name||/\.gcode$/i.test(name)){
+      for(const suffix of ['.3mf','.gcode.3mf']){
+        const file=name.replace(/\.gcode$/i,'')+suffix
+        files.add('cache/'+file);files.add(file)
+      }
+    }
+  }
+  return {files:[...files],plate}
+}
+
 export class Bambu extends Connector {
   async connect() {
     const c = this.config
     this.seq = 1
     this.serial = c.serial || null
     this.plateManifest = null
-    this.manifestJobKey = null
     this.manifestBusy = false
     const tls = c.ca
       ? {ca: typeof c.ca === 'string' && c.ca.includes('-----BEGIN CERTIFICATE-----') ? Buffer.from(c.ca, 'utf8') : readFileSync(c.ca), ...(c.serverName ? {servername: c.serverName} : {}), rejectUnauthorized: true}
@@ -73,36 +102,35 @@ export class Bambu extends Connector {
       if (!this.serial || !client.connected) return reject(Error('PRINTER_NOT_READY'))
       client.publish(`device/${this.serial}/request`, JSON.stringify(payload), {qos: 0}, err => err ? reject(err) : resolve())
     })
-    const refreshManifest = async (jobName, gcodeFile) => {
-      const key = `${jobName || ''}|${gcodeFile || ''}`
-      if (!key || key === '|' || this.manifestJobKey === key || this.manifestBusy) return
-      this.manifestBusy = true
-      this.manifestJobKey = key
-      const candidates = []
-      const push3mf = s => {
-        if (!s) return
-        const base = String(s).replace(/^file:\/\/\/sdcard\//i, '').replace(/^\/+/, '')
-        if (/\.3mf$/i.test(base)) {
-          candidates.push(base, 'cache/' + base.split('/').pop(), 'model/' + base.split('/').pop())
-        } else if (base) {
-          candidates.push(`cache/${base}.3mf`, `${base}.3mf`, `${base}.gcode.3mf`, `cache/${base}.gcode.3mf`)
+    let generation=0, retryAt=0
+    const invalidate=()=>{
+      generation++
+      this.plateManifest=null
+      retryAt=0
+    }
+    const sample=at=>{
+      const manifest=this.plateManifest
+      const point=normalize(c,{...last,_plateObjects:manifest?.objects||[],_objectCount:manifest?.objectCount,
+        _mappingVerified:manifest?.mappingVerified,_mappingId:manifest?.mappingId},at)
+      point.capabilities=BAMBU_CAPS
+      this.update(point)
+      return point
+    }
+    const refreshManifest=async()=>{
+      if(this.manifestBusy||Date.now()<retryAt)return
+      const {files,plate}=bambuPlateSource(last)
+      if(!files.length)return
+      const epoch=generation
+      this.manifestBusy=true
+      retryAt=Date.now()+60000
+      try{
+        const parsed=await fetchBambuPlateManifest(c,files,plate)
+        if(epoch===generation&&client.connected&&parsed?.objectCount>0){
+          this.plateManifest={...parsed,mappingId:randomUUID()}
+          sample(this.current.at)
         }
-      }
-      push3mf(gcodeFile)
-      push3mf(jobName)
-      try {
-        const parsed = await fetchBambuPlateManifest(c, [...new Set(candidates)], 1)
-        if (parsed && parsed.objectCount > 0) {
-          this.plateManifest = parsed
-          last._plateObjects = parsed.objects
-          last._objectCount = parsed.objectCount
-          last._mappingVerified = true
-          const point = normalize(c, last, Date.now())
-          point.capabilities = BAMBU_CAPS
-          this.update(point)
-        }
-      } catch {}
-      finally { this.manifestBusy = false }
+      }catch{}
+      finally{this.manifestBusy=false}
     }
     client.on('connect', () => {
       if (!this.serial) {
@@ -126,26 +154,25 @@ export class Bambu extends Connector {
       let data
       try { data = JSON.parse(bytes.toString()).print } catch { return }
       if (!data || typeof data !== 'object') return
-      if (data.subtask_name && data.subtask_name !== last.subtask_name) {
-        last = {}
-        this.plateManifest = null
-        this.manifestJobKey = null
+      const changed=['subtask_id','task_id','subtask_name','gcode_file','plate_idx','url'].some(k=>
+        data[k]!=null&&last[k]!=null&&data[k]!==last[k])
+      const restart=['IDLE','FINISH','FAILED','CANCEL','ERROR'].includes(last.gcode_state)&&
+        ['PREPARE','RUNNING'].includes(data.gcode_state)
+      if(changed||restart){
+        invalidate()
+        last={gcode_state:last.gcode_state,hms:last.hms,print_error:last.print_error}
       }
-      last = {...last, ...data}
-      if (this.plateManifest) {
-        last._plateObjects = this.plateManifest.objects
-        last._objectCount = this.plateManifest.objectCount
-        last._mappingVerified = true
-      }
-      const point = normalize(c, last, Date.now())
-      point.capabilities = BAMBU_CAPS
-      this.update(point)
-      if ((point.state === 'PRINTING' || point.state === 'PAUSED') && (last.subtask_name || last.gcode_file) && !this.plateManifest) {
-        void refreshManifest(last.subtask_name, last.gcode_file)
-      }
+      const before=bambuPlateSource(last)
+      last={...last,...data}
+      const after=bambuPlateSource(last)
+      if(before.plate!==after.plate||before.files.join('|')!==after.files.join('|'))invalidate()
+      const active=['RUNNING','PAUSE','PAUSED','PRINTING'].includes(last.gcode_state)
+      if(!active)invalidate()
+      const point=sample(Date.now())
+      if(active&&point.job&&!this.plateManifest)void refreshManifest()
     })
     client.on('error', () => this.offline())
-    client.on('close', () => { last = {}; this.offline() })
+    client.on('close', () => { invalidate(); last = {}; this.offline() })
   }
   async execute(action, params = {}) {
     const started = Date.now()

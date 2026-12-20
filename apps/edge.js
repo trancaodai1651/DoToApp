@@ -1,9 +1,10 @@
+import {validateCommand} from '../modules/printers/validate-command.js'
 import {canUpload,printModel} from '../connectors/library.js'
 import {Monitor} from '../modules/vision/policy.js'
 import {writeFileSync} from 'node:fs'
 import {loadConfig} from '../packages/config.js'
 import {Outbox} from '../modules/printers/outbox.js'
-import {enrollmentMetadata,isBambu,isSnapmaker,validateLanConfig} from '../modules/printers/model.js'
+import {fresh,enrollmentMetadata,isBambu,isSnapmaker,validateLanConfig} from '../modules/printers/model.js'
 import {Bambu,Flashforge,Snapmaker,probePrinter} from '../connectors/lan.js'
 import {CameraHub} from '../modules/camera/hub.js'
 import {mjpeg} from '../modules/camera/mjpeg.js'
@@ -86,6 +87,8 @@ async function connect(d){
     if(!old || p.state!==old.state || p.job!==old.job || p.at-old.at>=5000 ||
        (p.objects?.length||0)!==(old.objects?.length||0) ||
        JSON.stringify(p.slots||[])!==JSON.stringify(old.slots||[]) ||
+       p.mappingId!==old.mappingId || JSON.stringify(p.warnings)!==JSON.stringify(old.warnings) ||
+       JSON.stringify(p.notices)!==JSON.stringify(old.notices) ||
        JSON.stringify(p.errors)!==JSON.stringify(old.errors) ||
        JSON.stringify(p.skippedObjects||[])!==JSON.stringify(old.skippedObjects||[])){
       p.flags=monitor.inspect(p)
@@ -225,6 +228,11 @@ async function syncCommands(){
           result={ok:false,error:'COMMAND_BUSY'}
         }else{
           try{
+            if(task.action==='skipObjects'){
+              const p=fresh(connector.current,Date.now())
+              if(p.capabilities?.skipObjects!=='supported')throw Error('UNVERIFIED')
+              validateCommand(p,task.action,task.params)
+            }
             result=await connector.execute(task.action,task.params||{})
           }catch(err){
             result={ok:false,error:'COMMAND_FAILED',detail:String(err?.message||'').slice(0,200)}

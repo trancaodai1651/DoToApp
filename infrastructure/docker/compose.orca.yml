@@ -3,7 +3,24 @@ services:
   central:
     environment:
       ORCA_URL: http://orca:8782
-    networks: [default, slicing]
+      ORCA_DESKTOP_URL: http://desktop:8783
+    networks: [default, slicing, studio]
+  desktop:
+    restart: unless-stopped
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.orca
+      target: desktop
+    networks: [studio]
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=2g,mode=1777"]
+    shm_size: 512m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 5g
+    cpus: 2.0
+    pids_limit: 512
+    init: true
   orca:
     restart: unless-stopped
     build:
@@ -25,5 +42,7 @@ services:
     pids_limit: 256
     init: true
 networks:
+  studio:
+    internal: true
   slicing:
     internal: true

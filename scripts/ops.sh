@@ -105,7 +105,7 @@ case "$op" in
       cp "$(value CONFIG_FILE)" "$dest/config.json"
     fi
     dc build "$app"
-    if [[ "$role" == 01 && -n "$(value ORCA_PROFILES)" ]]; then dc build orca; fi
+    if [[ "$role" == 01 && -n "$(value ORCA_PROFILES)" ]]; then dc build orca desktop; fi
     # Validate the actual mounted secret before starting a replacement.
     dc run --rm --no-deps "$app" node --input-type=module -e "import {loadConfig} from './packages/config.js'; loadConfig('$role'==='02')"
     if [[ "$role" == 01 ]]; then

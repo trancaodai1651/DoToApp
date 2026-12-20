@@ -281,6 +281,23 @@ function normalizePos(raw) {
   return null
 }
 
+export function bambuDiagnostics(data) {
+  const errors=[], warnings=[], notices=[]
+  const hex=n=>(n>>>0).toString(16).toUpperCase().padStart(8,'0')
+  const valid=n=>Number.isInteger(n)&&n>=-2147483648&&n<=4294967295
+  const print=Number(data.print_error)
+  if(valid(print)&&print)errors.push('PRINT_'+hex(print))
+  for(const row of (Array.isArray(data.hms)?data.hms:[data.hms])){
+    const code=Number(row?.code??row),attr=Number(row?.attr)
+    if(!valid(code)||!code)continue
+    const level=code>>>16
+    const id='HMS_'+(valid(attr)?hex(attr)+'_':'')+hex(code)
+    const list=level===1?errors:level===3?notices:warnings
+    if(!list.includes(id)&&list.length<32)list.push(id)
+  }
+  return {errors,warnings,notices}
+}
+
 export function normalize(config, data, at) {
   const b = isBambu(config.model)
   const sm = isSnapmaker(config.model)
@@ -383,7 +400,7 @@ export function normalize(config, data, at) {
   const pc = number(b ? data.mc_percent : data.printProgress)
   const eta = number(b ? data.mc_remaining_time : data.estimatedTime)
   const values = v => Array.isArray(v) ? v.slice(0, 4).map(number) : []
-  const errors = b ? data.hms : data.errorCode
+  const errors = data.errorCode
   const codes = (Array.isArray(errors) ? errors : [errors])
     .map(e => String(e?.code ?? e))
     .filter(e => /^[A-Za-z0-9_-]{1,32}$/.test(e) && !['0','null','undefined'].includes(e))
@@ -426,7 +443,7 @@ export function normalize(config, data, at) {
 
   return {
     id: config.id, at, state: states.includes(state) ? state : 'UNKNOWN',
-    job: clean(b ? data.subtask_name : data.printFileName) || null,
+    job: clean(b ? (data.subtask_name || data.gcode_file) : data.printFileName) || null,
     percent: pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
     remaining: eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
     elapsed: number(b ? null : data.printDuration),
@@ -448,8 +465,9 @@ export function normalize(config, data, at) {
     objects,
     skippedObjects,
     objectCount,
-    mappingVerified: Boolean(data._mappingVerified || (objects.length > 0 && b)),
-    errors: codes.slice(0, 32)
+    mappingVerified: b && data._mappingVerified === true && Boolean(data._mappingId),
+    mappingId: b ? clean(data._mappingId) || null : null,
+    ...(b ? bambuDiagnostics(data) : {errors: codes.slice(0, 32)})
   }
 }
 

@@ -1,4 +1,4 @@
-import {actions,clean} from './model.js'
+import {actions,clean,isBambu} from './model.js'
 
 const VALID_FILAMENT_STEPS = ['unload','load','purge','continue']
 const VALID_AXES = ['X','Y','Z']
@@ -22,18 +22,17 @@ export function validateCommand(printer, action, rawParams = {}) {
   }
   if (action === 'skipObjects') {
     if (!['PRINTING','PAUSED'].includes(state)) throw Error('BAD_STATE')
-    const ids = Array.isArray(params.objects) ? params.objects.map(v => clean(String(v)).trim()).filter(Boolean) : []
-    if (!ids.length || new Set(ids).size !== ids.length) throw Error('INVALID_MAPPING')
+    const ids = params.objects
     const known = Array.isArray(printer.objects) ? printer.objects : []
-    const total = known.length || Number(printer.objectCount) || 0
-    const alreadySkipped = Array.isArray(printer.skippedObjects) ? printer.skippedObjects : []
-    if (total > 0 && ids.length + alreadySkipped.length >= total) throw Error('INVALID_MAPPING')
-    if (known.length > 0) {
-      const validIds = new Set(known.map(o => String(o.id)))
-      const validNames = new Set(known.map(o => String(o.name)))
-      if (ids.some(id => !validIds.has(id) && !validNames.has(id))) throw Error('INVALID_MAPPING')
-    }
-    return {objects: ids}
+    const skipped = new Set([...(printer.skippedObjects || []), ...known.filter(o => o.skipped).map(o => o.id)])
+    const valid = new Set(known.map(o => o.id))
+    if ((isBambu(printer.model) && !printer.mappingId) || !printer.mappingVerified || printer.stale || !printer.job || params.job !== printer.job ||
+        (printer.mappingId || null) !== (params.mappingId || null) ||
+        known.length !== valid.size || !valid.size || (printer.objectCount && printer.objectCount !== known.length) ||
+        !Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length ||
+        [...skipped].some(id => !valid.has(id)) || ids.some(id => !valid.has(id) || skipped.has(id)) ||
+        ids.length + skipped.size >= valid.size) throw Error('INVALID_MAPPING')
+    return {objects: ids, job: printer.job, mappingId: printer.mappingId || null}
   }
   if (action === 'setTemp') {
     const out = {}

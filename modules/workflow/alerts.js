@@ -17,10 +17,12 @@ export function deriveAlertsFromPoint(point) {
       aiMode:'ADVISORY_ONLY'
     })
   }
+  if(point.warnings?.length)list.push({code:'HMS_WARNING',title:'Máy in báo cảnh báo HMS',
+    detail:point.warnings.join(', '),severity:'WARN',aiMode:'ADVISORY_ONLY'})
   if(flags.includes('FIRMWARE_ERROR')||errors.length>0||point.state==='FAILED'){
     list.push({
       code:'FIRMWARE_ERROR',
-      title:'Cảnh báo lỗi firmware hoặc máy dừng bất thường',
+      title:point.state==='FAILED'?'Máy báo bản in thất bại':'Máy in báo lỗi thiết bị',
       detail:errors.length?'Mã lỗi thiết bị: '+errors.join(', '):'Máy in chuyển sang trạng thái FAILED, cần kiểm tra tại xưởng.',
       severity:'CRITICAL',
       aiMode:'ADVISORY_ONLY'

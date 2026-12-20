@@ -1,0 +1,90 @@
+import {request} from 'node:http'
+import {readFileSync} from 'node:fs'
+import {WebSocketServer,createWebSocketStream} from 'ws'
+import {body,send} from '../../apps/http.js'
+import {MAX_BYTES} from './files.js'
+
+const root=new URL('../',import.meta.resolve('@novnc/novnc'))
+export function vendor(path,res){
+  if(!/^\/novnc\/(?:core|vendor)\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(path))return send(res,404,{})
+  try{return send(res,200,readFileSync(new URL(path.slice(7),root)),'text/javascript')}
+  catch{return send(res,404,{})}
+}
+
+export function desktop({auth,canOperate,files,url=process.env.ORCA_DESKTOP_URL}){
+  let current
+  const sockets=new WebSocketServer({noServer:true,maxPayload:1024*1024,perMessageDeflate:false})
+  const owns=req=>current&&current.owner===auth.key(req)
+  const headers=s=>({authorization:'Bearer '+s.ticket})
+  async function route(req,res,path,query){
+    if(!canOperate(auth.get(req)))return send(res,403,{})
+    if(!url)return send(res,503,{error:'DESKTOP_DISABLED'})
+    const get=req.method==='GET'
+    const call=(path,opts={})=>fetch(new URL(path,url),{redirect:'error',signal:AbortSignal.timeout(20000),...opts})
+    try{
+      if(!get&&path==='/api/desktop/start'){
+        const input=await body(req)
+        if(owns(req)&&current.ticket){
+          const prior=current
+          const check=await call('/files',{headers:headers(prior)})
+          await check.body.cancel()
+          if(check.ok&&prior===current)return send(res,200,{resumed:true,name:prior.name})
+        }
+        const source=input.id?await files.get(input.id,input.modelId,'source'):null
+        const ext=source?source.name.split('.').at(-1).toLowerCase():'blank'
+        if(!['stl','3mf','blank'].includes(ext))return send(res,400,{})
+        const result=await call('/start/'+ext,{method:'POST',body:source?.data})
+        if(!result.ok)return send(res,result.status,{error:'DESKTOP_BUSY'})
+        const {ticket}=await result.json()
+        current={ticket,owner:auth.key(req),name:source?.name||''}
+        return send(res,201,{name:current.name})
+      }
+      if(!owns(req))return send(res,403,{})
+      const session=current
+      if(!get&&path==='/api/desktop/close'){
+        const response=await call('/',{method:'DELETE',headers:headers(session)})
+        if(current===session)current=null
+        return send(res,response.ok?200:410,{ok:response.ok})
+      }
+      if(get&&['/api/desktop/files','/api/desktop/export'].includes(path)){
+        const name=query.get('name')
+        const list=path.endsWith('/files')
+        const response=await call(list?'/files':'/export?name='+encodeURIComponent(name),{headers:headers(session)})
+        if(!response.ok)return send(res,response.status,{})
+        if(list)return send(res,200,await response.json())
+        const bytes=await body(response.body,MAX_BYTES,true)
+        res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(name))
+        return send(res,200,bytes,'application/octet-stream')
+      }
+      return send(res,404,{})
+    }catch{return send(res,503,{error:'DESKTOP_OFFLINE'})}
+  }
+  function upgrade(req,socket,head){
+    if(!url||!owns(req)||sockets.clients.size)return socket.destroy()
+    const session=current
+    const valid=()=>current===session&&auth.get(req)&&canOperate(auth.get(req))
+    if(!valid())return socket.destroy()
+    const upstream=request(new URL('/display',url),{headers:{...headers(session),connection:'Upgrade',upgrade:'rfb'}})
+    socket.on('error',()=>upstream.destroy())
+    upstream.setTimeout(10000,()=>upstream.destroy())
+    upstream.on('error',()=>socket.destroy())
+    upstream.on('response',r=>{r.resume();socket.destroy()})
+    upstream.on('upgrade',(_,rfb,bytes)=>{
+      rfb.setTimeout(0)
+      rfb.on('error',()=>socket.destroy())
+      socket.once('close',()=>rfb.destroy())
+      if(socket.destroyed||!valid()){rfb.destroy();return socket.destroy()}
+      sockets.handleUpgrade(req,socket,head,ws=>{
+        const stream=createWebSocketStream(ws)
+        const timer=setInterval(()=>{if(!valid())ws.terminate();else ws.ping()},10000)
+        ws.once('close',()=>{clearInterval(timer);rfb.destroy()})
+        rfb.on('close',()=>ws.terminate())
+        stream.on('error',()=>ws.terminate())
+        if(bytes.length)stream.write(bytes)
+        stream.pipe(rfb).pipe(stream)
+      })
+    })
+    upstream.end()
+  }
+  return {route,upgrade}
+}

@@ -1,3 +1,4 @@
+import {createRequire} from 'node:module'
 import tls from 'node:tls'
 import {readFileSync} from 'node:fs'
 import {inflateRawSync,crc32} from 'node:zlib'
@@ -74,6 +75,7 @@ export function parseSliceInfoXml(xml, plateIndex = 1) {
   let plateBlock = xml
   if (plates.length) {
     const picked = plates.find(m => new RegExp(`<metadata\\s+key="index"\\s+value="${plateIndex}"`, 'i').test(m[1]))
+    if (!picked && (plates.length !== 1 || plateIndex !== 1 || /key="index"/.test(xml))) return {objects: [], meta: {}}
     plateBlock = (picked || plates[0])[1]
   }
   const meta = {}
@@ -87,8 +89,8 @@ export function parseSliceInfoXml(xml, plateIndex = 1) {
     for (const a of m[1].matchAll(/([a-zA-Z0-9_:-]+)="([^"]*)"/g)) {
       attrs[a[1]] = a[2]
     }
-    const id = clean(attrs.identify_id || attrs.id || '')
-    if (!id || seen.has(id)) continue
+    const id = clean(attrs.identify_id || '')
+    if (!/^\d{1,8}$/.test(id) || seen.has(id)) return {objects: [], meta: {} }
     seen.add(id)
     objects.push({
       id,
@@ -110,22 +112,21 @@ export function parseSliceInfoXml(xml, plateIndex = 1) {
   }
 }
 
-export function parsePlateJson(text) {
+export function parsePlateJson(text, bedSize = 256) {
   if (typeof text !== 'string' || !text.trim()) return []
   let data
   try { data = JSON.parse(text) } catch { return [] }
   const list = Array.isArray(data?.bbox_objects) ? data.bbox_objects : []
-  const bedSize = 256
   return list.slice(0, 128).filter(o => o && o.id != null).map((o, idx) => {
     const id = clean(String(o.id))
     const bbox = Array.isArray(o.bbox) && o.bbox.length === 4 ? o.bbox.map(Number) : null
     let x = null, y = null, w = null, h = null
-    if (bbox && bbox.every(Number.isFinite)) {
+    if (bbox && bbox.every(n=>Number.isFinite(n)&&n>=0&&n<=bedSize)) {
       const [x1, y1, x2, y2] = bbox
       x = Math.max(0, Math.min(1, x1 / bedSize))
       y = Math.max(0, Math.min(1, y1 / bedSize))
-      w = Math.max(0.04, Math.min(1 - x, (x2 - x1) / bedSize))
-      h = Math.max(0.04, Math.min(1 - y, (y2 - y1) / bedSize))
+      w = Math.max(0, Math.min(1 - x, (x2 - x1) / bedSize))
+      h = Math.max(0, Math.min(1 - y, (y2 - y1) / bedSize))
     }
     return {
       id,
@@ -136,34 +137,66 @@ export function parsePlateJson(text) {
   })
 }
 
-export function parsePlateArchive(buf, plateNumber = 1) {
-  const entries = extractZipEntries(buf, name =>
-    name === 'Metadata/slice_info.config' ||
-    name === `Metadata/plate_${plateNumber}.json` ||
-    /^Metadata\/plate_\d+\.json$/i.test(name)
-  )
-  const sliceXml = entries.get('Metadata/slice_info.config')?.toString('utf8') || ''
-  const parsedXml = parseSliceInfoXml(sliceXml, plateNumber)
-  const plateJsonBuf = entries.get(`Metadata/plate_${plateNumber}.json`) ||
-    [...entries.entries()].find(([k]) => /^Metadata\/plate_\d+\.json$/i.test(k))?.[1]
-  const bboxObjects = plateJsonBuf ? parsePlateJson(plateJsonBuf.toString('utf8')) : []
+// Bambu encodes each instance's identify_id in the low, middle and high RGB bytes.
+function pickBounds(png, objects) {
+  if (!png || png.length < 33 || png.readUInt32BE(8) !== 13 || png.toString('ascii',12,16) !== 'IHDR' ||
+      png.readUInt32BE(16) > 2048 || png.readUInt32BE(20) > 2048) return null
+  const {PNG} = createRequire(import.meta.url)('pngjs')
+  const {width, height, data} = PNG.sync.read(png)
+  const boxes = new Map()
+  const ids = new Set(objects.map(o => o.id))
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i+3]) continue
+    const id = String(data.readUIntLE(i, 3))
+    if (!ids.has(id)) return null
+    const x = (i / 4) % width, y = Math.floor(i / 4 / width)
+    const box = boxes.get(id) || [width, height, 0, 0]
+    box[0] = Math.min(box[0], x)
+    box[1] = Math.min(box[1], y)
+    box[2] = Math.max(box[2], x + 1)
+    box[3] = Math.max(box[3], y + 1)
+    boxes.set(id, box)
+  }
+  if (boxes.size !== ids.size) return null
+  return objects.map(o => {
+    const [left, top, right, bottom] = boxes.get(o.id)
+    return {...o, x:left/width, y:1-bottom/height, w:(right-left)/width, h:(bottom-top)/height}
+  })
+}
 
-  let objects = []
-  if (parsedXml.objects.length) {
-    const byId = new Map(bboxObjects.map(o => [o.id, o]))
-    const byName = new Map(bboxObjects.map(o => [o.name, o]))
-    objects = parsedXml.objects.map(o => {
-      const box = byId.get(o.id) || byName.get(o.name)
-      return box ? {...o, x: box.x, y: box.y, w: box.w, h: box.h} : o
-    })
-  } else if (bboxObjects.length) {
-    objects = bboxObjects
+export function parsePlateArchive(buf, plateNumber = 1, bedSize = 256) {
+  const slice = 'Metadata/slice_info.config'
+  if (plateNumber == null) {
+    const indexes = new Set(), sliced = new Set()
+    extractZipEntries(buf,name=>{
+      const m=/^Metadata\/(?:plate|pick)_(\d+)\.(gcode|json|png)$/i.exec(name)
+      if(m){indexes.add(+m[1]);if(m[2]==='gcode')sliced.add(+m[1])}
+      return false
+    },0,true)
+    const candidates = sliced.size ? sliced : indexes
+    if(candidates.size!==1)return {objects:[],objectCount:0,mappingVerified:false}
+    plateNumber=[...candidates][0]
+  }
+  if(!Number.isInteger(plateNumber)||plateNumber<1||plateNumber>256)throw Error('INVALID_PLATE')
+  const pick = 'Metadata/pick_' + plateNumber + '.png'
+  const json = 'Metadata/plate_' + plateNumber + '.json'
+  const entries = extractZipEntries(buf, [slice, pick, json], 8388608, true)
+  const parsed = parseSliceInfoXml(entries.get(slice)?.toString('utf8') || '', plateNumber)
+  const items = parsed.objects
+  const positions = pickBounds(entries.get(pick), items)
+  let objects = positions || items
+  if (!positions && !entries.has(pick) && items.length) {
+    const boxes = parsePlateJson(entries.get(json)?.toString('utf8'), bedSize)
+    const byId = new Map(boxes.map(box => [box.id, box]))
+    if (byId.size === items.length && boxes.length === items.length && items.every(o => byId.has(o.id))) {
+      objects = items.map(o => ({...byId.get(o.id), name:o.name, skipped:o.skipped}))
+    }
   }
   return {
-    objects,
+    objects: objects.length <= 128 ? objects : [],
     objectCount: objects.length,
-    mappingVerified: objects.length > 0,
-    meta: parsedXml.meta
+    mappingVerified: objects.length > 0 && objects.length <= 128 && objects.every(o => o.w > 0 && o.h > 0),
+    meta: parsed.meta
   }
 }
 
@@ -354,7 +387,7 @@ export async function fetchBambuPlateManifest(config, fileCandidates = [], plate
   try {
     for (const rawPath of fileCandidates) {
       const target = '/' + String(rawPath || '').replace(/^\/+/, '')
-      if (!target || target.includes('..') || !/\.3mf$/i.test(target)) continue
+      if (!target || /[\\\x00-\x1f]/.test(target) || target.includes('..') || !/\.3mf$/i.test(target)) continue
       try {
         const dataSock = await ftp.openPassive()
         const chunks = []
@@ -374,6 +407,7 @@ export async function fetchBambuPlateManifest(config, fileCandidates = [], plate
           dataSock.once('error', reject)
           dataSock.once('timeout', () => { dataSock.destroy(); reject(Error('FTPS_DATA_TIMEOUT')) })
         })
+        dataDone.catch(()=>{})
         const r = await ftp.cmd('RETR ' + target)
         if (r.code >= 400) {
           dataSock.destroy()
@@ -381,7 +415,7 @@ export async function fetchBambuPlateManifest(config, fileCandidates = [], plate
         }
         await dataDone
         await ftp.readReply().catch(() => {})
-        const parsed = parsePlateArchive(Buffer.concat(chunks), plateNumber)
+        const parsed = parsePlateArchive(Buffer.concat(chunks), plateNumber, config.model === 'A1 Mini' ? 180 : 256)
         if (parsed.objectCount > 0) return parsed
       } catch {}
     }

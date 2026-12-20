@@ -1,3 +1,4 @@
+import {attachDesktop} from './orca-desktop.js'
 import {parsePrinterCsv} from './printer-import.js'
 import {readGeometry,readToolpath} from './orca-preview.js'
 import {createViewport} from './orca-viewport.js'
@@ -230,8 +231,7 @@ const state={
   printerFormData:null,
   probeState:{status:'idle',message:'',detail:null},
   skipSelection:new Set(),
-  skipPlateOverride:{},
-  skipShowResult:false,
+
   lastSkipResult:null,
   cameraLayout:'bento',
   cameraPage:0,
@@ -651,7 +651,6 @@ function setView(view,opts={}){
   if(opts.formData!==undefined)state.printerFormData=opts.formData
   if(view==='skip-objects'){
     state.skipSelection=new Set()
-    state.skipShowResult=Boolean(opts.showResult)
   }
   if(opts.controlTab)state.controlTab=opts.controlTab
   for(const sec of document.querySelectorAll('.view-section')){
@@ -1429,6 +1428,7 @@ function renderPrinterDetail(){
       <div>
         <h1 class="page-title">${esc(p.name)}</h1>
         <p class="page-subtitle">
+          ${[...(p.errors||[]),...(p.warnings||[]),...(p.notices||[])].map(code=>'<span class="pill pill-warn">'+esc(code)+'</span> ').join('')}
           ${matchedBatch?`Lô ${esc(matchedBatch.batchCode)} · `:''}${esc(p.job||p.model)}${p.group?' · '+esc(p.group):''}${p.lanHost?' · '+esc(p.lanHost):''}
         </p>
       </div>
@@ -1615,38 +1615,10 @@ async function executeCommand(printerId,action,params={}){
    PAGE 8 & PAGE 20: SKIP OBJECTS PLATE VIEW & POST-SKIP RESULT
    ============================================================ */
 function resolvePlateObjects(p){
-  const skippedSet=new Set((p.skippedObjects||[]).map(String))
-  if(Array.isArray(p.objects)&&p.objects.length>0){
-    return {
-      source:'firmware',
-      verified:p.mappingVerified===true,
-      items:p.objects.map((o,i)=>({
-        id:String(o.id),
-        code:'#'+String(i+1).padStart(2,'0'),
-        name:o.name||('Mẫu #'+(i+1)),
-        skipped:o.skipped===true||skippedSet.has(String(o.id))||skippedSet.has(String(o.name))
-      }))
-    }
-  }
-  const matchedQueue=state.queue.find(q=>q.printerId===p.id&&q.status==='PRINTING')||state.queue.find(q=>q.printerId===p.id)
-  const matchedModel=matchedQueue?.modelId?state.models.find(m=>m.id===matchedQueue.modelId):null
-  const count=state.skipPlateOverride[p.id]||p.objectCount||matchedModel?.partsPerPlate||16
-  const safeCount=Math.max(2,Math.min(64,Number(count)||16))
-  return {
-    source:p.objectCount?'telemetry':'manual',
-    verified:false,
-    items:Array.from({length:safeCount},(_,i)=>{
-      const code='#'+String(i+1).padStart(2,'0')
-      return {id:String(i+1),code,name:'Mẫu '+code,skipped:skippedSet.has(String(i+1))||skippedSet.has(code)}
-    })
-  }
-}
-
-function bedGridClass(count){
-  if(count<=9)return 'bed-grid-3'
-  if(count<=16)return 'bed-grid-4'
-  if(count<=25)return 'bed-grid-5'
-  return 'bed-grid-6'
+  const skipped=new Set(p.skippedObjects||[])
+  const items=(p.objects||[]).map((o,i)=>({...o,code:'#'+String(i+1).padStart(2,'0'),skipped:o.skipped||skipped.has(o.id)}))
+  const placed=items.length>0&&items.every(o=>[o.x,o.y,o.w,o.h].every(Number.isFinite)&&o.w>0&&o.h>0&&o.x>=0&&o.y>=0&&o.x+o.w<=1.00001&&o.y+o.h<=1.00001)
+  return {items,placed,verified:p.mappingVerified===true&&!p.stale&&!!p.job&&(!p.mappingId||placed)}
 }
 
 function renderSkipObjects(){
@@ -1657,108 +1629,51 @@ function renderSkipObjects(){
   const items=plate.items
   const totalSlots=items.length
   const alreadySkipped=items.filter(o=>o.skipped)
-  const gridCls=bedGridClass(totalSlots)
-
-  // Page 20: Post-skip confirmation screen
-  if(state.skipShowResult&&state.lastSkipResult?.printerId===p.id){
-    const skippedIds=new Set([...alreadySkipped.map(x=>x.id),...(state.lastSkipResult.skippedIds||[])])
-    const skippedItems=items.filter(o=>skippedIds.has(o.id))
-    const remainingCount=Math.max(0,totalSlots-skippedItems.length)
-    host.innerHTML=`
-      <button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
-      <div class="page-head">
-        <div>
-          <h1 class="page-title">Đã bỏ qua vật thể lỗi</h1>
-          <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Bản in hiện tại')} · Đầu in sẽ bỏ qua các vị trí đã đánh dấu ở những lớp tiếp theo.</p>
-        </div>
-        <div class="page-actions">
-          <span class="pill pill-ok">Còn ${remainingCount} / ${totalSlots} mẫu đang in</span>
-        </div>
-      </div>
-
-      <div class="split-2">
-        <div class="bed-stage">
-          <div class="bed-edge-label">Mặt sau bàn in</div>
-          <div class="bed-grid ${gridCls}">
-            ${items.map(o=>{
-              const isSk=skippedIds.has(o.id)
-              return `<div class="bed-obj ${isSk?'skipped':''}">
-                <span class="bed-obj-code">${esc(o.code)}</span>
-                <span class="bed-obj-name">${esc(o.name)}</span>
-                <span class="bed-obj-tag">${isSk?'Đã bỏ qua':'Đang in'}</span>
-              </div>`
-            }).join('')}
-          </div>
-          <div class="bed-edge-label">Mặt trước bàn in</div>
-        </div>
-
-        <aside class="card">
-          <h2 class="card-title">
-            <span>Kết quả cập nhật bàn in</span>
-            <span class="pill pill-ok">Đã gửi lệnh</span>
-          </h2>
-          <div class="kv-list">
-            <div class="kv-row"><span class="kv-key">Tổng số mẫu trên bàn</span><span class="kv-val">${totalSlots} mẫu</span></div>
-            <div class="kv-row"><span class="kv-key">Đã bỏ qua</span><span class="kv-val">${skippedItems.length} mẫu</span></div>
-            <div class="kv-row"><span class="kv-key">Tiếp tục in</span><span class="kv-val"><strong>${remainingCount} / ${totalSlots} mẫu</strong></span></div>
-          </div>
-          <div class="tag-list mt-12">
-            ${skippedItems.map(o=>`<span class="pill pill-warn">${esc(o.code)} · Đã bỏ qua</span>`).join('')}
-          </div>
-          <div class="stack-form mt-20">
-            <button type="button" class="btn btn-primary btn-block" data-open-printer="${esc(p.id)}">Xem camera &amp; tiến độ</button>
-            <button type="button" class="btn btn-soft btn-block" data-reprint-skipped="${skippedItems.length}" data-reprint-printer="${esc(p.id)}">Tạo lô in bù (${skippedItems.length} mẫu)</button>
-            <button type="button" class="btn btn-ghost btn-block" data-skip-back-select="1">Chọn thêm mẫu cần bỏ qua</button>
-          </div>
-        </aside>
-      </div>
-    `
-    return
+  const key=JSON.stringify([p.id,p.job,p.mappingId,items.map(o=>o.id)])
+  if(state.plateKey!==key){
+    state.plateKey=key
+    state.skipSelection.clear()
+    state.lastSkipResult=null
   }
-
+  for(const o of alreadySkipped)state.skipSelection.delete(o.id)
+  const pending=(state.lastSkipResult?.skippedIds||[]).filter(id=>!alreadySkipped.some(o=>o.id===id))
+  const permitted=plate.verified&&p.capabilities?.skipObjects==='supported'&&['PRINTING','PAUSED'].includes(p.state)&&!pending.length
   const selected=[...state.skipSelection]
   const activeCount=totalSlots-alreadySkipped.length
   const remaining=activeCount-selected.length
-  const canConfirm=selected.length>0&&remaining>=1
+  const canConfirm=permitted&&selected.length>0&&remaining>=1
 
   host.innerHTML=`
     <button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
     <div class="page-head">
       <div>
         <h1 class="page-title">Chọn mẫu cần bỏ qua</h1>
-        <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Chưa có bản in')} · Phát hiện ${totalSlots} mẫu trên bàn in.</p>
+        <p class="page-subtitle">${esc(p.name)} · ${esc(p.job||'Chưa có bản in')} · ${totalSlots?totalSlots+' vật thể':'Chưa có danh sách vật thể'}</p>
       </div>
       <div class="page-actions">
-        <span class="pill ${plate.verified?'pill-ok':'pill-warn'}">${plate.verified?'Ánh xạ firmware thực tế':'Số lượng tùy chỉnh'}</span>
+        <span class="pill ${plate.verified?'pill-ok':'pill-warn'}">${plate.verified?'Ánh xạ firmware thực tế':'Chưa xác minh được bàn in'}</span>
       </div>
     </div>
 
     <div class="split-2">
       <div class="bed-stage">
-        <div class="bed-toolbar">
-          <div class="bed-edge-label">Mặt sau bàn in (${totalSlots} mẫu)</div>
-          ${plate.source!=='firmware'?`<div class="bed-count-ctrl">
-            <span>Số mẫu trên bàn:</span>
-            <button type="button" data-skip-count-delta="-1" data-skip-printer="${esc(p.id)}" aria-label="Giảm số mẫu">−</button>
-            <strong>${totalSlots}</strong>
-            <button type="button" data-skip-count-delta="1" data-skip-printer="${esc(p.id)}" aria-label="Tăng số mẫu">+</button>
-          </div>`:'<span class="pill pill-ok">Đồng bộ tự động từ .3mf / Klipper</span>'}
-        </div>
-
-        <div class="bed-grid ${gridCls}">
-          ${items.map(o=>{
-            const sel=state.skipSelection.has(o.id)
-            return `<button type="button" class="bed-obj ${o.skipped?'skipped':(sel?'selected':'')}" data-toggle-skip="${esc(o.id)}" ${o.skipped?'disabled':''}>
-              <span class="bed-obj-code">${esc(o.code)}</span>
-              <span class="bed-obj-name" title="${esc(o.name)}">${esc(o.name)}</span>
-              <span class="bed-obj-tag">${o.skipped?'Đã bỏ qua':(sel?'Đã chọn':'Đang in')}</span>
-            </button>`
-          }).join('')}
-        </div>
-        <div class="bed-edge-label">Mặt trước bàn in</div>
+        ${plate.placed&&plate.verified?`<div class="bed-edge-label">Mặt sau bàn in</div>
+          <svg class="plate-map" viewBox="0 0 1000 1000" aria-label="Vị trí vật thể trên bàn in">
+            ${items.map(o=>`<g data-plate-id="${esc(o.id)}" class="${o.skipped?'skipped':state.skipSelection.has(o.id)?'selected':''}">
+              <title>${esc(o.code+' · '+o.name)}</title>
+              <rect x="${1000*o.x}" y="${1000*(1-o.y-o.h)}" width="${1000*o.w}" height="${1000*o.h}" rx="4"/>
+              <text text-anchor="middle" dominant-baseline="middle" x="${1000*(o.x+o.w/2)}" y="${1000*(1-o.y-o.h/2)}" font-size="${Math.min(35,360*o.w,600*o.h)}">${esc(o.code)}</text>
+            </g>`).join('')}
+          </svg><div class="bed-edge-label">Mặt trước bàn in · Khung bao của từng vật thể</div>`:
+          '<p>Chưa xác định được vị trí. Kiểm tra tệp 3MF, bàn đang in và quyền đọc thẻ nhớ.</p>'}
+        <div class="plate-list">${items.map(o=>`<button class="btn btn-soft" type="button" data-toggle-skip="${esc(o.id)}"
+           aria-pressed="${state.skipSelection.has(o.id)}" ${!permitted||o.skipped?'disabled':''}>${esc(o.code+' · '+o.name)} · ID ${esc(o.id)}
+           ${o.skipped?' · Đã bỏ qua':''}</button>`).join('')}</div>
       </div>
 
       <aside class="card">
+        ${state.lastSkipResult?`<p role="status">${pending.length?'Đã gửi yêu cầu. Đang chờ máy xác nhận.':'Máy đã xác nhận bỏ qua.'}</p>`:''}
+        ${alreadySkipped.length?`<button type="button" class="btn btn-soft" data-reprint-skipped="${alreadySkipped.length}" data-reprint-printer="${esc(p.id)}">Tạo lô in bù (${alreadySkipped.length} mẫu)</button>`:''}
         <h2 class="card-title">Bỏ qua ${selected.length} trong ${totalSlots} mẫu?</h2>
         <p class="small muted">Không thể bỏ qua tất cả mẫu trên bàn in. Nếu toàn bộ bàn in lỗi, hãy dùng chức năng Hủy lô in.</p>
 
@@ -1787,6 +1702,9 @@ function renderSkipObjects(){
       </aside>
     </div>
   `
+  if(permitted)for(const item of host.querySelectorAll('[data-plate-id]')){
+    item.onclick=()=>[...host.querySelectorAll('[data-toggle-skip]')].find(btn=>btn.dataset.toggleSkip===item.dataset.plateId)?.click()
+  }
 }
 
 /* ============================================================
@@ -3009,6 +2927,7 @@ function renderOrca(){
         <button type="button" id="orca-preview" role="tab" aria-selected="false" aria-controls="orca-stage" disabled>Xem lớp in</button>
       </div>
       <div class="orca-actions">
+        <button class="btn btn-primary" type="button" id="orca-desktop">OrcaSlicer Desktop</button>
         <a class="btn btn-soft" href="/?view=models">Kho mẫu</a>
         <button class="btn btn-primary" type="submit" form="orca-form" id="orca-slice" disabled>Cắt lớp</button>
       </div>
@@ -3343,6 +3262,19 @@ function renderOrca(){
     }
   }
 
+  attachDesktop(host,api,async()=>{
+    if(method.value==='library'){
+      if(libraryFiles.get(source.value)?.kind!=='source')throw Error('NO_SOURCE')
+      return {modelId:model.value,id:source.value}
+    }
+    if(!input.files.length)return {}
+    if(!imported){
+      const saved=await attachFile('',input.files[0],{sourceOnly:true})
+      imported={modelId:saved.file.modelId,id:saved.file.id}
+      model.add(new Option(saved.model.name,saved.model.id))
+    }
+    return imported
+  })
   const disposeOnReset=new MutationObserver(()=>{
     if(stage.isConnected)return
     disposeOnReset.disconnect()
@@ -3441,7 +3373,7 @@ function openLibraryPrint(file){
   const bodyEl=$('entity-dialog-body')
   $('entity-dialog-title').textContent='In từ Kho mẫu'
   $('entity-dialog-sub').textContent=file.name+' · '+s.model+' · '+s.material+' · '+s.nozzle+' mm'
-  const targets=state.printers.filter(p=>p.model===s.model&&p.state==='IDLE'&&!p.errors?.length&&
+  const targets=state.printers.filter(p=>p.model===s.model&&p.state==='IDLE'&&!p.errors?.length&&!p.warnings?.length&&!p.notices?.length&&
     p.capabilities?.startPrint==='supported'&&p.capabilities?.uploadFile==='supported')
   bodyEl.innerHTML=`<form id="library-print" class="stack-form">
     <div class="field"><label for="library-target">Máy in đang rảnh</label>
@@ -4173,27 +4105,18 @@ document.addEventListener('click',async ev=>{
     renderSkipObjects()
     return
   }
-  if(el.dataset.skipCountDelta){
-    const pid=el.dataset.skipPrinter||state.selectedPrinterId
-    const p=state.printers.find(x=>x.id===pid)
-    if(!p)return
-    const cur=resolvePlateObjects(p).items.length
-    const next=Math.max(2,Math.min(64,cur+Number(el.dataset.skipCountDelta)))
-    state.skipPlateOverride[pid]=next
-    state.skipSelection.clear()
-    renderSkipObjects()
-    return
-  }
   if(el.dataset.clearSkip){state.skipSelection.clear();renderSkipObjects();return}
-  if(el.dataset.skipBackSelect){state.skipShowResult=false;renderSkipObjects();return}
+
   if(el.dataset.execSkip){
     const pid=el.dataset.execSkip
     const ids=[...state.skipSelection]
-    const r=await executeCommand(pid,'skipObjects',{objects:ids})
-    if(r.ok){
+    const p=state.printers.find(x=>x.id===pid)
+    if(!p||state.plateKey!==JSON.stringify([p.id,p.job,p.mappingId,p.objects?.map(o=>o.id)]))return renderSkipObjects()
+    const key=state.plateKey
+    const r=await executeCommand(pid,'skipObjects',{objects:ids,job:p.job,mappingId:p.mappingId||null})
+    if(r.ok&&key===state.plateKey){
       state.lastSkipResult={printerId:pid,skippedIds:ids}
       state.skipSelection.clear()
-      state.skipShowResult=true
       renderSkipObjects()
     }
     return

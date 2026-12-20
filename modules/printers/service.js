@@ -34,6 +34,9 @@ export function sanitize(p) {
   const row={id:p.id,state:p.state,at:p.at,job:clean(p.job)||null,nozzle:numbers(p.nozzle),targets:numbers(p.targets),
     nozzleDiameters:numbers(p.nozzleDiameters),
     flags:Array.isArray(p.flags)?p.flags.filter(v=>v==="POSSIBLE_STALL"||v==="FIRMWARE_ERROR").slice(0,2):[],
+    warnings:Array.isArray(p.warnings)?p.warnings.slice(0,32).map(clean):[],
+    notices:Array.isArray(p.notices)?p.notices.slice(0,32).map(clean):[],
+    mappingId:clean(p.mappingId)||null,
     errors:Array.isArray(p.errors)?p.errors.slice(0,32).map(clean):[],
     slots:Array.isArray(p.slots)?p.slots.slice(0,16).filter(Boolean).map(t=>({
       id:clean(t.id),

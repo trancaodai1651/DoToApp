@@ -8,7 +8,7 @@ export function checkAccess(printer,request,user){
   if(request.bedLevel===true)required.push('bedLevel')
   if(user&&required.some(op=>!allowed(user,p,op)))throw Error('DENIED')
   if(required.some(op=>p.capabilities?.[op]!=='supported'))throw Error('UNVERIFIED')
-  if(!Number.isSafeInteger(p.at)||!p.at||p.stale||p.errors?.length||p.state!=='IDLE')throw Error('BAD_STATE')
+  if(!Number.isSafeInteger(p.at)||!p.at||p.stale||p.errors?.length||p.warnings?.length||p.notices?.length||p.state!=='IDLE')throw Error('BAD_STATE')
   return p
 }
 

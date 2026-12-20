@@ -1,4 +1,8 @@
 import {test} from 'node:test'
+import {PNG} from 'pngjs'
+import {bambuPlateSource} from '../connectors/lan.js'
+import {screenSnapshot} from '../modules/printers/screen.js'
+import {sanitize} from '../modules/printers/service.js'
 import assert from 'node:assert/strict'
 import {deflateRawSync,crc32} from 'node:zlib'
 import {parsePrinterCsv} from '../dashboard/printer-import.js'
@@ -272,7 +276,7 @@ test('CommandBroker, validateCommand safety bounds, rules and spool validators',
   assert.equal(done.ok,true)
   assert.equal(done.latencyMs,18)
 
-  const printing={state:'PRINTING',objects:Array.from({length:16},(_,i)=>({id:String(i+1),name:'#'+(i+1)})),skippedObjects:['1']}
+  const printing={state:'PRINTING',job:'lab',mappingId:'map',mappingVerified:true,objects:Array.from({length:16},(_,i)=>({id:String(i+1),name:'#'+(i+1)})),skippedObjects:['1']}
   assert.deepEqual(validateCommand(printing,'setTemp',{nozzle:235,bed:75}),{nozzle:235,bed:75,tool:0})
   assert.throws(()=>validateCommand(printing,'setTemp',{nozzle:450}),/INVALID_TEMP/)
   assert.throws(()=>validateCommand(printing,'jog',{axis:'X',delta:10}),/BAD_STATE/)
@@ -280,7 +284,7 @@ test('CommandBroker, validateCommand safety bounds, rules and spool validators',
   assert.throws(()=>validateCommand({state:'IDLE'},'startPrint',{file:'ok.3mf',bedChecked:false}),/BED_CHECK_REQUIRED/)
   assert.deepEqual(validateCommand({state:'IDLE'},'startPrint',{file:'ok.3mf',bedChecked:true,bedLevel:true}),{file:'ok.3mf',bedLevel:true,plate:1})
   assert.throws(()=>validateCommand(printing,'skipObjects',{objects:Array.from({length:15},(_,i)=>String(i+2))}),/INVALID_MAPPING/)
-  assert.deepEqual(validateCommand(printing,'skipObjects',{objects:['2','3']}),{objects:['2','3']})
+  assert.deepEqual(validateCommand(printing,'skipObjects',{objects:['2','3'],job:'lab',mappingId:'map'}),{objects:['2','3'],job:'lab',mappingId:'map'})
 
   assert.equal(validateRulesInput({filamentRunout:'auto_pause'}).filamentRunout,'AUTO_PAUSE')
   assert.throws(()=>validateRulesInput({filamentRunout:'HACK'}),/INVALID_RULES/)
@@ -418,4 +422,64 @@ test('Edge will not start after file corruption, wrong printer, expiry or a stat
   await assert.rejects(printModel(cfg,connector,params,()=>true),/BAD_STATE/)
   assert.equal(calls,3)
   assert.equal(started,0)
+})
+
+test('Bambu pick map uses instance IDs even with identical names and conflicting bounding boxes',()=>{
+  const png=new PNG({width:4,height:4})
+  png.data.fill(0)
+  for(const [index,id] of [[0,706],[15,811]]){
+    png.data.writeUIntLE(id,index*4,3)
+    png.data[index*4+3]=255
+  }
+  const files={'Metadata/slice_info.config':'<plate><metadata key="index" value="2"/><object name="part" identify_id="706"/><object name="part" identify_id="811"/></plate>',
+    'Metadata/plate_2.json':JSON.stringify({bbox_objects:[{id:9,name:'part',bbox:[0,0,40,40]}]}),
+    'Metadata/pick_2.png':PNG.sync.write(png),'Metadata/pick_1.png':PNG.sync.write(png)}
+  const zip=buildMinimalZip(files)
+  assert.equal(parsePlateArchive(zip,1).mappingVerified,false)
+  assert.equal(parsePlateArchive(zip,null).mappingVerified,false)
+  const plate=parsePlateArchive(zip,2)
+  assert.equal(plate.mappingVerified,true)
+  assert.deepEqual(plate.objects.map(o=>[o.id,o.x,o.y]),[['706',0,0.75],['811',0.75,0]])
+  delete files['Metadata/pick_2.png']
+  assert.equal(parsePlateArchive(buildMinimalZip(files),2).mappingVerified,false)
+  const src=bambuPlateSource({gcode_file:'Metadata/plate_2.gcode',url:'ftp:///sdcard/cache/test.gcode.3mf'})
+  assert.equal(src.plate,2)
+  assert.deepEqual(src.files,['cache/test.gcode.3mf'])
+  assert.equal(bambuPlateSource({plate_idx:1,param:'Metadata/plate_2.gcode'}).files.length,0)
+  const point=sanitize(normalize({id:'lab',model:'A1'},{_plateObjects:plate.objects,_mappingVerified:true,_mappingId:'test',
+    gcode_state:'RUNNING',subtask_name:'demo'},Date.now()))
+  const params={objects:['706'],job:'demo',mappingId:'test'}
+  assert.deepEqual(validateCommand(point,'skipObjects',params),params)
+  for(const patch of [{mappingId:'old'},{job:'other'},{objects:['part']},{objects:['706','811']},{objects:['706','706']}]){
+    assert.throws(()=>validateCommand(point,'skipObjects',{...params,...patch}),/INVALID_MAPPING/)
+  }
+  for(const patch of [{mappingVerified:false},{stale:true},{skippedObjects:['706']}]){
+    assert.throws(()=>validateCommand({...point,...patch},'skipObjects',params),/INVALID_MAPPING/)
+  }
+})
+
+test('HMS separates notifications, warnings, faults, print_error and actual failed state',()=>{
+  const sample=(fields)=>sanitize(normalize({model:'A1',id:'lab'},{gcode_state:'RUNNING',...fields},Date.now()))
+  const p=sample({hms:[{attr:1,code:196609},{attr:2,code:131073},{code:0}]})
+  assert.deepEqual(p.notices,['HMS_00000001_00030001'])
+  assert.deepEqual(p.warnings,['HMS_00000002_00020001'])
+  assert.deepEqual(deriveAlertsFromPoint(p).map(a=>a.severity),['WARN'])
+  const fault=sample({print_error:16,hms:[{attr:3,code:65585}]})
+  assert.deepEqual(fault.errors,['PRINT_00000010','HMS_00000003_00010031'])
+  assert.equal(deriveAlertsFromPoint(fault)[0].severity,'CRITICAL')
+  assert.equal(deriveAlertsFromPoint(sample({gcode_state:'FAILED'}))[0].severity,'CRITICAL')
+  assert.equal(deriveAlertsFromPoint(sample({print_error:0,hms:[]})).length,0)
+})
+
+test('Ember feed keeps zero progress, omits LAN, flags faults and expires stale samples',()=>{
+  const now=Date.now()
+  const point={at:now,percent:0,state:'PRINTING',job:'private'}
+  const farm={devices:new Map([['a',{id:'a',name:'Lab',serial:'private'}]]),samples:new Map([['a',point]])}
+  const row=()=>screenSnapshot(farm,now).printers[0]
+  assert.deepEqual(row(),{name:'Lab',state:'PRINTING',percent:0,warning:false})
+  point.errors=['oops']
+  assert.equal(row().state,'FAILED')
+  point.at-=46000
+  assert.equal(row().state,'OFFLINE')
+  assert.equal(row().percent,null)
 })

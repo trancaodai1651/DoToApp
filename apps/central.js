@@ -1,3 +1,5 @@
+import {screenSnapshot} from '../modules/printers/screen.js'
+import {desktop,vendor} from '../modules/slicer/desktop.js'
 import {LibraryController} from '../modules/slicer/controller.js'
 import {GatewayHealth} from '../modules/printers/gateway.js'
 import {ProbeBroker} from '../modules/printers/probe.js'
@@ -43,7 +45,7 @@ const startedAt=Date.now()
 await farm.init()
 const auth=new Access(cfg.users)
 auth.applyOverrides(await accounts.list())
-const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/orca-preview.js','orca-preview.js','text/javascript'],['/orca-viewport.js','orca-viewport.js','text/javascript'],['/orca-mesh-worker.js','orca-mesh-worker.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
+const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/orca-desktop.js','orca-desktop.js','text/javascript'],['/orca-preview.js','orca-preview.js','text/javascript'],['/orca-viewport.js','orca-viewport.js','text/javascript'],['/orca-mesh-worker.js','orca-mesh-worker.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const canOperate=user=>['Super Admin','Admin','Operator'].includes(user.role)
 const hasProductionAccess=user=>user.role==='Super Admin'&&user.production!==false
 const hasCameraAccess=user=>user.role==='Super Admin'?user.camera!==false:user.camera===true
@@ -53,8 +55,10 @@ const safeErr=(err,fallback)=>{
   return typeof err?.message==='string'&&/^[A-Z0-9_]{2,40}$/.test(err.message)?err.message:fallback
 }
 
+const studio=desktop({auth,canOperate,files:library.files})
 const privateServer=createServer(safe(async(req,res)=>{
   if(req.method!=='POST'||!same(req.headers.authorization,'Bearer '+cfg.key))return send(res,403,{})
+  if(req.url==='/screen-status')return send(res,200,screenSnapshot(farm))
   if(req.url==='/print-file'){
     const data=library.take((await body(req)).key)
     return data?send(res,200,data,'application/octet-stream'):send(res,404,{})
@@ -99,6 +103,7 @@ const app=createServer(safe(async(req,res)=>{
     try{await pool.query('SELECT 1');return send(res,200,{ok:true})}catch{return send(res,503,{ok:false})}
   }
   if(get&&(path==='/OrcaSlicer'||path==='/OrcaSlicer/'))return send(res,200,...assets.get('/'))
+  if(get&&path.startsWith('/novnc/'))return vendor(path,res)
   if(get&&assets.has(path))return send(res,200,...assets.get(path))
   const media=path==='/api/models/files'?'application/octet-stream':'application/json'
   if(!get&&(req.method!=='POST'||req.headers.origin!==cfg.origin||req.headers['content-type']!==media))return send(res,403,{})
@@ -114,6 +119,7 @@ const app=createServer(safe(async(req,res)=>{
   const user=auth.get(req)
   if(!user)return send(res,401,{})
   if(!auth.permit('api:'+user.name,900))return send(res,429,{})
+  if(path.startsWith('/api/desktop/'))return studio.route(req,res,path,parsedUrl.searchParams)
   if(!get&&path==='/api/logout'){
     auth.tokens.delete(auth.key(req))
     res.setHeader('Set-Cookie','__Host-farm='+cookie+'0')
@@ -571,6 +577,7 @@ const app=createServer(safe(async(req,res)=>{
 
 app.on('upgrade',(req,socket,head)=>{
   const user=auth.get(req)
+  if(req.url==='/ws/orca'&&req.headers.origin===cfg.origin&&user&&auth.permit('desktop:'+user.name,20))return studio.upgrade(req,socket,head)
   if(req.url!=='/ws/'||req.headers.origin!==cfg.origin||!user||!auth.permit('ws:'+user.name,30)||sockets.clients.size>=100)return socket.destroy()
   sockets.handleUpgrade(req,socket,head,ws=>{
     ws.on('error',()=>ws.terminate())
