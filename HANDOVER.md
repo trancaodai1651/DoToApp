@@ -8,7 +8,7 @@ Windows đã mở ZIP beta.3 và thấy đồng thời thanh menu DoToPrintFarm 
 
 Gateway 02 hỗ trợ IPv4 forwarding và Windows thấy Gateway online qua Tailscale. Chủ dự án duyệt đúng ba tuyến `/32` của máy in đã đăng ký. Thay đổi quảng bá tuyến cần sudo tương tác trên 02 và cần duyệt các tuyến trong Tailscale nếu tailnet chưa tự duyệt. Không lưu IP, định danh máy hoặc thông tin xác thực vào kho mã.
 
-Đã xác nhận Gateway 02 quảng bá đúng ba tuyến đã duyệt. Windows nhận cả ba và chọn giao diện Tailscale cho tuyến `/32` tới Creator 5 Pro 02. Kết nối TCP 8898 từ Windows thành công. Đã tải lại ZIP beta.3 từ GitHub Releases, đối chiếu SHA-256 và chạy smoke test. OrcaSlicer đi kèm bản ZIP đã nạp model Creator 5 Pro 0.4 mm trong profile Windows mặc định của DoToPrintFarm. Còn bước xác thực Flashforge và lưu preset riêng của máy.
+Đã xác nhận Gateway 02 quảng bá đúng ba tuyến đã duyệt. Windows nhận cả ba và chọn giao diện Tailscale cho tuyến `/32` tới Creator 5 Pro 02. Kết nối TCP 8898 từ Windows thành công. Đã tải lại ZIP beta.3 từ GitHub Releases, đối chiếu SHA-256 và chạy smoke test. OrcaSlicer đi kèm bản ZIP đã nạp model Creator 5 Pro 0.4 mm trong profile Windows mặc định của DoToPrintFarm. Hộp thoại Physical Printer đã có tên preset, host Flashforge, địa chỉ và số sê-ri lấy từ máy đăng ký. Check Code còn trống. Chưa chạy Test xác thực và chưa lưu preset vật lý để tránh dùng nhầm chế độ Flashforge Serial.
 
 ## DoToPrintFarm Windows 0.1.0-beta.1
 
