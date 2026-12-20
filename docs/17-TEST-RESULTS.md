@@ -4,6 +4,8 @@
 
 - Bốn ca Ember và render Pillow 480 × 320 với dữ liệu giả lập xác nhận thời gian còn lại, nhiệt độ, màu, phần đánh dấu khay AMS hoặc đầu đang dùng và thông báo khay Creator được báo. Dòng số giây chuyển đã bỏ khỏi LCD.
 - Node 24.16.0 cùng TEST_DB PostgreSQL 17.12 đạt 58/58. Bao gồm kiểm tra MQTT cập nhật một phần, AMS nhiều bộ, HT, cuộn ngoài, khay chưa xác định, ID khay Creator ngoài thứ tự, số thứ tự đầu Snapmaker và loại dữ liệu cũ. Bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+- Bản `f0b2022` đạt CI. Kiểm tra ảnh với 25 ô AMS và cuộn ngoài trong lab. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50587116929)
+- Gateway đọc snapshot thật có ba máy đang in cùng ETA, nhiệt độ bàn và đầu in. Một máy Bambu có màu và khay AMS đang cấp. Hai máy nhiều đầu có màu vật liệu. Một Creator có chỉ báo khay. Không có đầu đang in được xác nhận trong lần đọc này. Central và container Gateway cùng bản. Hồ sơ Gateway chờ đối chiếu do hàng chờ còn một bản ghi ở thời điểm xác nhận.
 
 ## Ember · Theme theo từng máy
 

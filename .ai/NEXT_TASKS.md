@@ -2,7 +2,7 @@
 
 ## Ember · Nghiệm thu telemetry
 
-Sau khi CI và ứng dụng kích hoạt cùng bản ở 01 và 02, chạy trình cài theme mới trên hai host. Xác nhận bộ làm mới, renderer và dữ liệu máy đang in khi có. Creator cần firmware báo đầu đang đùn để tô viền một đầu chính xác.
+Xác nhận hồ sơ Gateway 02 theo container khỏe `f0b2022`, sau đó cài theme bằng sudo trên từng host. Kiểm tra bộ làm mới, renderer và khung LCD. Creator cần firmware báo đầu đang đùn để tô viền một đầu chính xác.
 
 ## Ember · Nghiệm thu theme trên 01 và 02
 

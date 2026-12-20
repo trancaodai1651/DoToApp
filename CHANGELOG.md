@@ -4,6 +4,8 @@
 
 Thêm thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu từng đầu, màu khay AMS và đánh dấu nguồn nhựa đang dùng theo dữ liệu máy. Creator hiện riêng khay do firmware báo khi chưa xác nhận đầu đang đùn. Bỏ số giây chuyển khỏi LCD và giữ điều chỉnh trong Ember.
 
+Bản `f0b2022` qua CI và chạy trên Central 01 và container Gateway 02. Hồ sơ kích hoạt Gateway và bước cài theme trên host chờ sudo.
+
 ## Ember · DoTo Print Farm
 
 Mỗi máy in có một màn hình với vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Tuỳ chỉnh 3–120 giây mỗi máy ngay trên Ember, mặc định 8 giây và lưu riêng cho từng LCD. Trình cài nâng cấp preset Ember cũ và sao lưu tệp trước khi ghi.

@@ -4,6 +4,8 @@
 
 Bản theme mới hiển thị thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu đầu in hoặc màu từng khay AMS. Hiển thị nguồn đang dùng theo dữ liệu xác nhận và khay máy báo riêng đối với Creator. Kiểm thử lab đạt 58/58 Node, 4 ca Python, bootstrap và rollback mô phỏng. Chủ dự án đã duyệt triển khai cả hai máy sau CI, gồm cài lại Ember trên host.
 
+`f0b2022` qua CI, Central kích hoạt và Gateway chạy container khỏe cùng bản. Đã đọc snapshot thật thấy ETA, nhiệt độ, màu và khay AMS đang cấp. Chờ bước sudo để xác nhận hồ sơ Gateway và cài theme trên từng host. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50587116929)
+
 ## Ember · Mỗi máy in một màn hình
 
 Theme mới có vòng tiến độ, trạng thái, cảnh báo và đồng hồ. Lưu thời gian chuyển riêng theo LCD trong Ember. Đã kiểm tra Python, render Pillow, Chrome với API giả lập, hồi quy Node 24, bootstrap và rollback mô phỏng. Bản `34e1885` đã qua CI và kích hoạt cả 01 lẫn 02. Theme đã cài trên cả hai host, các dịch vụ Ember hoạt động và render 480 × 320 đạt. Chưa xem trực tiếp LCD. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50585511115)

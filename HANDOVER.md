@@ -8,6 +8,8 @@ Bambu ghép báo cáo khay theo ID bộ và vị trí, giữ danh sách khay khi
 
 Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58, bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt. Bốn ca Ember và render Pillow với dữ liệu giả lập đạt. Chủ dự án đã duyệt triển khai 01 và 02 sau khi CI đạt, gồm bước cài Ember bằng sudo trên mỗi host.
 
+`f0b2022` đã qua CI và kích hoạt trên Central 01. Gateway 02 chạy container cùng bản và khỏe. Lúc kích hoạt hồ sơ còn một bản ghi chờ, nên cần đối chiếu hồ sơ và cài Ember bằng sudo. Snapshot trên máy thật có ETA, nhiệt độ bàn và đầu in cho ba máy đang in. Bambu báo được màu AMS và khay đang cấp. Hai máy nhiều đầu có màu vật liệu. Một Creator có chỉ báo khay, chưa có đầu đang đùn được xác nhận. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50587116929)
+
 ## Ember · DoTo Print Farm theo từng máy in
 
 Theme LCD 480 × 320 dùng nền than và điểm nhấn hổ phách. Mỗi màn hình hiển thị một máy, tiến độ, trạng thái, cảnh báo và đồng hồ. Vòng chuyển theo tên máy, mặc định 8 giây và chỉnh riêng từng LCD từ 3 đến 120 giây trong thẻ theme. Snapshot vẫn cập nhật mỗi 10 giây. Giữ cấu hình theme và chế độ chiếu console hiện có khi nâng cấp.
