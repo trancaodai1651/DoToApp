@@ -5,6 +5,7 @@
 - Windows thật đã mở tab Device của OrcaSlicer 2.5.4 với trang giám sát mới trong hồ sơ thử riêng. Creator 5 Pro 02 trả trạng thái đã xác thực, tiến độ và nhiệt độ qua API LAN. Camera thật đã hiển thị bàn in trong Device qua tuyến Tailscale của Gateway 02 sau khi các lần kết nối LAN ban đầu bị reset. Đối chiếu ba ảnh JPEG liên tiếp cho thấy ba khung hình khác nhau.
 - Hai ca thiết bị mô phỏng xác nhận chỉ gán URL cho preset hợp lệ, giữ cấu hình gửi bản cắt, phục hồi khi mở lại, đọc trạng thái và hiển thị JPEG. Luồng dự phòng chỉ chọn camera khi model, IP và sê-ri khớp máy do phiên DoToPrintFarm cấp quyền. Nguồn camera Gateway 02 của máy đã hiện hình trên Bảng điều khiển qua phiên Super Admin thật.
 - Ubuntu WSL chạy `npm test` đạt 62/62 với Node 24.16.0 và TEST_DB PostgreSQL 18.3. `bash tests/bootstrap.sh` đạt với PowerShell 7.6.9. [CI phát hành Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50649777587)
+- CI Windows đạt ca khởi động bản portable và bản cài đặt, gán URL Device trong hồ sơ thử và làm mới URL khi khởi động lại. Đã kiểm tra digest SHA-256 của Setup x64 và ZIP x64 trên GitHub Release khớp tệp SHA256SUMS. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-windows-v0.2.0-beta.6)
 
 ## Tab Device trên Creator 5 Pro
 

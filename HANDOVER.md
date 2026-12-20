@@ -8,7 +8,7 @@ Camera ưu tiên MJPEG/snapshot qua tuyến LAN. Khi luồng LAN không có ản
 
 Windows thực đã hiển thị trạng thái, tiến độ, thời gian còn lại, nhiệt độ và ảnh camera của Creator 5 Pro 02 trong WebView **Device** của OrcaSlicer đi kèm, mở độc lập với hồ sơ nghiệm thu. Ba ảnh JPEG liên tiếp khác nhau. Đã đối chiếu nguồn camera Gateway 02 trên Bảng điều khiển bằng phiên Super Admin của chủ máy. Việc chuyển nguồn trong tab Device đã qua kiểm thử mô phỏng. [CI phát hành Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50649777587)
 
-Tag `desktop-windows-v*` phát hành bộ cài và ZIP Windows sau khi job Windows đạt. Lượt đóng gói đa nền tảng đầu tiên được hủy khi job macOS Intel kéo dài.
+Tag `desktop-windows-v*` phát hành bộ cài và ZIP Windows sau khi job Windows đạt. Lượt đóng gói đa nền tảng đầu tiên được hủy khi job macOS Intel kéo dài. GitHub đã phát hành Setup và ZIP của beta.6. Hai digest khớp tệp SHA256SUMS đi kèm. [Bộ cài Windows](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-windows-v0.2.0-beta.6)
 
 ## OrcaSlicer trong bộ cài desktop và Kho mẫu trên web
 
