@@ -6,6 +6,8 @@ import {randomUUID} from 'node:crypto'
 import {prepareFile,digest} from '../modules/slicer/files.js'
 import {printOptions} from '../modules/slicer/print.js'
 import {LibraryController} from '../modules/slicer/controller.js'
+import {geometryPackage} from '../modules/slicer/geometry.js'
+import {readToolpath} from '../dashboard/orca-preview.js'
 import {Flashforge,Snapmaker,Bambu} from '../connectors/lan.js'
 import {canUpload,upload,printModel} from '../connectors/library.js'
 import {normalizeModelInput,previewSlice} from '../modules/workflow/models.js'
@@ -15,7 +17,7 @@ import {validateRulesInput,validateSpoolInput} from '../modules/workflow/control
 import {ProbeBroker} from '../modules/printers/probe.js'
 import {CommandBroker} from '../modules/printers/commands.js'
 import {validateCommand} from '../modules/printers/validate-command.js'
-import {parsePlateArchive,parseFtpsList} from '../modules/printers/bambu-ftps.js'
+import {extractZipEntries,parsePlateArchive,parseFtpsList} from '../modules/printers/bambu-ftps.js'
 import {normalize} from '../modules/printers/model.js'
 
 test('model normalization and slicer policy preview enforce safe filenames and parameters',()=>{
@@ -129,6 +131,40 @@ function buildMinimalZip(files){
   eocd.writeUInt32LE(offset,16)
   return Buffer.concat([...localParts,cdBuf,eocd])
 }
+
+test('geometry-only 3MF keeps mesh parts and placements, drops project settings, and rejects multiple plates',()=>{
+  const parts={
+    '3D/3dmodel.model':'<model><metadata name="Application">BambuStudio</metadata><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 30 0"/></build></model>',
+    '3D/_rels/3dmodel.model.rels':'<Relationships><Relationship Target="/3D/Objects/object.model"/></Relationships>',
+    '3D/Objects/object.model':'<model><triangle v1="0" v2="1" v3="2" paint_color="3"/></model>',
+    'Metadata/project_settings.config':'{"filament_type":["PETG"]}',
+    'Metadata/model_settings.config':'<config><plate/></config>'
+  }
+  const output=geometryPackage(buildMinimalZip(parts))
+  const entries=extractZipEntries(output,()=>true,1024*1024,true)
+  assert.equal(prepareFile('output.3mf',output,{}).kind,'source')
+  assert.deepEqual([...entries.keys()],['[Content_Types].xml','_rels/.rels','3D/3dmodel.model','3D/_rels/3dmodel.model.rels','3D/Objects/object.model'])
+  assert.match(entries.get('3D/_rels/3dmodel.model.rels').toString(),/Target="\/3D\/Objects\/object.model"/)
+  assert.match(entries.get('3D/3dmodel.model').toString(),/20 30 0/)
+  assert.doesNotMatch(entries.get('3D/3dmodel.model').toString(),/BambuStudio/)
+  assert.doesNotMatch(entries.get('3D/Objects/object.model').toString(),/paint_color/)
+  parts['Metadata/model_settings.config']='<config><plate/><plate id="2"/></config>'
+  assert.throws(()=>geometryPackage(buildMinimalZip(parts)),{message:'MULTI_PLATE'})
+})
+
+test('Orca layer preview includes extrusion and arcs and ignores retractions and travel',()=>{
+  const input=new TextEncoder().encode([
+    'G90','M83','; CHANGE_LAYER','G0 Z0.2','G1 X10 E1','G1 X30','G1 E-1',
+    '; CHANGE_LAYER','G0 Z0.4','G3 X40 I5 J0 E1','; total estimated time: 45s','; total filament used [g] = 1.25'
+  ].join('\n'))
+  const preview=readToolpath(input)
+  assert.equal(preview.layers.length,2)
+  assert.deepEqual(preview.layers[0],{z:0.2,start:0,end:2})
+  assert.equal(preview.layers[1].start,2)
+  assert.ok(preview.layers[1].end>4)
+  assert.equal(preview.time,'45s')
+  assert.equal(preview.grams,1.25)
+})
 
 test('Bambu .3mf 16-object plate archive parser and FTPS listing parser',()=>{
   const objXml=Array.from({length:16},(_,i)=>`<object identify_id="${100+i}" name="part_${i+1}" skipped="false"/>`).join('\n')

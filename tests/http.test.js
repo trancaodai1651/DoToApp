@@ -243,6 +243,10 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   const attachment=await fetch(download,{headers:privileged})
   assert.match(attachment.headers.get('content-disposition'),/^attachment/)
   assert.equal(await attachment.text(),gcode)
+  const assetPreview=url+'/api/models/preview?'+new URLSearchParams({id:asset.id,modelId:mId,kind:'ready'})
+  assert.equal((await fetch(assetPreview,{headers})).status,403)
+  assert.equal((await fetch(assetPreview,{headers:privileged})).headers.get('content-type'),'application/octet-stream')
+  assert.equal((await fetch(assetPreview.replace('kind=ready','kind=source'),{headers:privileged})).status,400)
   const importUrl=url+'/api/models/files?'+new URLSearchParams({name:'Mẫu khối.stl',title:'Imported STL',sourceOnly:'1'})
   const binaryHeaders={...privileged,'Content-Type':'application/octet-stream'}
   assert.equal((await fetch(importUrl,{method:'POST',headers:binaryHeaders,body:'bad stl'})).status,400)
@@ -254,6 +258,8 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.equal(saved.model.fileName,'Mẫu khối.stl')
   assert.equal(saved.file.modelId,saved.model.id)
   assert.equal(saved.file.kind,'source')
+  const sourcePreview=url+'/api/models/preview?'+new URLSearchParams({id:saved.file.id,modelId:saved.model.id,kind:'source'})
+  assert.equal(await (await fetch(sourcePreview,{headers:privileged})).text(),'solid test\nfacet normal 0 0 0\n')
   assert.equal((await post(url+'/api/models/delete',privileged,{id:saved.model.id})).status,200)
   const blocked=await fetch(importUrl.replace(encodeURIComponent('Mẫu khối.stl').replace('%20','+'),'print.gcode'),{
     method:'POST',headers:binaryHeaders,body:gcode})

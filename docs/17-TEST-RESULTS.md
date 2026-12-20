@@ -1,5 +1,16 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
+
+| Môi trường | Kết quả |
+|---|---|
+| Windows, Node 24.16.0 và PostgreSQL 17 qua TEST_DB riêng | `npm test` đạt 46/46. Kiểm tra 3MF bỏ cấu hình, giữ phần mô hình và phép biến đổi, từ chối nhiều bàn, xem G-code theo lớp và kiểm tra lệch thời gian heartbeat. |
+| Ubuntu WSL, Node 24.16.0 và PowerShell 7.6.9 | `bash tests/bootstrap.sh` và `bash tests/rollback.sh` đạt. Các bước triển khai trong hai bài này dùng dữ liệu lab. |
+| Chrome, OrcaSlicer CLI 2.5.4 và PostgreSQL riêng | 390 px mở STL, cắt, chọn lớp bằng bàn phím và tải G-code. 1280 px mở 3MF nhiều phần mô hình từ Kho mẫu, cắt ở chế độ chỉ lấy hình học, xem lớp và mở lại bản đã lưu. Yêu cầu preview ẩn danh trả 401. Không ghi nhận lỗi JavaScript hoặc CSP. |
+| Production trước cập nhật | Dashboard có Central `c4d7fee` và Edge `c4d7fee`, hàng chờ SQLite 0. OrcaSlicer liệt kê năm preset. Tệp 3MF đang mở có lỗi cắt ở bản cũ. |
+
+Không phát lệnh máy in. WebGL 2 cần trình duyệt và GPU hỗ trợ. Khung nhìn giới hạn 400.000 mặt lưới và khoảng một triệu đoạn G-code. Lượt kiểm production sau nâng cấp được ghi riêng khi có kết quả.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.

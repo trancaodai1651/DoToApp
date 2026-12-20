@@ -1,5 +1,12 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Không gian làm việc OrcaSlicer trên web
+
+- Thêm bàn in 3D với STL/3MF từ Kho mẫu hoặc máy tính, chế độ Chuẩn bị, góc nhìn từ trên và điều khiển xoay, phóng to, thu nhỏ.
+- Nhóm preset theo dòng máy, hiển thị nhựa, béc, chiều cao lớp và kích thước bàn từ preset đã duyệt.
+- Sau khi cắt, mở Xem lớp in với thanh chọn lớp, đường đùn và số liệu có trong G-code. Các bản đã cắt trong Kho mẫu cũng mở được ở chế độ này.
+- Thêm tùy chọn dùng hình học 3MF với preset đã duyệt, sửa xử lý lệch thời gian heartbeat nhỏ và hiển thị lỗi vùng in hoặc hết thời gian.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.

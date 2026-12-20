@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 20/12/2026 · Bàn in 3D trên OrcaSlicer
+
+Dashboard xác nhận Central 01 và Gateway 02 cùng chạy `c4d7fee` trước lượt nâng cấp. Gateway đồng bộ, hàng chờ SQLite bằng 0. Trang OrcaSlicer hiển thị năm preset đã duyệt. Tệp 3MF người dùng đang mở từng báo lỗi cắt lớp. Chủ dự án duyệt cập nhật cả hai máy sau khi CI đạt.
+
+Bản mới có **Chuẩn bị**, khung nhìn STL/3MF, preset theo dòng máy và **Xem lớp in** từ G-code thật. 3MF có tùy chọn cắt lại chỉ dùng hình học, bảo toàn liên kết các phần mô hình và dùng preset đã chọn. Tệp nhiều bàn bị từ chối ở chế độ này. Mã lỗi worker cho biết quá thời gian hoặc mẫu nằm ngoài vùng in. Kiểm tra lệch đồng hồ nhỏ tránh báo bận sai. Xem [README](modules/slicer/README.md) và [kết quả](docs/17-TEST-RESULTS.md).
+
+Không có migration mới. Phát hành bằng bộ tự cập nhật đã có trên 01/02, kiểm CI đúng SHA trước khi kích hoạt và theo dõi sao lưu của công cụ. Tách thử nghiệm bằng TEST_DB khỏi xác minh trên production. Không điều khiển máy in.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.

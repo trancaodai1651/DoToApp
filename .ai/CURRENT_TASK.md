@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
+
+Đã kiểm tra hai phiên bản đang chạy và xác nhận cùng `c4d7fee` trước bản mới. Hoàn thành workspace **Chuẩn bị → Xem lớp in**, mở mô hình từ Kho mẫu, chọn preset, cắt và lưu kết quả. Thêm chế độ chỉ lấy hình học và sửa thời gian heartbeat khiến worker bị đánh giá bận sai. Kiểm thử Node 24.16.0 với PostgreSQL riêng đạt 46/46. Bootstrap và rollback Ubuntu với Node 24.16.0, PowerShell 7.6.9 đạt. Xem kết quả phát hành và đối chiếu production mới nhất trong HANDOVER.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.

@@ -5,6 +5,7 @@ import {publicProfile} from './orca.js'
 import {ModelLibrary} from '../workflow/models.js'
 import {selectWorker} from './policy.js'
 import {printOptions,checkAccess} from './print.js'
+import {extractZipEntries} from '../printers/bambu-ftps.js'
 
 async function workerStatus(url){
   if(!url)return null
@@ -46,12 +47,18 @@ export class LibraryController{
       const file=await this.files.get(input.id,input.modelId,'source')
       if(!selectWorker([worker],{bytes:file.bytes,engine:'orca'},Date.now()))throw Error('WORKER_BUSY')
       const ext=file.name.split('.').at(-1).toLowerCase()
-      const res=await fetch(new URL('/slice/'+profile.id+'/'+ext,this.url),{method:'POST',body:file.data,redirect:'error',signal:AbortSignal.timeout(260000)})
-      if(!res.ok)throw Error('SLICE_FAILED')
+      const geometryOnly=ext==='3mf'&&input.geometryOnly===true
+      const res=await fetch(new URL('/slice/'+profile.id+'/'+ext+(geometryOnly?'?geometry=1':''),this.url),{method:'POST',body:file.data,redirect:'error',signal:AbortSignal.timeout(260000)})
+      if(!res.ok){
+        const error=(await res.json().catch(()=>null))?.error
+        throw Error(['WORKER_BUSY','INVALID_FILE_SIZE','MULTI_PLATE','INVALID_3MF','NO_GCODE','SLICE_TIMEOUT','SLICE_EMPTY_PLATE'].includes(error)?error:'SLICE_FAILED')
+      }
       const data=await body(res.body,MAX_BYTES,true)
       const result=prepareFile(file.name.replace(/\.[^.]+$/,'').slice(0,60).replace(/\.+$/,'')+'-'+profile.id.slice(0,24)+'.gcode.3mf',data,profile,'ready')
       result.settings.sourceId=file.id
       result.settings.profile=profile.id
+      if(profile.bed)result.settings.bed=profile.bed
+      if(geometryOnly)result.settings.geometryOnly=true
       return await this.files.save(input.modelId,result,user.name)
     }finally{this.slicing=false}
   }
@@ -121,6 +128,17 @@ export class LibraryController{
       const file=await this.files.get(query.id,query.modelId,'ready')
       res.setHeader('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.name).replace(/['()]/g,c=>'%'+c.charCodeAt(0).toString(16)))
       return send(res,200,file.data,'application/octet-stream')
+    }
+    if(req.method==='GET'&&path==='preview'){
+      if(!['source','ready'].includes(query.kind))throw Error('INVALID_FILE')
+      if(this.previewing)return send(res,429,{error:'PREVIEW_BUSY'})
+      this.previewing=true
+      try{
+        const file=await this.files.get(query.id,query.modelId,query.kind)
+        const data=file.settings.packaged?extractZipEntries(file.data,['Metadata/plate_1.gcode'],MAX_BYTES,true).get('Metadata/plate_1.gcode'):file.data
+        if(!data)throw Error('NO_GCODE')
+        return send(res,200,data,'application/octet-stream')
+      }finally{this.previewing=false}
     }
     if(req.method==='GET'&&path==='job'){
       const job=this.jobs.get(query.id)

@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## 20/12/2026 · OrcaSlicer WebGL
+
+Hai vai trò được xác minh ở `c4d7fee` trước lần nâng cấp. Chủ dự án duyệt cả 01 và 02 sau CI. Tệp STL/3MF lấy từ Kho mẫu qua tuyến preview kiểm vai trò và digest. WebGL 2 vẽ hình học nguồn và đường đùn đã cắt. Worker giữ preset được duyệt và hỗ trợ chế độ chỉ lấy hình học trong giới hạn một bàn, một vật liệu, một đầu in. Dữ liệu thử nghiệm luôn dùng TEST_DB riêng.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đã phát hành `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` lên main. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50559812610) đạt. Auto-updater trên Central 01 ghi nhận backup, build và khởi động worker OrcaSlicer, áp dụng migration và kích hoạt đúng SHA. HTTPS `/health/`, `/OrcaSlicer` và `/printer-import.js` trả 200 sau khi khởi động lại. Chưa xác minh SHA mới của Gateway 02 vì phiên dashboard phải đăng nhập lại sau khi Central khởi động. Trước cập nhật dashboard xác nhận hai vai trò cùng chạy cf6ddbd. Không phát lệnh đến máy in.

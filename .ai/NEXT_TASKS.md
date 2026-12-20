@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
+
+Đọc HANDOVER và README slicer trước khi sửa. Kiểm tra SHA cùng heartbeat sau mỗi phát hành. Xác minh tệp 3MF đang có trong Kho mẫu qua preset đúng model, xem số lớp và tệp kết quả. Nếu 3MF mang cấu hình khác, kiểm tra tùy chọn chỉ lấy hình học. Không nhập mẫu lab hoặc phát lệnh máy in trên production.
+
 ## 20/12/2026 · Kích hoạt Central cho bản OrcaSlicer và nhập CSV
 
 Đăng nhập dashboard và xác minh Gateway 02 nhận heartbeat đúng SHA `c4d7fee7b6cc6c3eb3657696d8696ecd8bef1bb2` sau lượt cập nhật cùng Central. Kiểm tra danh sách preset trên /OrcaSlicer. Chỉ thử máy thật nếu chủ dự án xác nhận. Đọc HANDOVER và .ai trước lần sửa sau.

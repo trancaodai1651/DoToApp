@@ -6,6 +6,6 @@ export function validateJob(job,profile) {
 }
 export function selectWorker(workers,job,now) {
   return workers.filter(w=>w.verified===true&&w.sandbox===true&&w.slotsUsed===0&&Number.isFinite(w.freeMiB)&&
-    w.freeMiB>=3072+Math.ceil(job.bytes/1048576)*8&&w.beat<=now&&now-w.beat<15000&&w.engines.includes(job.engine))
+    w.freeMiB>=3072+Math.ceil(job.bytes/1048576)*8&&w.beat<=now+1000&&now-w.beat<15000&&w.engines.includes(job.engine))
     .sort((a,b)=>b.freeMiB-a.freeMiB)[0]?.id??null
 }

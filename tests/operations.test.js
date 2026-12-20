@@ -46,5 +46,8 @@ test('TC23/24 limits are enforced before scheduling',()=>{
  const w={id:'lab',engines:['lab'],slotsUsed:0,freeMiB:2048,beat:1,verified:true,sandbox:true}
  assert.equal(selectWorker([w],j,100),null)
  assert.equal(selectWorker([{...w,freeMiB:8000}],j,100),'lab')
+ assert.equal(selectWorker([{...w,freeMiB:8000,beat:108}],j,100),'lab')
+ assert.equal(selectWorker([{...w,freeMiB:8000,beat:1101}],j,100),null)
+ assert.equal(selectWorker([{...w,freeMiB:8000}],j,15001),null)
  assert.equal(selectWorker([{...w,freeMiB:8000,slotsUsed:1}],j,100),null)
 })
