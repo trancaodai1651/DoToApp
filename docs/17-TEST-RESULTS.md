@@ -1,5 +1,24 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Tab Device trên Creator 5 Pro
+
+- Bản Windows cài đặt `0.2.0-beta.5`: log xác nhận OrcaSlicer mở trang HTTP gốc của máy. Qua Gateway 02, cổng 80 trả lỗi từ chối kết nối, cổng 8898 mở và HTTP gốc trên cổng này trả 404. Đã mở Bảng điều khiển trong app tới màn hình đăng nhập. Phiên này xác minh đường truyền và hành vi WebView. Xác thực API máy thật vẫn cần nút Test trong Physical Printer.
+- `npm test` đạt 60/60 với Node 24.16.0 và PostgreSQL 18.3 TEST_DB riêng. Ubuntu bootstrap đạt với PowerShell 7.6.9.
+
+## Preset Flashforge trên DoToPrintFarm Windows 0.2.0-beta.5
+
+- Máy thật. Windows xác nhận Gateway 02 online và là gateway của tuyến Tailscale đã chọn. TCP 8898 tới Creator 5 Pro 02 thành công. Xác thực với Check Code thật được hoãn theo yêu cầu chủ máy.
+- Phòng thử Windows. Nút Test của OrcaSlicer 2.5.4 đi kèm xác thực thành công với API Flashforge mô phỏng. Lưu preset ghi đủ host, sê-ri và mã thử. Sau khi thoát rồi mở lại DoToPrintFarm, tiến trình OrcaSlicer mới đọc cấu hình preset thành công và hiển thị đúng preset trong Prepare. Công cụ thao tác Windows giới hạn cú nhấp vào cửa sổ nhúng, nên bước Test và lưu dùng cửa sổ OrcaSlicer đi kèm mở độc lập với cùng hồ sơ thử.
+- Ubuntu WSL. `npm test` đạt 60/60 trên Node 24.16.0 với PostgreSQL 18.3 TEST_DB riêng. `bash tests/bootstrap.sh` đạt trên Node 24.16.0 và PowerShell 7.6.9.
+
+## Gỡ OrcaSlicer khỏi web và đóng gói desktop
+
+- Node 24.16.0 trên PostgreSQL 17.12 TEST_DB đạt 60/60. Kiểm tra mới xác nhận route cũ chuyển về Kho mẫu, dashboard không có lối vào slicer và print host cũ vẫn được kiểm thử. Ember Python 5 ca, Ubuntu bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
+- CI production đạt tại `0e56ce6`. Dashboard thực có SHA-256 trùng mã đã kiểm thử. HTTPS health đạt, route `/OrcaSlicer` trả 303 và Gateway 02 báo active, container khỏe, SQLite có hàng chờ bằng 0 tại thời điểm kích hoạt. [CI production](https://github.com/trancaodai1651/DoToApp/actions/runs/50643710737)
+- Windows cục bộ đã đóng gói ZIP và chạy smoke test. CI desktop `cfa3ff8` xác nhận đóng gói Windows Setup x64, cài đặt, khởi động và gỡ cài đặt. Hai job macOS xác nhận chữ ký ad hoc, kiểm tra CLI của OrcaSlicer, khởi động Electron và tạo DMG cho Apple Silicon và Intel. [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
+- Đã đối chiếu digest SHA-256 của cả bốn gói phát hành với tệp `SHA256SUMS.txt` tải từ GitHub. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5)
+- Windows thực xác nhận tuyến Tailscale và kết nối TCP thành công tới cổng Flashforge LAN của Creator 5 Pro 02 sau cập nhật hai máy chủ. Test xác thực bằng Check Code, nạp lại preset vật lý và chạy in thật còn chờ nghiệm thu trên thiết bị thật.
+
 ## OrcaSlicer tích hợp trong DoToPrintFarm Windows
 
 - Bản beta.3 qua build, smoke test Windows và phát hành ZIP. SHA-256 trong tệp tải xuống khớp metadata của GitHub. Windows thực mở ZIP beta.3 và hiển thị hai menu của DoToPrintFarm cùng File, Prepare, Preview, Device và Project của OrcaSlicer. Công cụ Windows chặn click từ tiến trình cửa sổ chủ xuống điều khiển thuộc tiến trình OrcaSlicer. [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50634221594)

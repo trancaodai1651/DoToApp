@@ -1,8 +1,12 @@
 # Tiếp theo
 
+## DoToPrintFarm desktop cho Windows và macOS
+
+Nghiệm thu bộ cài trên máy Mac thật. Chủ máy sẽ nhập Check Code thật của Creator 5 Pro 02 trong OrcaSlicer Windows để nghiệm thu Test và lưu preset của thiết bị thật. Ca mô phỏng Windows đã xác nhận lưu và nạp lại preset. Nghiệm thu in thật do chủ máy thực hiện.
+
 ## Windows tích hợp OrcaSlicer và LAN Gateway 02
 
-Windows đã nhận đúng ba tuyến `/32` qua Gateway 02 và kết nối TCP 8898 tới Creator 5 Pro 02. Dùng thông tin xác thực LAN của máy để hoàn tất Test Flashforge, lưu preset vật lý và xác nhận app nạp lại preset. Việc gửi lô in thật do chủ máy thực hiện.
+Windows đã nhận đúng ba tuyến `/32` qua Gateway 02 và kết nối TCP 8898 tới Creator 5 Pro 02. Kết quả kết nối TCP và nghiệm thu với máy mô phỏng được ghi riêng trong bàn giao.
 
 ## OrcaSlicer native và tổng giờ Bambu
 

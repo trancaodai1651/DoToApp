@@ -1,5 +1,23 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## OrcaSlicer trong bộ cài desktop và Kho mẫu trên web
+
+Web bỏ giao diện OrcaSlicer. Các link `/OrcaSlicer` cũ chuyển về Kho mẫu và giữ mẫu đang được mở nếu có. Kho mẫu tiếp tục quản lý STL, 3MF, bản đã cắt và in qua thao tác xác nhận. Print host OctoPrint giữ tương thích với khóa đã cấp.
+
+Central 01 và Gateway 02 cập nhật qua bộ tự triển khai sau CI cho `0e56ce6`. HTTPS trả 200 cho dashboard và health, trả 303 cho đường dẫn cũ và kiểm tra SHA-256 của dashboard trùng đúng mã đã qua CI. Gateway 02 báo active cùng SHA, container khỏe, SQLite đạt với 0 bản ghi chờ lúc kích hoạt. [CI production](https://github.com/trancaodai1651/DoToApp/actions/runs/50643710737)
+
+GitHub Releases đã phát hành bản thử nghiệm `0.2.0-beta.5` tại `cfa3ff8`, gồm OrcaSlicer 2.5.4 bản chính thức và hồ sơ riêng theo tài khoản hệ điều hành. Windows giữ cửa sổ slicer trong phần nội dung của app và có cả Setup.exe lẫn ZIP. macOS mở cửa sổ native riêng từ bundle DoToPrintFarm, có DMG cho Apple Silicon và Intel. Gói Windows chưa ký Authenticode và gói macOS chưa được Apple notarize. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5) · [Hướng dẫn desktop](docs/deployment/DESKTOP_APP.md)
+
+### Nghiệm thu kết nối và preset Flashforge trên Windows
+
+Trên bản Windows cài đặt `0.2.0-beta.5`, log xác nhận tab **Device** của OrcaSlicer mở trang HTTP gốc của Creator 5 Pro 02. Cổng 80 từ chối kết nối qua Gateway 02. Cổng API 8898 mở và `GET /` trả 404. Để xem máy, dùng **DoToPrintFarm → Bảng điều khiển → Tổng quan**. Đã mở được bảng điều khiển trong app tới màn hình đăng nhập. Giữ Check Code trong cấu hình Flashforge và dùng bảng điều khiển qua menu riêng vì OrcaSlicer có thể gắn khóa của print host vào yêu cầu của trang Device. [Mã nguồn chọn URL](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.4/src/slic3r/Utils/PrintHost.cpp#L90-L119) · [Mã nguồn WebView](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.4/src/slic3r/GUI/PrinterWebView.cpp#L273-L307)
+
+Windows đã xác nhận Gateway 02 giữ tuyến Tailscale đã duyệt tới Creator 5 Pro 02 và kết nối được TCP 8898. Chủ máy sẽ nhập Check Code trực tiếp sau. Test xác thực và gửi lô in trên máy thật còn chờ nghiệm thu.
+
+Đã đối chiếu SHA-256 của ZIP phát hành `0.2.0-beta.5`. Trong hồ sơ thử riêng, nút **Test** của OrcaSlicer 2.5.4 đi kèm báo kết nối thành công với API Flashforge mô phỏng. Công cụ thao tác Windows chặn một số cú nhấp vào cửa sổ OrcaSlicer nhúng, nên bước nhập, Test và lưu được thực hiện bằng chính OrcaSlicer đi kèm mở độc lập. Sau khi đóng và mở lại DoToPrintFarm với cùng hồ sơ thử, tiến trình OrcaSlicer mới đọc preset từ đĩa và hiển thị đúng preset trong **Prepare**. [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
+
+Khi thêm máy thật, vào **Prepare**, mở biểu tượng **Connection** cạnh **Printer** rồi chọn **Host Type → Flashforge**. Điền IP LAN, số sê-ri và Check Code vào ô **API Key / Password**. Chạy **Test** và bấm **OK** để lưu. [Mã nguồn OrcaSlicer 2.5.4](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.4/src/slic3r/Utils/Flashforge.cpp#L320-L341)
+
 ## DoToPrintFarm Windows với OrcaSlicer và LAN Gateway 02
 
 Bản Windows beta.3 `a294e4a` đã qua CI và phát hành ZIP x64, kèm OrcaSlicer chính thức 2.5.4. Giao diện native mở ở vùng nội dung của DoToPrintFarm, giữ hai menu để chuyển giữa slicer và dashboard. OrcaSlicer đọc project và lưu preset theo profile Windows của ứng dụng. Flashforge dùng host Flashforge và mã truy cập thiết bị. Bambu dùng ghép nối chính thức theo firmware. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3) · [CI Windows](https://github.com/trancaodai1651/DoToApp/actions/runs/50634221594)

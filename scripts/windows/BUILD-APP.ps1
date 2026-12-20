@@ -82,9 +82,15 @@ try {
     Write-Output $asset
 } finally {
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'
-    $resolved = (Resolve-Path -LiteralPath $work).Path
-    if ($resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
+    $resolved = (Resolve-Path -LiteralPath $work -ErrorAction SilentlyContinue).Path
+    if ($resolved -and $resolved.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and
         (Split-Path -Leaf $resolved) -match '^doto-win-[0-9a-f-]{36}$') {
-        Remove-Item -LiteralPath $resolved -Recurse -Force
+        try {
+            Remove-Item -LiteralPath $resolved -Recurse -Force -ErrorAction Stop
+        } catch {
+            if (Test-Path -LiteralPath $resolved) {
+                Write-Warning 'The temporary build directory could not be fully cleaned.'
+            }
+        }
     }
 }
