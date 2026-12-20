@@ -4,6 +4,8 @@
 
 Đã phát hành beta.3 x64 `a294e4a` qua CI. Windows thực hiển thị OrcaSlicer 2.5.4 với thanh công cụ native và hai menu DoToPrintFarm. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt đúng ba tuyến Tailscale `/32` tới các máy đã đăng ký. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3)
 
+Gateway 02 quảng bá đúng ba tuyến và Windows nhận đủ. Đã xác nhận tuyến được chọn và kết nối TCP 8898 tới Creator 5 Pro 02. Đã chạy smoke test với ZIP tải từ GitHub và nạp model hệ thống Creator 5 Pro trong profile Windows của app.
+
 ## Windows 0.1.0-beta.1
 
 Đã phát hành ZIP portable x64 từ tag `windows-v0.1.0-beta.1` tại `ee97045`, qua build và smoke test Windows. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. OrcaSlicer 2.5.4 thật qua Test và Upload. Tệp hiện đúng máy và vắng trên máy cùng model khác. OrcaSlicer mở lại có nạp preset đã lưu. HTTPS dùng kết nối trong preset trả 200. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.1)

@@ -2,7 +2,7 @@
 
 ## Windows tích hợp OrcaSlicer và LAN Gateway 02
 
-Sau khi Gateway 02 quảng bá và tailnet duyệt ba tuyến `/32`, xác nhận Windows nhận đúng tuyến và kết nối đọc qua cổng đúng hãng. Kiểm tra Test và lưu preset ngay trong OrcaSlicer tích hợp. Việc gửi lô in thật do chủ máy thực hiện.
+Windows đã nhận đúng ba tuyến `/32` qua Gateway 02 và kết nối TCP 8898 tới Creator 5 Pro 02. Dùng thông tin xác thực LAN của máy để hoàn tất Test Flashforge, lưu preset vật lý và xác nhận app nạp lại preset. Việc gửi lô in thật do chủ máy thực hiện.
 
 ## OrcaSlicer native và tổng giờ Bambu
 
