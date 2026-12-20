@@ -1,5 +1,13 @@
 # Tiếp theo
 
+## Creator 5 Pro · Tệp cần để đối chiếu 16 ID
+
+Chọn bàn 2 của dự án cài cho Creator 5 Pro, gồm 16 vật thể. Bật Exclude Objects, cắt lại bàn đã chọn và xuất tệp đã cắt. Xác nhận G-code gói thực sự chứa 16 định nghĩa vật thể và ghi lại tên tệp đúng như máy báo. Bản xuất đã nhận trước đó chỉ có G-code bàn 1 và 12 vật thể. Để kiểm chứng bỏ mẫu qua LAN vẫn cần manifest từ firmware theo đúng lô, lệnh được xác nhận và dữ liệu đọc lại, cùng phạm vi nghiệm thu được cấp quyền.
+
+## Creator 5 Pro · Bằng chứng cần cho lô đã cắt
+
+Lấy bản xuất **Export plate sliced file** của đúng bàn 2 đã gửi lên máy, hoặc lô thử mới đã bật Exclude Objects trên thiết bị được phép nghiệm thu. Kiểm tra các định nghĩa vật thể, đối chiếu vị trí và số đối tượng với màn hình máy. Để mở capability LAN cần tài liệu hãng hoặc bằng chứng thử có phép cho cả lan truyền ID theo lô, thao tác bỏ một vật thể và phản hồi đọc lại. Giữ tệp người dùng, thông tin xác thực và dữ liệu LAN ngoài Git.
+
 ## OrcaSlicer · Máy in và tệp in
 
 Đối chiếu danh sách máy và một tệp đã cắt khi người vận hành dùng phiên production. Quan sát Creator 5 Pro chuyển từ hoàn tất sang sẵn sàng sau khi người vận hành dọn bàn. Tiếp tục kiểm chứng endpoint bỏ từng vật thể đúng firmware gốc 2.0.0. Cần bằng chứng đọc được ID, trạng thái trước và sau, từ chối lô sai và phân biệt điều khiển LAN với ứng dụng hãng.

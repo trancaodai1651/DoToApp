@@ -1,8 +1,18 @@
 # Nhật ký thay đổi
 
+## Creator 5 Pro · Đối chiếu bản xuất Flash Studio
+
+Bổ sung bằng chứng bản xuất chỉ có G-code bàn 1 dù giữ ảnh bàn 2. Ghi nhận kết quả đọc LAN `/detail` và `/gcodeList` trên firmware 2.0.0. Không đổi mã hoặc bản triển khai.
+
+## Creator 5 Pro · Bổ sung bằng chứng Exclude Objects
+
+Ghi lại khác biệt giữa vùng xem trước, ID trong dự án và mốc loại trừ trong tệp đã cắt. Thêm kết quả đối chiếu LAN Creator 5 Pro và hướng dẫn lấy đúng bản xuất của lô. Không đổi mã sản phẩm.
+
 ## OrcaSlicer · Máy in và tệp in
 
 Danh sách máy DoToPrintFarm trong OrcaSlicer tự nhận máy mới theo quyền tài khoản. Chi tiết máy và OrcaSlicer dùng cùng bảng nhập tệp in riêng cho máy hoặc chia sẻ giữa các máy cùng model. Flashforge hiển thị Đang nghỉ ngay khi nhận báo cáo hoàn tất và mở in lại khi firmware báo sẵn sàng.
+
+Bản `53834b2` đã qua CI và cùng chạy trên Central 01 và Gateway 02.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 

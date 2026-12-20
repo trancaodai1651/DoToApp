@@ -1,8 +1,16 @@
 # Trạng thái triển khai
 
+## Creator 5 Pro 2.0.0 · Bản xuất bàn 1 và đối chiếu LAN
+
+Tệp đính kèm là bản cắt Flash Studio cho Creator 5 Pro. G-code và `slice_info.config` chỉ thuộc bàn 1 với 12 ID khớp dự án nguồn. Ảnh bàn 2 còn trong gói nhưng không có G-code tương ứng. G-code ghi Exclude Objects tắt. LAN `/detail` và `/gcodeList` trên firmware 2.0.0 không cung cấp danh sách vật thể. Máy đang in tệp có hậu tố bàn 5, khác tên bản gửi. Node 24 với TEST_DB đạt 55/55 và bootstrap đạt. Chỉ cập nhật tài liệu.
+
+## Creator 5 Pro 2.0.0 · Kiểm tra dữ liệu Exclude Objects
+
+Tệp nhận lại có 16 vật thể ở bàn 2, chỉ có dữ liệu hình học và xem trước, không có G-code. Dự án lưu `exclude_object=0`. Hai phép cắt thử bằng OrcaSlicer phân biệt được mốc loại trừ với dữ liệu xem trước. Một lần đọc `/detail` qua Gateway 02 trên Creator 5 Pro 2.0.0 đang in không có danh sách vật thể hay trường bàn riêng. Tài liệu LAN công khai chưa xác nhận endpoint bỏ một vật thể của firmware gốc. Node 24.16.0 với TEST_DB riêng đạt 55/55, bootstrap Ubuntu và PowerShell 7.6.9 đạt. Chỉ cập nhật bàn giao, không phát hành mã.
+
 ## OrcaSlicer · Máy in và tệp in
 
-Bản nhận diện bàn `a482d0c` đạt CI và chạy trên hai máy. Đã bổ sung danh sách máy ở OrcaSlicer, nhập tệp riêng hoặc dùng chung model, và trạng thái Đang nghỉ cho Flashforge khi hoàn tất. Node 24 với TEST_DB đạt 55/55, bootstrap, rollback mô phỏng và Chrome giả lập đạt. Không phát lệnh máy in trong đợt triển khai.
+Bản nhận diện bàn `a482d0c` và bản kế tiếp `53834b2` đều đạt CI và được kích hoạt trên hai máy. Bản đang chạy thêm danh sách máy ở OrcaSlicer, nhập tệp riêng hoặc dùng chung model và trạng thái Đang nghỉ cho Flashforge khi hoàn tất. Node 24 với TEST_DB đạt 55/55, bootstrap, rollback mô phỏng và Chrome giả lập đạt. HTTPS và SHA đã đối chiếu, Gateway SQLite OK và hàng chờ bằng 0. Chưa thử gửi lệnh đến máy thật.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 

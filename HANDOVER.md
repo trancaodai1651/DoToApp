@@ -1,6 +1,32 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Creator 5 Pro 2.0.0 · Đối chiếu bản xuất đã cắt với LAN
+
+Bản đính kèm là gói 3MF đã cắt do Flash Studio 1.7.25 tạo cho Creator 5 Pro. Gói mở được, kiểm CRC và mã kiểm tra G-code lưu trong gói đều khớp. Gói chứa duy nhất `Metadata/plate_1.gcode` và 12 `identify_id` trong `slice_info.config`. Cả 12 ID khớp bàn 1 của dự án Creator, không trùng với 16 ID của bàn 2. Gói giữ ảnh bàn 2 giống ảnh trong dự án nguồn, nhưng khai báo G-code của bàn 2 để trống. Metadata dự án lẫn G-code đều lưu `exclude_object=0`, `gcode_label_objects=0`. Không phát hiện các mốc `EXCLUDE_OBJECT_*` hoặc `M486`.
+
+Tìm trong hai thư mục tải xuống không thấy bản đã cắt Creator có 16 ID và Exclude Objects đã bật. Có một dự án khác bật tùy chọn này, nhưng cài cho Bambu Lab A1, có 16 vật thể ở bàn 3 và chưa có G-code. Khi xuất lại, mở dự án có preset Creator 5 Pro, chọn bàn 2 có 16 vật thể, bật Exclude Objects, cắt lại bàn này rồi xuất bản đã cắt. Kiểm tra đầu vào trước khi thử ghép ID với máy.
+
+Qua SSH Tailscale vào Gateway 02, đọc `/detail` và `/gcodeList` trên đúng Creator 5 Pro firmware 2.0.0. Máy đang in một tệp có hậu tố bàn 5, tên khác bản đính kèm. Danh sách lưu trên máy có 10 mục và 10 mục chi tiết, không thấy tên trùng bản gửi hoặc tên bàn 2 theo mẫu đã đối chiếu. Phản hồi đọc không lộ trường manifest, ID vật thể, vật thể đã bỏ hoặc số bàn riêng. Chưa có cặp tệp và lô khớp nhau để đối chiếu 16 ID với firmware. Không yêu cầu ảnh thu nhỏ vì chưa tìm thấy đúng tệp theo tên.
+
+Node 24.16.0 với TEST_DB PostgreSQL 17.12 riêng đạt 55/55. Bootstrap Ubuntu với pwsh 7.6.9 đạt. Chỉ cập nhật tài liệu. Gateway xác nhận vẫn ở `53834b2`. Không gửi lệnh điều khiển, tải tệp hoặc thay đổi capability.
+
+## Creator 5 Pro 2.0.0 · Kiểm tra dữ liệu Exclude Objects
+
+Tệp được gửi lại là dự án 3MF xuất từ Bambu Studio, có 6 bàn và 16 vật thể ở bàn 2. Dự án lưu `exclude_object=0` và `gcode_label_objects=0`. Gói có ảnh chọn vật thể và 16 hộp bao trong JSON xem trước bàn 2. Bộ ID của 16 hộp bao không trùng `identify_id` dùng trong sơ đồ. `slice_info.config` không có phần tử vật thể và gói không có G-code. Các kết quả chỉ áp dụng cho tệp đã nhận, chưa xác định dữ liệu của lô trên máy.
+
+Kiểm thử ngoại tuyến bằng OrcaSlicer với preset Creator 5 Pro và hai vật thể giả lập. Khi bật Exclude Objects, bản xuất có 2 định nghĩa có tên, 95 mốc bắt đầu và 95 mốc kết thúc. Khi tắt, bản xuất có 0 mốc loại trừ. Cả hai vẫn có 2 hộp bao xem trước. Flash Studio CLI cục bộ báo lỗi tải STL trong bài thử, nên kết quả so sánh đến từ OrcaSlicer.
+
+Qua Gateway 02, truy vấn chỉ đọc `/detail` trên Creator 5 Pro thật trả firmware 2.0.0 và trạng thái `printing`. Tên tệp có hậu tố bàn 5. Phản hồi chứa `printFileName` và không có trường riêng cho bàn in, danh sách vật thể hay vật thể đã bỏ qua. Quan sát này áp dụng cho mẫu telemetry của lô đang chạy, không khẳng định các endpoint khác.
+
+Tài liệu LayerPal trên Creator 5 Pro liệt kê bỏ vật thể ngoài phạm vi LAN đã hỗ trợ. Tài liệu Creator 5 Series chỉ xác nhận điều khiển cả lô và phản hồi thành công chưa chứng minh máy thực thi. Tính năng bỏ vật thể qua LAN vẫn chờ bằng chứng về định danh lô, ánh xạ đối tượng, lệnh và trạng thái xác nhận. Xem [ghi chú giao thức](connectors/README.md).
+
+Để kiểm tra bản đã gửi lên máy, cần tệp của chính lô đó. Trong Flash Studio, thao tác tương ứng là bật **Exclude Objects**, cắt lại bàn 2 nếu tạo lô thử mới, rồi dùng **File → Export → Export plate sliced file** để lấy gói có G-code. Không dùng ID của ảnh hoặc hộp bao làm ID điều khiển.
+
+Kiểm thử hồi quy trên Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 55/55. Bootstrap Ubuntu với PowerShell 7.6.9 đạt. Chỉ cập nhật tài liệu và bằng chứng. Bản triển khai giữ `53834b2`. Không gửi lệnh điều khiển thiết bị.
+
 ## OrcaSlicer · Danh sách máy và nhập tệp in
+
+Bản ứng dụng `53834b2187c102c540686a5961b40eb71994bd4d` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50574232940). Central 01 và Gateway 02 sao lưu trước khi cập nhật và xác nhận cùng SHA trong nhật ký qua SSH Tailscale. Gateway khỏe, SQLite OK, hàng chờ bằng 0. HTTPS trả 200 cho trang OrcaSlicer và hai tệp JavaScript đối chiếu đúng SHA. API tệp in yêu cầu đăng nhập. Chưa xác nhận luồng nhập bằng tài khoản production.
 
 Bản nhận diện bàn `a482d0c49a7c3d2ce979718d8eae23a31edf8471` đã qua [CI](https://github.com/trancaodai1651/DoToApp/actions/runs/50573532366). Qua SSH Tailscale, bộ cập nhật báo cùng SHA trên Central 01 và Gateway 02. Giao diện HTTPS trả đúng tệp `app.js` của bản phát hành.
 
@@ -9,6 +35,8 @@ Nút Máy in trong thanh web OrcaSlicer và nút Tệp in ở chi tiết máy d�
 Flashforge chuyển sang Đang nghỉ khi telemetry mới báo hoàn tất. Chờ firmware báo sẵn sàng sau khi bàn được dọn để mở lô mới. Cách này giữ điều kiện in ở Central và Gateway. Không gửi lệnh dọn bàn tự động.
 
 Kiểm thử Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 55/55. Bootstrap PowerShell 7.6.9 và rollback mô phỏng đạt. Chrome với API giả lập xác nhận máy mới, hai phạm vi nhập, khóa in lúc chờ dọn bàn và mở khi sẵn sàng. Chưa in trên máy thật.
+
+Đã kiểm tra gói firmware gốc 2.0.0-1.3.1 từ Flashforge, có lớp bao mã hóa. Các tài liệu công khai chưa xác nhận lệnh bỏ từng vật thể qua LAN. Chỉ tìm thấy dự án nguồn trong thư mục tải xuống. Vẫn cần tệp xuất đã cắt đúng lô để kiểm tra dữ liệu loại trừ vật thể.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
