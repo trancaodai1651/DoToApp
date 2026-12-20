@@ -8,6 +8,8 @@ Mẫu cục bộ tương ứng khoảng 22 MB nén, 145 MB XML lưới. Sau khi 
 
 Chrome 1280 px mở tệp từ Kho mẫu của lab, hiển thị khung nhìn lưới dày, cắt theo hình học qua OrcaSlicer 2.5.4 và xem 433 lớp đến Z 86,45 mm. Không ghi nhận lỗi JavaScript hoặc CSP. Tệp gốc và tệp kết quả thuộc lab đã tách riêng.
 
+[CI main của aeb6e68](https://github.com/trancaodai1651/DoToApp/actions/runs/50564990503) đạt. Central 01 ghi nhận backup, worker khởi động, SHA `aeb6e68` đã hoạt động và mô-đun khung nhìn trả 200. Dashboard cần đăng nhập lại để kiểm heartbeat Gateway 02 và cắt thử tệp trong Kho mẫu production.
+
 ## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
 
 | Môi trường | Kết quả |

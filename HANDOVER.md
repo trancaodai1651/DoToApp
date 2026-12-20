@@ -2,6 +2,8 @@
 
 ## 20/12/2026 · OrcaSlicer và 3MF lưới dày
 
+`aeb6e68cb888ce24366a7ae28491c1218c01ad1e` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50564990503). Central 01 ghi snapshot, build và khởi động OrcaSlicer rồi kích hoạt đúng SHA. HTTPS mô-đun dựng lưới trả 200. Phiên dashboard hết hiệu lực sau khi Central khởi động. Cần phiên đăng nhập mới để xác nhận heartbeat của Gateway 02 ở SHA này và cắt lại tệp đang có trong Kho mẫu production. Chrome lab đã cắt tệp tương ứng bằng Creator 5 Pro PLA ở chế độ chỉ lấy hình học và hiển thị đủ 433 lớp.
+
 Đã xác minh trên dashboard production rằng Central 01 và Gateway 02 cùng chạy `8a05536`, hàng chờ SQLite bằng 0. [CI](https://github.com/trancaodai1651/DoToApp/actions/runs/50563202226) đạt ở lượt thứ hai. Central có snapshot trước cập nhật và đã khởi động worker. Các tuyến HTTPS của OrcaSlicer trả 200.
 
 Tệp 3MF đã có trong Kho mẫu vẫn báo lỗi cắt trong chế độ chuẩn và vượt ngưỡng cũ của chế độ hình học. Bản cục bộ tương ứng khoảng 22 MB khi nén và 145 MB XML lưới. Bản sửa mới đọc trong giới hạn 256 MiB đã áp dụng cho gói 3MF, giữ nguyên giới hạn dữ liệu nén 32 MiB và chuyển dựng lưới dày sang luồng xử lý riêng của trình duyệt. Khung nhìn dùng mẫu điểm cho phần lưới dày. Worker OrcaSlicer dùng toàn bộ hình học với preset đã duyệt. Kiểm thử Node 24.16.0 và TEST_DB PostgreSQL 17 đạt 47/47.

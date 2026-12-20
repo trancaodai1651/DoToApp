@@ -2,6 +2,8 @@
 
 ## 20/12/2026 · 3MF lưới dày
 
+Central 01 đã kích hoạt `aeb6e68` sau [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50564990503) và sao lưu. Chrome lab hiển thị đủ 433 lớp với tệp tương ứng. Phiên production hết hiệu lực sau khởi động, cần đăng nhập để xác nhận Gateway cùng SHA và kết quả cắt tệp thật.
+
 Central 01 và Gateway 02 đã khớp ở `8a05536` khi xác minh production. Tệp đang mở vượt giới hạn preview và đóng gói chỉ hình học của lần phát hành đầu. Đã tái hiện bằng bản cục bộ riêng và cắt thành công với Creator 5 Pro PLA sau khi xử lý gói theo ngưỡng 256 MiB. Kiểm tra tiếp kết quả CI và SHA bản sửa trong HANDOVER.
 
 ## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
