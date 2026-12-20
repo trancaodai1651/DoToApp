@@ -1,7 +1,7 @@
 name: DoToPrintFarm desktop release
 on:
   push:
-    tags: ['desktop-v*']
+    tags: ['desktop-v*', 'desktop-windows-v*']
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,9 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -cne "desktop-v$version") { throw 'Desktop release tag does not match package version' }
+          if ($env:GITHUB_REF_NAME -cnotin "desktop-v$version", "desktop-windows-v$version") {
+            throw 'Desktop release tag does not match package version'
+          }
           ./scripts/windows/BUILD-APP.ps1 -OutputDirectory "$env:RUNNER_TEMP/doto-release" -BuildInstaller
       - uses: actions/upload-artifact@v4
         with:
@@ -30,6 +32,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
   macos:
+    if: startsWith(github.ref_name, 'desktop-v')
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +62,10 @@ jobs:
           compression-level: 0
   publish:
     needs: [windows, macos]
+    if: >-
+      ${{ !cancelled() && needs.windows.result == 'success' &&
+          (needs.macos.result == 'success' ||
+           (startsWith(github.ref_name, 'desktop-windows-v') && needs.macos.result == 'skipped')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,11 +83,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir release
-          for platform in doto-windows-x64 doto-macos-arm64 doto-macos-x64; do
+          platforms=(doto-windows-x64)
+          if [[ "$GITHUB_REF_NAME" == desktop-v* ]]; then
+            platforms+=(doto-macos-arm64 doto-macos-x64)
+            title="DoToPrintFarm Desktop ${GITHUB_REF_NAME#desktop-v}"
+          else
+            title="DoToPrintFarm Windows ${GITHUB_REF_NAME#desktop-windows-v}"
+          fi
+          for platform in "${platforms[@]}"; do
             (cd "artifacts/$platform" && sha256sum -c SHA256SUMS.txt)
             find "artifacts/$platform" -maxdepth 1 -type f ! -name SHA256SUMS.txt -exec cp -t release/ -- {} +
           done
-          (cd release && sha256sum -- *.exe *.zip *.dmg > SHA256SUMS.txt)
+          (cd release && sha256sum -- * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" release/* \
-            --verify-tag --prerelease --latest=false --title "DoToPrintFarm Desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --verify-tag --prerelease --latest=false --title "$title" \
             --notes-file docs/deployment/DESKTOP_APP.md
