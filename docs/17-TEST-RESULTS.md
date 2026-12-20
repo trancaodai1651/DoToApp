@@ -6,8 +6,10 @@
 |---|---|
 | Node 24.16.0 và TEST_DB PostgreSQL 17 | 43/43. Kiểm tra route trực tiếp, phân quyền, tải tệp, import nguyên tử và từ chối G-code trên luồng tệp nguồn. |
 | Chrome và OrcaSlicer portable 2.5.4 | Chrome 390 px đăng nhập từ route trực tiếp và cắt STL. Chrome 1280 px import 3MF từ Kho mẫu, mở trong OrcaSlicer, cắt và mở lại bản đã lưu. Import G-code và liệt kê bản đã cắt đạt. Không có lỗi JavaScript chưa xử lý. Dữ liệu tổng hợp. |
-| Preset OrcaSlicer v2.5.4 | Bambu A1 PLA/PETG và Creator 5/Pro PLA xuất G-code từ mô hình thử. Preset gốc Snapmaker U1 gặp lỗi CLI Windows và chưa được đưa vào bộ tạo preset. |
+| OrcaSlicer trong Docker Linux | Image Linux x86-64 với OrcaSlicer 2.5.4 đã cắt STL/3MF mẫu trong container không mạng, chỉ đọc và chạy bằng UID 1000. Preset thử đạt gồm Bambu A1 PLA/PETG, Flashforge Creator 5 và Creator 5 Pro PLA, Snapmaker U1 PLA. Lượt đầu AppRun bị từ chối quyền thực thi. Lượt sau cấp quyền đọc/thực thi cho thư mục được giải nén và cắt thành công. Snapmaker U1 PLA đã cắt trong image Linux, preset gốc vẫn lỗi với CLI Windows. |
 | Bootstrap và rollback | Ubuntu WSL 26.04, Node 24.16.0 và PowerShell 7.6.9. `bash tests/bootstrap.sh`, `bash tests/rollback.sh` đạt. Kiểm tra PowerShell Windows và Compose 01 kèm overlay đạt. |
+
+Các lượt [CI chức năng](https://github.com/trancaodai1651/DoToApp/actions/runs/50557279028) và [CI bản sửa image](https://github.com/trancaodai1651/DoToApp/actions/runs/50557693672) theo dõi trên nhánh codex/orcaslicer-web.
 
 Public trước triển khai trả HTTP 200 trên `/health/` và 401 trên `/OrcaSlicer` khi chưa đăng nhập. SSH qua Tailscale tới máy 01 chưa xác thực được. Chưa backup hoặc áp migration trên production. Không thử thiết bị thật.
 

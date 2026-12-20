@@ -10,7 +10,9 @@ const printers=[
   {id:'flashforge-creator5-pro',model:'Creator 5 Pro',vendor:'Flashforge',machine:'Flashforge Creator 5 Pro 0.4 nozzle',
     process:'0.20mm Standard @FF C5',materials:{PLA:'Generic PLA @FF C5P'}},
   {id:'flashforge-creator5',model:'Creator 5',vendor:'Flashforge',machine:'Flashforge Creator 5 0.4 nozzle',
-    process:'0.20mm Standard @FF C5',materials:{PLA:'Generic PLA @FF C5'}}
+    process:'0.20mm Standard @FF C5',materials:{PLA:'Generic PLA @FF C5'}},
+  {id:'snapmaker-u1',model:'Snapmaker U1',vendor:'Snapmaker',machine:'Snapmaker U1 (0.4 nozzle)',
+    process:'0.20 Standard @Snapmaker U1 (0.4 nozzle)',materials:{PLA:'Generic PLA @U1 0.4 nozzle'}}
 ]
 
 async function flatten(vendor,type,name,parents=new Set()){

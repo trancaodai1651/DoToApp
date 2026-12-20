@@ -2,7 +2,7 @@
 
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
-DoToPrintFarm có route `/OrcaSlicer` dùng tài khoản hiện có và Import tệp trực tiếp trong Kho mẫu. Central nối worker nội bộ và lưu đầu ra vào DB. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.
+DoToPrintFarm có route `/OrcaSlicer` dùng tài khoản hiện có và Import tệp trực tiếp trong Kho mẫu. Central nối worker nội bộ và lưu đầu ra vào DB. Image Linux x86-64 với OrcaSlicer 2.5.4 đã cắt STL/3MF mẫu trong container không mạng, chỉ đọc và chạy bằng UID 1000. Preset thử đạt gồm Bambu A1 PLA/PETG, Flashforge Creator 5 và Creator 5 Pro PLA, Snapmaker U1 PLA. Chrome ở 390 px và 1280 px đã thử qua Central, PostgreSQL riêng và OrcaSlicer 2.5.4 thật. `npm test` Node 24 đạt 43/43. Bootstrap và rollback giả trên Ubuntu với Node 24 và PowerShell 7.6.9 đạt.
 
 ## 20/12/2026 · Kho mẫu và OrcaSlicer
 

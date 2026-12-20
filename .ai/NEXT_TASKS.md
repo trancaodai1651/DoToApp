@@ -3,7 +3,7 @@
 ## 20/12/2026 · Trang web OrcaSlicer và Import tệp
 
 1. Đọc bàn giao và [README slicer](../modules/slicer/README.md) trước khi sửa. Chờ xác thực SSH Tailscale trên Central 01, đối chiếu SHA quy trình phát hành và dung lượng. Chuẩn bị backup trước thay đổi.
-2. Xác minh luồng production `/OrcaSlicer` qua đăng nhập với preset được duyệt. Kiểm tra riêng preset Snapmaker U1 trên worker Linux. Giữ phạm vi đã xác nhận cho Central, theo dõi cơ chế tự cập nhật Edge trước khi đẩy main.
+2. Xác minh luồng production `/OrcaSlicer` qua đăng nhập với preset được duyệt. Đối chiếu năm preset mẫu đã thử trên Linux với máy và vật liệu thực trước khi duyệt. Giữ phạm vi đã xác nhận cho Central, theo dõi cơ chế tự cập nhật Edge trước khi đẩy main.
 
 ## 20/12/2026 · Kho mẫu và OrcaSlicer
 
