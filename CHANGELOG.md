@@ -4,6 +4,8 @@
 
 Danh sách máy DoToPrintFarm trong OrcaSlicer tự nhận máy mới theo quyền tài khoản. Chi tiết máy và OrcaSlicer dùng cùng bảng nhập tệp in riêng cho máy hoặc chia sẻ giữa các máy cùng model. Flashforge hiển thị Đang nghỉ ngay khi nhận báo cáo hoàn tất và mở in lại khi firmware báo sẵn sàng.
 
+Bản `53834b2` đã qua CI và cùng chạy trên Central 01 và Gateway 02.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 Sơ đồ Creator 5/Pro tự đối chiếu tệp 3MF từ tên lô đang in và tìm số bàn khi tên xác định rõ. Tên bị rút gọn chỉ tạo gợi ý yêu cầu xác nhận. Gói nhiều bàn thiếu thông tin bàn cho phép chọn thủ công. Chưa xác minh khả năng bỏ từng vật thể qua LAN trên firmware gốc 2.0.0.

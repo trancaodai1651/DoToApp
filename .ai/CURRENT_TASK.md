@@ -2,7 +2,7 @@
 
 ## OrcaSlicer · Máy in và tệp in
 
-Bản nhận diện bàn `a482d0c` đạt CI và chạy trên hai máy. Đã bổ sung danh sách máy ở OrcaSlicer, nhập tệp riêng hoặc dùng chung model, và trạng thái Đang nghỉ cho Flashforge khi hoàn tất. Node 24 với TEST_DB đạt 55/55, bootstrap, rollback mô phỏng và Chrome giả lập đạt. Không phát lệnh máy in trong đợt triển khai.
+Bản nhận diện bàn `a482d0c` và bản kế tiếp `53834b2` đều đạt CI và được kích hoạt trên hai máy. Bản đang chạy thêm danh sách máy ở OrcaSlicer, nhập tệp riêng hoặc dùng chung model và trạng thái Đang nghỉ cho Flashforge khi hoàn tất. Node 24 với TEST_DB đạt 55/55, bootstrap, rollback mô phỏng và Chrome giả lập đạt. HTTPS và SHA đã đối chiếu, Gateway SQLite OK và hàng chờ bằng 0. Chưa thử gửi lệnh đến máy thật.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 

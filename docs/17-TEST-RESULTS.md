@@ -6,6 +6,7 @@
 - Bootstrap trên Ubuntu với Node 24.16.0 và pwsh 7.6.9 đạt. Rollback mô phỏng đạt.
 - Chrome với API giả lập xác nhận máy mới hiện trong danh sách, nhập tệp riêng hoặc dùng chung model, nút in khóa khi chờ dọn bàn và mở lại khi máy sẵn sàng.
 - Bản nhận diện bàn `a482d0c` qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50573532366) và đã xác nhận trên cả 01 và 02. Chưa chạy lệnh in trên máy thật.
+- Bản `53834b2` qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50574232940). SSH Tailscale xác nhận sao lưu và kích hoạt trên hai máy. Gateway kiểm tra SQLite đạt, hàng chờ 0. HTTPS health và trang OrcaSlicer trả 200, nội dung hai tệp JavaScript trùng bản phát hành. API tệp in trả 401 khi chưa đăng nhập.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 

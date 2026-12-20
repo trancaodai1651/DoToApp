@@ -2,7 +2,7 @@
 
 ## OrcaSlicer · Máy in và tệp in
 
-Orca Desktop giữ môi trường cách ly. Thanh web lấy danh sách máy DoToPrintFarm theo quyền hiện có. Tệp đã cắt nhập từ máy được lưu một lần trong Kho mẫu. `targetPrinterId` trong metadata tùy chọn giới hạn bản in cho máy cụ thể và được kiểm ở cả Central và Gateway. Khi thiếu trường này, áp dụng kiểm tra model như trước. `awaitingClear` báo Flashforge đã hoàn tất nhưng chưa báo sẵn sàng nhận lô mới.
+Central và Gateway cùng chạy `53834b2`. Orca Desktop giữ môi trường cách ly. Thanh web lấy danh sách máy DoToPrintFarm theo quyền hiện có. Tệp đã cắt nhập từ máy được lưu một lần trong Kho mẫu. `targetPrinterId` trong metadata tùy chọn giới hạn bản in cho máy cụ thể và được kiểm ở cả Central và Gateway. Khi thiếu trường này, áp dụng kiểm tra model như trước. `awaitingClear` báo Flashforge đã hoàn tất nhưng chưa báo sẵn sàng nhận lô mới.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 

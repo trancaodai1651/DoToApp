@@ -2,6 +2,8 @@
 
 ## OrcaSlicer · Danh sách máy và nhập tệp in
 
+Bản ứng dụng `53834b2187c102c540686a5961b40eb71994bd4d` đã qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50574232940). Central 01 và Gateway 02 sao lưu trước khi cập nhật và xác nhận cùng SHA trong nhật ký qua SSH Tailscale. Gateway khỏe, SQLite OK, hàng chờ bằng 0. HTTPS trả 200 cho trang OrcaSlicer và hai tệp JavaScript đối chiếu đúng SHA. API tệp in yêu cầu đăng nhập. Chưa xác nhận luồng nhập bằng tài khoản production.
+
 Bản nhận diện bàn `a482d0c49a7c3d2ce979718d8eae23a31edf8471` đã qua [CI](https://github.com/trancaodai1651/DoToApp/actions/runs/50573532366). Qua SSH Tailscale, bộ cập nhật báo cùng SHA trên Central 01 và Gateway 02. Giao diện HTTPS trả đúng tệp `app.js` của bản phát hành.
 
 Nút Máy in trong thanh web OrcaSlicer và nút Tệp in ở chi tiết máy dùng cùng danh sách DoToPrintFarm theo quyền của tài khoản. Import G-code hoặc 3MF đã cắt vào Kho mẫu với phạm vi chỉ máy được chọn hoặc dùng chung model. Máy cùng hãng nhưng khác model cần bản cắt phù hợp. Tệp chỉ hiện nút in khả dụng khi máy rảnh, khay nhựa khớp và hỗ trợ tải tệp, khởi động in đã xác minh. Người vận hành chọn máy và xác nhận bàn trống trong hộp thoại in.
@@ -9,6 +11,8 @@ Nút Máy in trong thanh web OrcaSlicer và nút Tệp in ở chi tiết máy d�
 Flashforge chuyển sang Đang nghỉ khi telemetry mới báo hoàn tất. Chờ firmware báo sẵn sàng sau khi bàn được dọn để mở lô mới. Cách này giữ điều kiện in ở Central và Gateway. Không gửi lệnh dọn bàn tự động.
 
 Kiểm thử Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 55/55. Bootstrap PowerShell 7.6.9 và rollback mô phỏng đạt. Chrome với API giả lập xác nhận máy mới, hai phạm vi nhập, khóa in lúc chờ dọn bàn và mở khi sẵn sàng. Chưa in trên máy thật.
+
+Đã kiểm tra gói firmware gốc 2.0.0-1.3.1 từ Flashforge, có lớp bao mã hóa. Các tài liệu công khai chưa xác nhận lệnh bỏ từng vật thể qua LAN. Chỉ tìm thấy dự án nguồn trong thư mục tải xuống. Vẫn cần tệp xuất đã cắt đúng lô để kiểm tra dữ liệu loại trừ vật thể.
 
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
