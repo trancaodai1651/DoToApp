@@ -38,9 +38,10 @@ export function sanitize(p) {
     notices:Array.isArray(p.notices)?p.notices.slice(0,32).map(clean):[],
     mappingId:clean(p.mappingId)||null,
     errors:Array.isArray(p.errors)?p.errors.slice(0,32).map(clean):[],
-    slots:Array.isArray(p.slots)?p.slots.slice(0,16).filter(Boolean).map(t=>({
+    slots:Array.isArray(p.slots)?p.slots.slice(0,25).filter(Boolean).map(t=>({
       id:clean(t.id),
       tool:Number.isInteger(t.tool)?t.tool:null,
+      ...(Number.isInteger(t.amsTray)&&t.amsTray>=0&&t.amsTray<=254?{amsTray:t.amsTray}:{}),
       material:clean(t.material),
       subType:clean(t.subType||''),
       vendor:clean(t.vendor||''),
@@ -53,6 +54,9 @@ export function sanitize(p) {
     mappingVerified:p.mappingVerified===true,
     light:typeof p.light==='boolean'?p.light:null,
     activeTool:clean(p.activeTool||'')||null,
+    activeNozzle:Number.isInteger(p.activeNozzle)&&p.activeNozzle>=0&&p.activeNozzle<4?p.activeNozzle:null,
+    activeTray:Number.isInteger(p.activeTray)&&p.activeTray>=0&&p.activeTray<=254?p.activeTray:null,
+    reportedSlot:Number.isInteger(p.reportedSlot)&&p.reportedSlot>=1&&p.reportedSlot<=4?p.reportedSlot:null,
     pos:sanitizePos(p.pos)}
   for(const k of ['percent','remaining','elapsed','bed','bedTarget','chamber','layer','layers','speed','fan','flow','objectCount'])row[k]=number(p[k])
   const caps=sanitizeCaps(p.capabilities)

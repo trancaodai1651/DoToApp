@@ -82,6 +82,14 @@ export function bambuPlateSource(report) {
   return {files:[...files],plate}
 }
 
+export function mergeBambuReport(previous, update) {
+  const report = {...previous, ...update}
+  if (update.ams && typeof update.ams === 'object' && !Array.isArray(update.ams)) {
+    report.ams = {...previous.ams, ...update.ams}
+  }
+  return report
+}
+
 export class Bambu extends Connector {
   async connect() {
     const c = this.config
@@ -160,10 +168,11 @@ export class Bambu extends Connector {
         ['PREPARE','RUNNING'].includes(data.gcode_state)
       if(changed||restart){
         invalidate()
-        last={gcode_state:last.gcode_state,hms:last.hms,print_error:last.print_error}
+        last={gcode_state:last.gcode_state,hms:last.hms,print_error:last.print_error,
+          ams:{ams:last.ams?.ams},vt_tray:last.vt_tray}
       }
       const before=bambuPlateSource(last)
-      last={...last,...data}
+      last=mergeBambuReport(last,data)
       const after=bambuPlateSource(last)
       if(before.plate!==after.plate||before.files.join('|')!==after.files.join('|'))invalidate()
       const active=['RUNNING','PAUSE','PAUSED','PRINTING'].includes(last.gcode_state)

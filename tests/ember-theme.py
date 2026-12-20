@@ -20,12 +20,16 @@ ROWS = [
 class RecordingDraw:
     def __init__(self):
         self.labels = []
+        self.fills = []
 
     def text(self, position, label, **kwargs):
         self.labels.append(label)
 
     def textlength(self, label, **kwargs):
         return len(label) * 6
+
+    def rounded_rectangle(self, *_args, fill=None, **_kwargs):
+        self.fills.append(fill)
 
     def __getattr__(self, name):
         if name not in {"arc", "ellipse", "line", "rounded_rectangle"}:
@@ -68,6 +72,29 @@ class EmberThemeTest(unittest.TestCase):
                         clock=datetime.fromtimestamp(16, timezone.utc))
             self.assertIn("Chưa có máy in", draw.labels)
             self.assertIsNone(print_progress({"state": "PRINTING", "percent": True}))
+
+    def test_temperatures_remaining_and_swatches_replace_rotation_text(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            clock = datetime.fromtimestamp(16, timezone.utc)
+            for payload, expected, absent in (
+                ({"bambu": True, "nozzle": 221, "activeTray": 5,
+                  "trays": [{"index": 5, "label": "B2", "color": "#2200AA"}]},
+                 ["221°C", "Đang dùng B2 · #2200AA"], ["ĐẦU T1"]),
+                ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
+                  "activeNozzle": 1}, ["214°C", "ĐẦU T1", "Đang dùng T1 · #2200AA"], ["Khay máy báo 2"]),
+                ({"tools": [{"index": 1, "label": "T1", "temperature": 214, "color": "#2200AA"}],
+                  "reportedSlot": 2}, ["214°C", "Khay máy báo 2"], ["Đang dùng T1 · #2200AA"]),
+            ):
+                path.write_text(json.dumps({"at": 16000, "printers": [
+                    {"name": "Lab", "state": "PRINTING", "remaining": 3720, "bed": 61, **payload}]}))
+                draw = RecordingDraw()
+                render_farm(draw, lambda *_args: None, source=path, clock=clock)
+                for label in ["1g 02p", "61°C", *expected]:
+                    self.assertIn(label, draw.labels)
+                for label in ["8 giây/máy", *absent]:
+                    self.assertNotIn(label, draw.labels)
+                self.assertIn("#2200AA", draw.fills)
 
     def test_fresh_and_previous_installs_converge_and_are_idempotent(self):
         def fixture(base, legacy):

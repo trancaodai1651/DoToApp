@@ -177,6 +177,10 @@ export function normalizeHexColor(raw) {
   return ''
 }
 
+function integerReading(value) {
+  return typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
+}
+
 export function normalizeNozzleDiameter(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0.1 && raw <= 2.0) return Math.round(raw * 100) / 100
   if (typeof raw === 'string') {
@@ -204,7 +208,7 @@ function snapmakerSlots(data, nozzleDiameters) {
   }
 
   const out = []
-  const maxTools = Math.max(entries.length, nozzleDiameters.length, 0)
+  const maxTools = Math.max(nozzleDiameters.length, ...entries.map(([idx]) => idx + 1))
   for (let i = 0; i < Math.min(maxTools, 16); i++) {
     const entry = entries.find(([idx]) => idx === i)?.[1] || null
     const rawType = clean(String(entry?.MAIN_TYPE ?? entry?.main_type ?? entry?.material ?? '')).trim()
@@ -325,14 +329,14 @@ export function normalize(config, data, at) {
     const cfgSettings = data._configSettings || data.configfile?.settings || {}
     for (const [idx, k] of ['extruder','extruder1','extruder2','extruder3'].entries()) {
       if (data[k] && typeof data[k] === 'object') {
-        nozzles.push(number(data[k].temperature))
-        targets.push(number(data[k].target))
+        nozzles[idx] = number(data[k].temperature)
+        targets[idx] = number(data[k].target)
         const d = normalizeNozzleDiameter(
           data._nozzleDiameters?.[idx] ??
           cfgSettings[k]?.nozzle_diameter ??
           data[k].nozzle_diameter
         )
-        nozzleDiameters.push(d)
+        nozzleDiameters[idx] = d
       }
     }
     if (!nozzles.length && number(data.nozzleTemperature) != null) {
@@ -349,8 +353,8 @@ export function normalize(config, data, at) {
     const speed = speedFactor != null ? Math.round(speedFactor * 100) : number(data.speed)
     const flowFactor = number(data.gcode_move?.extrude_factor)
     const flow = flowFactor != null ? Math.round(flowFactor * 100) : null
-    const activeRaw = clean(data.toolhead?.extruder || 'extruder')
-    const toolMatch = /^extruder(\d*)$/.exec(activeRaw)
+    const activeRaw = clean(data.toolhead?.extruder)
+    const toolMatch = /^extruder([1-3]?)$/.exec(activeRaw)
     const activeTool = toolMatch ? 'T' + (toolMatch[1] || '0') : 'T0'
     const lightPin = data['output_pin caselight'] ?? data['output_pin led'] ?? data.light
     const light = typeof lightPin === 'boolean' ? lightPin : (lightPin && typeof lightPin.value === 'number' ? lightPin.value > 0 : null)
@@ -380,7 +384,7 @@ export function normalize(config, data, at) {
       nozzle: nozzles, targets, nozzleDiameters,
       bed, bedTarget,
       slots: smSlots,
-      speed, fan, flow, light, activeTool,
+      speed, fan, flow, light, activeTool, activeNozzle: toolMatch ? Number(toolMatch[1] || 0) : null,
       pos: normalizePos(data.toolhead?.position ?? data.pos),
       chamber: number(data['temperature_sensor chamber']?.temperature ?? data.chamber),
       objects,
@@ -442,6 +446,9 @@ export function normalize(config, data, at) {
         ? data.nozzleDiameters.slice(0, 4).map(normalizeNozzleDiameter)
         : [normalizeNozzleDiameter(data.nozzleModel ?? data.nozzleSize ?? data.nozzleDiameter)])
 
+  const namedTool = /^T([0-3])$/i.exec(clean(data.activeTool))
+  const activeNozzle = b ? null : namedTool ? Number(namedTool[1]) : integerReading(data.currentExtruder)
+
   return {
     id: config.id, at, state: awaitingClear ? 'IDLE' : states.includes(state) ? state : 'UNKNOWN',
     ...(awaitingClear ? {awaitingClear: true} : {}),
@@ -462,6 +469,9 @@ export function normalize(config, data, at) {
     flow: number(data.flow ?? null),
     light,
     activeTool: clean(data.activeTool || (b ? 'T0' : (data.currentExtruder === 1 ? 'T1' : 'T0'))) || 'T0',
+    activeNozzle: Number.isInteger(activeNozzle) && activeNozzle >= 0 && activeNozzle < 4 ? activeNozzle : null,
+    ...(b ? {activeTray: integerReading(data.ams?.tray_now)} :
+      {reportedSlot: integerReading(data.matlStationInfo?.currentSlot)}),
     pos: normalizePos(data.pos),
     chamber: config.model === 'Creator 5' ? null : number(b ? data.chamber_temper : data.chamberTemp),
     objects,
@@ -479,15 +489,20 @@ function slots(data, bambu, nozzleDiameters = []) {
     const out = []
     const units = Array.isArray(data.ams?.ams) ? data.ams.ams : []
     for (const u of units) {
-      const unitId = Number(u?.id ?? 0)
+      const unitId = integerReading(u?.id)
+      const isHt = Number.isInteger(unitId) && unitId >= 128 && unitId <= 135
+      if (!isHt && (!Number.isInteger(unitId) || unitId < 0 || unitId > 3)) continue
       const trays = Array.isArray(u?.tray) ? u.tray : []
       for (const t of trays) {
         if (!t) continue
-        const tid = clean(String(t.id ?? ''))
+        const tid = integerReading(t.id)
+        if (!Number.isInteger(tid) || tid < 0 || tid > (isHt ? 0 : 3)) continue
         const material = clean(t.tray_type || '').trim()
         out.push({
-          id: units.length > 1 || unitId!==0 ? `AMS${unitId + 1}-${Number(tid) + 1}` : `AMS-${Number(tid) + 1}`,
-          tool: Number.isInteger(Number(tid)) ? Number(tid) : null,
+          id: isHt ? `HT-${unitId - 127}` :
+            units.length > 1 || unitId!==0 ? `AMS${unitId + 1}-${tid + 1}` : `AMS-${tid + 1}`,
+          tool: tid,
+          amsTray: isHt ? unitId : unitId * 4 + tid,
           material,
           subType: clean(t.tray_sub_brands || '').trim(),
           vendor: '',
@@ -499,20 +514,22 @@ function slots(data, bambu, nozzleDiameters = []) {
     }
     if (data.vt_tray && typeof data.vt_tray === 'object') {
       const material = clean(data.vt_tray.tray_type || '').trim()
-      if (material || !out.length) {
+      const color = normalizeHexColor(data.vt_tray.tray_color || '')
+      if (material || !out.length || integerReading(data.ams?.tray_now) === 254) {
         out.push({
           id: 'T0',
           tool: 0,
+          amsTray: 254,
           material,
           subType: clean(data.vt_tray.tray_sub_brands || '').trim(),
           vendor: '',
-          color: normalizeHexColor(data.vt_tray.tray_color || ''),
+          color: /^0{8}$/.test(data.vt_tray.tray_color) ? '' : color,
           nozzle: defaultNozzle,
           loaded: Boolean(material)
         })
       }
     }
-    return out.slice(0, 16)
+    return out.slice(0, 25)
   }
 
   const group = data.matlStationInfo?.slotInfos

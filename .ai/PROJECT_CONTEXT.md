@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## Ember · Telemetry mở rộng
+
+Snapshot xác thực chứa nhiệt độ, thời gian còn lại và thông tin khay hoặc đầu cần cho LCD. AMS dùng mã khay toàn cục, trong đó khay chuẩn ghép theo bộ và vị trí, HT dùng ID bộ và 254 chỉ cuộn ngoài. Creator dùng ID khay vật lý cho màu. Chỉ báo khay `currentSlot` được hiển thị với nhãn riêng. Dữ liệu quá hạn không hiển thị nhiệt độ, ETA hay màu.
+
 ## Ember · Một màn hình mỗi máy in
 
 Preset `printfarm` render 480 × 320 trên Ember từ snapshot cục bộ chứa tên, trạng thái, tiến độ và cờ cảnh báo. `farmRotationSeconds` là số nguyên tùy chọn trong settings mỗi LCD, mặc định 8 và chấp nhận 3–120. Cập nhật snapshot mỗi 10 giây độc lập với chuyển màn hình. Cài đặt qua trình cài trên từng host, ngoài vòng đời container farm.

@@ -3,7 +3,7 @@ import {PNG} from 'pngjs'
 import {creatorJobHint,creatorReference,plateReference} from '../modules/slicer/plate-reference.js'
 import {exportHints,previewGcode} from '../modules/slicer/files.js'
 import {sanitizeSnapshot} from '../apps/orca-presets.js'
-import {bambuPlateSource} from '../connectors/lan.js'
+import {bambuPlateSource,mergeBambuReport} from '../connectors/lan.js'
 import {screenSnapshot} from '../modules/printers/screen.js'
 import {sanitize} from '../modules/printers/service.js'
 import assert from 'node:assert/strict'
@@ -536,12 +536,76 @@ test('Ember feed keeps zero progress, omits LAN, flags faults and expires stale 
   const point={at:now,percent:0,state:'PRINTING',job:'private'}
   const farm={devices:new Map([['a',{id:'a',name:'Lab',serial:'private'}]]),samples:new Map([['a',point]])}
   const row=()=>screenSnapshot(farm,now).printers[0]
-  assert.deepEqual(row(),{name:'Lab',state:'PRINTING',percent:0,warning:false})
+  assert.deepEqual(row(),{name:'Lab',state:'PRINTING',percent:0,warning:false,remaining:null,
+    bed:null,nozzle:null,tools:[],trays:[],activeNozzle:null,activeTray:null,reportedSlot:null,bambu:false})
   point.errors=['oops']
   assert.equal(row().state,'FAILED')
   point.at-=46000
   assert.equal(row().state,'OFFLINE')
   assert.equal(row().percent,null)
+})
+
+test('Ember maps Bambu AMS by unit and tray and distinguishes the external spool and unloaded state',()=>{
+  const now=Date.now()
+  const device={id:'a',name:'Lab',model:'P1S'}
+  const initial={gcode_state:'RUNNING',mc_remaining_time:42,bed_temper:61,nozzle_temper:219,
+    ams:{ams:[{id:'1',tray:[{id:'1',tray_type:'PLA',tray_color:'FFFFFFFF'}]},
+      {id:'0',tray:[{id:'1',tray_type:'PETG',tray_color:'000000FF'}]},
+      {id:'128',tray:[{id:'0',tray_type:'ASA',tray_color:'22AABBFF'}]}]},
+    vt_tray:{tray_type:'PLA',tray_color:'551188FF'}}
+  const row=(value,state='RUNNING')=>{
+    const data=mergeBambuReport(initial,{gcode_state:state,ams:{tray_now:value}})
+    const point=sanitize(normalize(device,data,now))
+    return screenSnapshot({devices:new Map([['a',device]]),samples:new Map([['a',point]])},now).printers[0]
+  }
+  assert.deepEqual(row('5').trays,[
+    {index:1,label:'A2',color:'#000000'},
+    {index:5,label:'B2',color:'#FFFFFF'},
+    {index:128,label:'HT1',color:'#22AABB'},
+    {index:254,label:'Ngoài',color:'#551188'}
+  ])
+  assert.equal(row('5').activeTray,5)
+  assert.equal(row('128').activeTray,128)
+  assert.equal(row(254).activeTray,254)
+  assert.equal(row(255).activeTray,null)
+  assert.equal(row('').activeTray,null)
+  assert.equal(row(11).activeTray,null)
+  assert.equal(row(5,'IDLE').activeTray,null)
+  assert.equal(row(5).remaining,2520)
+  assert.equal(row(5).nozzle,219)
+  assert.equal(row(5).bed,61)
+})
+
+test('Ember preserves head positions and distinguishes confirmed heads from reported Creator slots',()=>{
+  const now=Date.now()
+  const row=(model,data,age=0)=>{
+    const device={id:'a',name:'Lab',model}
+    const point=sanitize(normalize(device,data,now-age))
+    return screenSnapshot({devices:new Map([['a',device]]),samples:new Map([['a',point]])},now).printers[0]
+  }
+  const creator={status:'BUILDING',estimatedTime:67,platTemp:58,nozzleTemps:[210,217,null,31],
+    matlStationInfo:{currentSlot:2,slotInfos:[
+      {slotId:2,materialName:'PLA',materialColor:'#FF0000',hasFilament:true},
+      {slotId:1,materialName:'PLA',materialColor:'#DDDDDD',hasFilament:false}]}}
+  const hw=row('Creator 5 Pro',creator)
+  assert.deepEqual(hw.tools,[
+    {index:0,label:'T0',temperature:210,color:null},
+    {index:1,label:'T1',temperature:217,color:'#FF0000'},
+    {index:2,label:'T2',temperature:null,color:null},
+    {index:3,label:'T3',temperature:31,color:null}
+  ])
+  assert.equal(hw.remaining,67)
+  assert.equal(hw.activeNozzle,null)
+  assert.equal(hw.reportedSlot,2)
+  assert.equal(row('Creator 5 Pro',{...creator,currentExtruder:'3'}).activeNozzle,3)
+  const offline=row('Creator 5 Pro',creator,46000)
+  assert.deepEqual([offline.state,offline.remaining,offline.bed,offline.tools,offline.reportedSlot],
+    ['OFFLINE',null,null,[],null])
+  const snap=row('Snapmaker U1',{state:'printing',extruder2:{temperature:206},toolhead:{extruder:'extruder2'},
+    filament_detect:{info:{extruder2:{MAIN_TYPE:'PLA',RGB_1:0x405060}}}})
+  assert.equal(snap.activeNozzle,2)
+  assert.deepEqual(snap.tools[2],{index:2,label:'T2',temperature:206,color:'#405060'})
+  assert.equal(row('Snapmaker U1',{state:'printing',extruder:{temperature:212}}).activeNozzle,null)
 })
 
 test('Desktop infers export fields, revalidates printer metadata and distinguishes project from print',()=>{

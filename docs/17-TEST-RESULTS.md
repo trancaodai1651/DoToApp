@@ -1,5 +1,10 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Ember · Telemetry và màu vật liệu
+
+- Bốn ca Ember và render Pillow 480 × 320 với dữ liệu giả lập xác nhận thời gian còn lại, nhiệt độ, màu, phần đánh dấu khay AMS hoặc đầu đang dùng và thông báo khay Creator được báo. Dòng số giây chuyển đã bỏ khỏi LCD.
+- Node 24.16.0 cùng TEST_DB PostgreSQL 17.12 đạt 58/58. Bao gồm kiểm tra MQTT cập nhật một phần, AMS nhiều bộ, HT, cuộn ngoài, khay chưa xác định, ID khay Creator ngoài thứ tự, số thứ tự đầu Snapmaker và loại dữ liệu cũ. Bootstrap Ubuntu với pwsh 7.6.9 và rollback mô phỏng đạt.
+
 ## Ember · Theme theo từng máy
 
 - Ba ca Python kiểm tra ngưỡng 3–120 giây, chuyển và quay vòng màn hình, phần trăm thực bằng 0, dữ liệu trễ hoặc rỗng, so sánh bản cài mới với bản nâng cấp và tính lặp lại của trình vá. Render thử với Pillow bằng mã Ember trong lab. Kiểm tra cú pháp JS và xác thực trường cài đặt theo mã đã vá.

@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## Ember · Nghiệm thu telemetry
+
+Sau khi CI và ứng dụng kích hoạt cùng bản ở 01 và 02, chạy trình cài theme mới trên hai host. Xác nhận bộ làm mới, renderer và dữ liệu máy đang in khi có. Creator cần firmware báo đầu đang đùn để tô viền một đầu chính xác.
+
 ## Ember · Nghiệm thu theme trên 01 và 02
 
 Bản ứng dụng và theme Ember đã cài trên 01 và 02. Timer, dịch vụ màn hình và renderer đã được xác nhận qua SSH. Lần nghiệm thu trực tiếp LCD có thể đối chiếu thanh chuyển màn hình với thời gian đã lưu khi LCD dùng DoTo Print Farm. Xem [hướng dẫn](../scripts/ember/README.md).

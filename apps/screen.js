@@ -7,4 +7,5 @@ const response=await fetch(url,{method:'POST',headers:{authorization:'Bearer '+c
 if(!response.ok)throw Error('Screen status unavailable')
 const {at,printers}=await response.json()
 if(!Number.isFinite(at)||!Array.isArray(printers))throw Error('Invalid status')
-process.stdout.write(JSON.stringify({at,printers:printers.map(({name,state,percent,warning})=>({name,state,percent,warning}))}))
+// The authenticated route builds the display-only projection in screenSnapshot.
+process.stdout.write(JSON.stringify({at,printers}))

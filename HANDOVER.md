@@ -1,5 +1,13 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## Ember · Thời gian còn lại, nhiệt độ và màu vật liệu
+
+LCD hiển thị thời gian còn lại, nhiệt độ bàn, nhiệt độ và màu từng đầu hoặc từng khay AMS. Tô viền và ghi mã màu cho khay AMS hoặc đầu đang dùng khi firmware gửi ID rõ. Số giây chuyển màn hình chỉ còn ở trang cấu hình Ember. Thanh chuyển vẫn hiển thị trên LCD.
+
+Bambu ghép báo cáo khay theo ID bộ và vị trí, giữ danh sách khay khi MQTT chỉ cập nhật khay đang dùng. Snapmaker dùng đầu từ toolhead và đọc màu vật liệu đã nạp. Flashforge dùng ID khay vật lý và nhiệt độ từng đầu. Khi Creator chỉ báo `currentSlot`, LCD hiện “Khay máy báo” mà không gán đầu đang đùn. [Bambu MQTT](https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md) · [Creator 5 LAN](https://gitlab.com/parallel-7/flashforge-api-docs/-/wikis/Creator-5-Series.md)
+
+Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 58/58, bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt. Bốn ca Ember và render Pillow với dữ liệu giả lập đạt. Chủ dự án đã duyệt triển khai 01 và 02 sau khi CI đạt, gồm bước cài Ember bằng sudo trên mỗi host.
+
 ## Ember · DoTo Print Farm theo từng máy in
 
 Theme LCD 480 × 320 dùng nền than và điểm nhấn hổ phách. Mỗi màn hình hiển thị một máy, tiến độ, trạng thái, cảnh báo và đồng hồ. Vòng chuyển theo tên máy, mặc định 8 giây và chỉnh riêng từng LCD từ 3 đến 120 giây trong thẻ theme. Snapshot vẫn cập nhật mỗi 10 giây. Giữ cấu hình theme và chế độ chiếu console hiện có khi nâng cấp.

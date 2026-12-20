@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import json
 from math import cos, radians, sin
 from pathlib import Path
+import re
 
 SOURCE = Path("/run/doto-farm-display/status.json")
 DEFAULT_ROTATION = 8
@@ -69,6 +70,19 @@ def fit(draw, value, font, width):
     return "…"
 
 
+def temperature(value):
+    return f"{value}°C" if type(value) is int and 0 <= value <= 500 else "—"
+
+
+def duration(value):
+    if type(value) is not int or value < 0:
+        return "—"
+    if 0 < value < 60:
+        return "<1 phút"
+    hours, minutes = divmod((value + 59) // 60, 60)
+    return f"{hours}g {minutes:02}p" if hours else f"{minutes} phút"
+
+
 def render_farm(draw, font, source=SOURCE, clock=None, rotation=None):
     clock = clock or datetime.now(_LOCAL_TIME)
     now = clock.timestamp()
@@ -80,49 +94,100 @@ def render_farm(draw, font, source=SOURCE, clock=None, rotation=None):
     def write(x, y, value, size, color=_WHITE, anchor="lt", bold=False):
         draw.text((x, y), value, anchor=anchor, font=font(size, bold), fill=color)
 
+    def panel(box):
+        draw.rounded_rectangle(box, 12, fill=_PANEL, outline=_BORDER)
+
+    def swatch(x, y, color):
+        valid = isinstance(color, str) and re.fullmatch(r"#[a-fA-F0-9]{6}", color)
+        draw.rounded_rectangle((x, y, x+10, y+10), 3, fill=color if valid else None,
+                               outline=_MUTED if valid else "#535f6e")
+
     draw.rounded_rectangle((1, 1, 478, 318), 15, fill=_BACKGROUND, outline=_BORDER)
     draw.rounded_rectangle((16, 16, 19, 52), 2, fill=_AMBER)
     write(29, 16, "DoTo Print Farm", 12, _AMBER, bold=True)
     name = row["name"] if row else "Máy in 3D"
     write(29, 37, fit(draw, name, font(23, True), 425), 23, bold=True)
 
-    draw.rounded_rectangle((16, 76, 214, 226), 15, fill=_PANEL, outline=_BORDER)
-    draw.rounded_rectangle((224, 76, 463, 226), 15, fill=_PANEL, outline=_BORDER)
-    write(30, 91, "TIẾN ĐỘ IN", 10, _MUTED, bold=True)
-    write(239, 91, "TRẠNG THÁI MÁY", 10, _MUTED, bold=True)
-
-    percent = print_progress(row) if row else None
-    gauge = (66, 111, 164, 209)
-    draw.arc(gauge, 137, 403, fill=_TRACK, width=8)
-    if percent and percent > 0:
-        angle = 137 + 266 * percent / 100
-        draw.arc(gauge, 137, angle, fill=_AMBER, width=8)
-        x, y = 115 + 45 * cos(radians(angle)), 160 + 45 * sin(radians(angle))
-        draw.ellipse((x-3, y-3, x+3, y+3), fill="#ffde9e")
-    write(115, 159, "—" if percent is None else f"{percent:.0f}%", 29, anchor="mm", bold=True)
-    write(115, 194, "HOÀN THÀNH", 9, _MUTED, anchor="mm", bold=True)
-
     if row:
         label, color = _LABELS[row["state"]]
-        detail = "Có cảnh báo" if row.get("warning") and row["state"] != "FAILED" else ""
     elif rows is None:
-        label, color, detail = "Chờ kết nối", _AMBER, "Dữ liệu chưa cập nhật"
+        label, color = "Chờ kết nối", _AMBER
     else:
-        label, color, detail = "Chưa có máy in", _MUTED, ""
-    draw.ellipse((239, 132, 250, 143), fill=color)
-    write(260, 138, label, 22, anchor="lm", bold=True)
-    if detail:
-        draw.rounded_rectangle((239, 172, 447, 206), 6, fill="#28231f")
-        write(250, 189, detail, 13, _AMBER, anchor="lm")
+        label, color = "Chưa có máy in", _MUTED
+    label_width = draw.textlength(label, font=font(13, True))
+    dx = int(446 - label_width - 15)
+    draw.ellipse((dx, 18, dx+7, 25), fill=color)
+    write(447, 21, label, 13, color, anchor="rm", bold=True)
 
-    draw.rounded_rectangle((16, 236, 463, 302), 15, fill=_PANEL, outline=_BORDER)
+    data = row or {}
+    panel((16, 71, 221, 180))
+    panel((229, 71, 463, 180))
+    write(29, 84, "TIẾN ĐỘ IN", 10, _MUTED, bold=True)
+    write(118, 118, "CÒN LẠI", 10, _MUTED, bold=True)
+    write(118, 137, duration(data.get("remaining")), 18, bold=True)
+
+    percent = print_progress(row) if row else None
+    gauge = (30, 99, 106, 175)
+    draw.arc(gauge, 135, 405, fill=_TRACK, width=7)
+    if percent:
+        angle = 135 + 270 * percent / 100
+        draw.arc(gauge, 135, angle, fill=_AMBER, width=7)
+        x, y = 68 + 34 * cos(radians(angle)), 137 + 34 * sin(radians(angle))
+        draw.ellipse((x-2, y-2, x+2, y+2), fill="#ffde9e")
+    write(68, 137, "—" if percent is None else f"{percent:.0f}%", 22, anchor="mm", bold=True)
+
+    tools = data.get("tools") or []
+    trays = data.get("trays") or []
+    bambu = data.get("bambu") is True
+    tool = next((item for item in tools if item["index"] == data.get("activeNozzle")), None)
+    tray = next((item for item in trays if item["index"] == data.get("activeTray")), None)
+    nozzle = data.get("nozzle") if bambu else (tool or (tools[0] if len(tools) == 1 else {})).get("temperature")
+    draw.line((346, 89, 346, 162), fill=_BORDER)
+    write(243, 89, "BÀN IN", 10, _MUTED, bold=True)
+    write(243, 113, temperature(data.get("bed")), 25, bold=True)
+    write(359, 89, "ĐẦU " + tool["label"] if tool else "ĐẦU IN", 10, _MUTED, bold=True)
+    write(359, 113, temperature(nozzle), 25, bold=True)
+    if data.get("warning") and data.get("state") != "FAILED":
+        write(243, 151, "Có cảnh báo", 11, _AMBER)
+
+    panel((16, 189, 463, 281))
+    write(29, 201, "AMS / CUỘN NHỰA" if bambu else "ĐẦU IN / MÀU NHỰA", 10, _MUTED, bold=True)
+    selected = tray if bambu else tool
+    if selected:
+        hex_color = selected.get("color")
+        suffix = f" · {hex_color}" if hex_color else ""
+        write(448, 206, f"Đang dùng {selected['label']}{suffix}", 11, _AMBER, anchor="rm", bold=True)
+    elif data.get("reportedSlot"):
+        write(448, 206, f"Khay máy báo {data['reportedSlot']}", 11, _MUTED, anchor="rm")
+
+    if bambu and trays:
+        columns = len(trays) if len(trays) <= 8 else (len(trays) + 1) // 2
+        step = 422 // columns
+        for i, item in enumerate(trays):
+            x, y = 29 + (i % columns) * step, 220 + (i // columns) * 26
+            is_active = item is tray
+            draw.rounded_rectangle((x, y, x+step-3, y+22), 4, fill=_BACKGROUND,
+                                   outline=_AMBER if is_active else _BORDER)
+            swatch(x+4, y+6, item.get("color"))
+            write(x+17, y+11, item["label"], 8 if columns >= 11 else 11,
+                  _AMBER if is_active else _WHITE, anchor="lm", bold=is_active)
+    elif tools:
+        for item in tools:
+            x = 29 + item["index"] * 106
+            is_active = item is tool
+            draw.rounded_rectangle((x, 220, x+100, 267), 6, fill=_BACKGROUND,
+                                   outline=_AMBER if is_active else _BORDER)
+            swatch(x+10, 229, item.get("color"))
+            write(x+27, 234, item["label"], 12, _AMBER if is_active else _WHITE, anchor="lm", bold=True)
+            write(x+10, 248, temperature(item.get("temperature")), 14, bold=True)
+    else:
+        write(29, 237, "Chưa có dữ liệu vật liệu", 14, _MUTED)
+
     if rows:
-        write(31, 251, f"MÁY {index + 1} / {len(rows)}", 11, _MUTED, bold=True)
+        write(28, 300, f"MÁY {index + 1} / {len(rows)}", 10, _MUTED, anchor="lm", bold=True)
         if len(rows) > 1:
-            draw.rounded_rectangle((31, 278, 207, 283), 2, fill=_TRACK)
+            draw.rounded_rectangle((125, 298, 259, 302), 2, fill=_TRACK)
             if elapsed > 0:
-                draw.rounded_rectangle((31, 278, 31 + round(176 * elapsed), 283), 2, fill=_AMBER)
-            write(220, 280, f"{seconds} giây/máy", 11, _MUTED, anchor="lm")
-    draw.line((320, 249, 320, 289), fill=_BORDER)
-    write(365, 264, clock.strftime("%H:%M"), 28, anchor="mm", bold=True)
-    write(447, 281, clock.strftime("%d/%m"), 12, _MUTED, anchor="rm")
+                draw.rounded_rectangle((125, 298, 125 + round(134 * elapsed), 302), 2, fill=_AMBER)
+    write(394, 299, clock.strftime("%H:%M"), 20, anchor="rm", bold=True)
+    write(449, 300, clock.strftime("%d/%m"), 11, _MUTED, anchor="rm")
