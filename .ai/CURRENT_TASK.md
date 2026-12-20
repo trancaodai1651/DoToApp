@@ -6,6 +6,8 @@
 
 Bản desktop `0.2.0-beta.5` tại `cfa3ff8` kèm OrcaSlicer 2.5.4, lưu preset cục bộ. Windows Setup, ZIP và hai DMG macOS đã được phát hành sau khi CI đạt. Windows thực kết nối được cổng LAN Creator 5 Pro 02 qua Gateway 02. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5) · [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
 
+Nghiệm thu Windows bằng Flashforge mô phỏng. Test và lưu bằng OrcaSlicer 2.5.4 đi kèm mở độc lập. Bản portable tích hợp đọc và hiển thị đúng preset sau khi khởi động lại với cùng hồ sơ thử. Chủ máy sẽ nhập Check Code thật sau. Node 24.16.0 với TEST_DB PostgreSQL 18.3 đạt 60/60. Ubuntu bootstrap với PowerShell 7.6.9 đạt.
+
 ## Windows tích hợp OrcaSlicer và LAN Gateway 02
 
 Đã phát hành beta.3 x64 `a294e4a` qua CI. Windows thực hiển thị OrcaSlicer 2.5.4 với thanh công cụ native và hai menu DoToPrintFarm. Node 24.16.0 với TEST_DB đạt 60/60, Python đạt 5 ca, bootstrap và rollback mô phỏng đạt. Chủ dự án duyệt đúng ba tuyến Tailscale `/32` tới các máy đã đăng ký. [GitHub Releases](https://github.com/trancaodai1651/DoToApp/releases/tag/windows-v0.1.0-beta.3)

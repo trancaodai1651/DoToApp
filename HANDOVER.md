@@ -8,7 +8,13 @@ Central 01 và Gateway 02 cập nhật qua bộ tự triển khai sau CI cho `0e
 
 GitHub Releases đã phát hành bản thử nghiệm `0.2.0-beta.5` tại `cfa3ff8`, gồm OrcaSlicer 2.5.4 bản chính thức và hồ sơ riêng theo tài khoản hệ điều hành. Windows giữ cửa sổ slicer trong phần nội dung của app và có cả Setup.exe lẫn ZIP. macOS mở cửa sổ native riêng từ bundle DoToPrintFarm, có DMG cho Apple Silicon và Intel. Gói Windows chưa ký Authenticode và gói macOS chưa được Apple notarize. [Bộ cài](https://github.com/trancaodai1651/DoToApp/releases/tag/desktop-v0.2.0-beta.5) · [Hướng dẫn desktop](docs/deployment/DESKTOP_APP.md)
 
-Sau cập nhật, Windows vẫn đi qua tuyến Tailscale của Gateway 02 và kết nối được cổng LAN của Creator 5 Pro 02. Kiểm tra này xác nhận đường truyền TCP. Test xác thực Flashforge, việc lưu rồi mở lại preset trên máy thực và gửi lô in còn chờ nghiệm thu. [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
+### Nghiệm thu kết nối và preset Flashforge trên Windows
+
+Windows đã xác nhận Gateway 02 giữ tuyến Tailscale đã duyệt tới Creator 5 Pro 02 và kết nối được TCP 8898. Chủ máy sẽ nhập Check Code trực tiếp sau. Test xác thực và gửi lô in trên máy thật còn chờ nghiệm thu.
+
+Đã đối chiếu SHA-256 của ZIP phát hành `0.2.0-beta.5`. Trong hồ sơ thử riêng, nút **Test** của OrcaSlicer 2.5.4 đi kèm báo kết nối thành công với API Flashforge mô phỏng. Công cụ thao tác Windows chặn một số cú nhấp vào cửa sổ OrcaSlicer nhúng, nên bước nhập, Test và lưu được thực hiện bằng chính OrcaSlicer đi kèm mở độc lập. Sau khi đóng và mở lại DoToPrintFarm với cùng hồ sơ thử, tiến trình OrcaSlicer mới đọc preset từ đĩa và hiển thị đúng preset trong **Prepare**. [CI desktop](https://github.com/trancaodai1651/DoToApp/actions/runs/50644772969)
+
+Khi thêm máy thật, vào **Prepare**, mở biểu tượng **Connection** cạnh **Printer** rồi chọn **Host Type → Flashforge**. Điền IP LAN, số sê-ri và Check Code vào ô **API Key / Password**. Chạy **Test** và bấm **OK** để lưu. [Mã nguồn OrcaSlicer 2.5.4](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.4/src/slic3r/Utils/Flashforge.cpp#L320-L341)
 
 ## DoToPrintFarm Windows với OrcaSlicer và LAN Gateway 02
 

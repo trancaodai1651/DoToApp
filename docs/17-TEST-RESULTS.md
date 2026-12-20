@@ -1,5 +1,11 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## Preset Flashforge trên DoToPrintFarm Windows 0.2.0-beta.5
+
+- Máy thật. Windows xác nhận Gateway 02 online và là gateway của tuyến Tailscale đã chọn. TCP 8898 tới Creator 5 Pro 02 thành công. Xác thực với Check Code thật được hoãn theo yêu cầu chủ máy.
+- Phòng thử Windows. Nút Test của OrcaSlicer 2.5.4 đi kèm xác thực thành công với API Flashforge mô phỏng. Lưu preset ghi đủ host, sê-ri và mã thử. Sau khi thoát rồi mở lại DoToPrintFarm, tiến trình OrcaSlicer mới đọc cấu hình preset thành công và hiển thị đúng preset trong Prepare. Công cụ thao tác Windows giới hạn cú nhấp vào cửa sổ nhúng, nên bước Test và lưu dùng cửa sổ OrcaSlicer đi kèm mở độc lập với cùng hồ sơ thử.
+- Ubuntu WSL. `npm test` đạt 60/60 trên Node 24.16.0 với PostgreSQL 18.3 TEST_DB riêng. `bash tests/bootstrap.sh` đạt trên Node 24.16.0 và PowerShell 7.6.9.
+
 ## Gỡ OrcaSlicer khỏi web và đóng gói desktop
 
 - Node 24.16.0 trên PostgreSQL 17.12 TEST_DB đạt 60/60. Kiểm tra mới xác nhận route cũ chuyển về Kho mẫu, dashboard không có lối vào slicer và print host cũ vẫn được kiểm thử. Ember Python 5 ca, Ubuntu bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.

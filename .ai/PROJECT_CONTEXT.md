@@ -4,6 +4,8 @@
 
 `apps/desktop` đóng gói OrcaSlicer chính thức cho Windows và macOS. Windows giữ cửa sổ OrcaSlicer ở vùng nội dung DoToPrintFarm. macOS mở cửa sổ native từ bundle. OrcaSlicer lưu preset và kết nối trong profile riêng của app. Máy trạm đi tới IP từng máy in theo tuyến được Gateway 02 quảng bá và tailnet cấp quyền. Tag `desktop-v*` chạy quy trình phát hành Windows Setup, ZIP và macOS DMG trong `.github/workflows/desktop-release.yml`.
 
+Với Physical Printer loại Flashforge, trường `API Key / Password` nhận Check Code của máy. Có đủ sê-ri và Check Code thì Test dùng API LAN Flashforge. Hồ sơ thử riêng xác nhận preset giữ các trường kết nối qua lần thoát và mở lại DoToPrintFarm.
+
 ## OrcaSlicer native và máy in lưu qua Gateway 02
 
 Dashboard web giữ Kho mẫu và chuyển URL slicer cũ về Kho mẫu. Cầu OctoPrint `/orca-host/<printer>` duy trì khóa đã cấp theo tài khoản và máy để nhận bản đã cắt. Gateway 02 làm nhiệm vụ in sau xác nhận web. Bản desktop có thêm luồng trực tiếp từ OrcaSlicer tới máy in qua mạng LAN được phép.
