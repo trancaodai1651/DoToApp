@@ -57,6 +57,7 @@ export function sanitize(p) {
   for(const k of ['percent','remaining','elapsed','bed','bedTarget','chamber','layer','layers','speed','fan','flow','objectCount'])row[k]=number(p[k])
   const caps=sanitizeCaps(p.capabilities)
   if(caps)row.capabilities=caps
+  if(row.state==='IDLE'&&p.awaitingClear===true)row.awaitingClear=true
   return row
 }
 export class Farm {

@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## OrcaSlicer · Máy in và tệp in
+
+Bản nhận diện bàn `a482d0c` đạt CI và chạy trên hai máy. Đã bổ sung danh sách máy ở OrcaSlicer, nhập tệp riêng hoặc dùng chung model, và trạng thái Đang nghỉ cho Flashforge khi hoàn tất. Node 24 với TEST_DB đạt 55/55, bootstrap, rollback mô phỏng và Chrome giả lập đạt. Không phát lệnh máy in trong đợt triển khai.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 Đã kiểm tra các nguồn công khai và cập nhật nhận diện tham chiếu bàn in Creator 5/Pro. Phòng thử xác nhận bàn 2 có 16 vật thể ở dự án đối chiếu, gợi ý khi tên bị rút gọn, không tự chọn khi tên trùng hoặc gói có nhiều bàn mà tên không cho biết bàn. Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 54/54. Bootstrap và rollback giả lập đạt. Mã ở workspace, chưa triển khai hoặc kiểm tra lệnh trên thiết bị.

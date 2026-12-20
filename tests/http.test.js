@@ -13,9 +13,10 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
  const dir=mkdtempSync(join(tmpdir(),'farm-http-'))
  const secret=()=>randomBytes(32).toString('hex')
  const key=secret(),password=secret(),id=secret().slice(0,16),origin='https://farm.invalid'
- const sha='a'.repeat(40),cameraId='cam-'+id,pwUser='pw-'+id
+ const sha='a'.repeat(40),cameraId='cam-'+id,otherCreatorId='alt-'+id,pwUser='pw-'+id
  const config=join(dir,'farm.json'),url='http://127.0.0.1:19770'
- writeFileSync(config,JSON.stringify({origin,key,devices:[{id,name:'Fixture',model:'A1'},{id:cameraId,name:'Fixture camera',model:'Creator 5 Pro',camera:true}],users:[
+ writeFileSync(config,JSON.stringify({origin,key,devices:[{id,name:'Fixture',model:'A1'},{id:cameraId,name:'Fixture camera',model:'Creator 5 Pro',camera:true},
+  {id:otherCreatorId,name:'Fixture Creator',model:'Creator 5 Pro'}],users:[
   {name:'operator',hash:await hash(password),role:'Viewer',printers:[id],groups:[],commands:[]},
   {name:'super',hash:await hash(password),role:'Super Admin',camera:true,printers:[],groups:[],commands:[]},
   {name:pwUser,hash:await hash(password),role:'Viewer',printers:[id],groups:[],commands:[]}
@@ -255,6 +256,23 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   assert.ok(Array.isArray(plateList.files))
   assert.equal(plateList.reference,null)
   assert.equal(plateList.plateHint,null)
+  const printerFiles=printerId=>url+'/api/models/print-files?'+new URLSearchParams({printerId,search:'part'})
+  assert.equal((await fetch(printerFiles(cameraId),{headers})).status,403)
+  assert.equal((await fetch(printerFiles('missing'),{headers:privileged})).status,404)
+  const importPrivate=url+'/api/models/files?'+new URLSearchParams({name:'private-part.gcode',model:'Creator 5 Pro',
+    material:'PLA',layer:'0.2',nozzle:'0.4',targetPrinterId:cameraId,printOnly:'1'})
+  const uploadHeaders={...privileged,'Content-Type':'application/octet-stream'}
+  assert.equal((await fetch(importPrivate.replace(cameraId,id),{method:'POST',body:gcode,headers:uploadHeaders})).status,400)
+  const privateFile=await fetch(importPrivate,{method:'POST',body:gcode,headers:uploadHeaders})
+  assert.equal(privateFile.status,201)
+  const privateEntry=(await privateFile.json()).file
+  assert.equal(privateEntry.settings.targetPrinterId,cameraId)
+  const printFiles=async printerId=>(await fetch(printerFiles(printerId),{headers:privileged})).json()
+  assert.ok((await printFiles(cameraId)).some(f=>f.id===privateEntry.id))
+  const shared=await printFiles(otherCreatorId)
+  assert.ok(shared.some(f=>f.id===asset.id))
+  assert.ok(!shared.some(f=>f.id===privateEntry.id))
+  assert.equal((await printFiles(id)).length,0)
   const download=url+'/api/models/download?id='+asset.id+'&modelId='+mId
   assert.equal((await fetch(download,{headers})).status,403)
   const attachment=await fetch(download,{headers:privileged})

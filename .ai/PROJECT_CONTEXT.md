@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## OrcaSlicer · Máy in và tệp in
+
+Orca Desktop giữ môi trường cách ly. Thanh web lấy danh sách máy DoToPrintFarm theo quyền hiện có. Tệp đã cắt nhập từ máy được lưu một lần trong Kho mẫu. `targetPrinterId` trong metadata tùy chọn giới hạn bản in cho máy cụ thể và được kiểm ở cả Central và Gateway. Khi thiếu trường này, áp dụng kiểm tra model như trước. `awaitingClear` báo Flashforge đã hoàn tất nhưng chưa báo sẵn sàng nhận lô mới.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 Gateway Creator đọc `/detail` và chuẩn hóa `printFileName` thành `job`. Central kiểm tra quyền xem máy, hãng và trạng thái mới, tìm tham chiếu 3MF theo UUID tệp DoToPrintFarm hoặc theo tên. Sơ đồ dùng hình vị trí trong tệp và chỉ để đối chiếu. Giao thức LAN bỏ từng vật thể trên firmware Flashforge 2.0.0 gốc chưa được xác minh. Xem [ghi chú giao thức](../connectors/README.md).

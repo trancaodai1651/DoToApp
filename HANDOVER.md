@@ -1,5 +1,15 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## OrcaSlicer · Danh sách máy và nhập tệp in
+
+Bản nhận diện bàn `a482d0c49a7c3d2ce979718d8eae23a31edf8471` đã qua [CI](https://github.com/trancaodai1651/DoToApp/actions/runs/50573532366). Qua SSH Tailscale, bộ cập nhật báo cùng SHA trên Central 01 và Gateway 02. Giao diện HTTPS trả đúng tệp `app.js` của bản phát hành.
+
+Nút Máy in trong thanh web OrcaSlicer và nút Tệp in ở chi tiết máy dùng cùng danh sách DoToPrintFarm theo quyền của tài khoản. Import G-code hoặc 3MF đã cắt vào Kho mẫu với phạm vi chỉ máy được chọn hoặc dùng chung model. Máy cùng hãng nhưng khác model cần bản cắt phù hợp. Tệp chỉ hiện nút in khả dụng khi máy rảnh, khay nhựa khớp và hỗ trợ tải tệp, khởi động in đã xác minh. Người vận hành chọn máy và xác nhận bàn trống trong hộp thoại in.
+
+Flashforge chuyển sang Đang nghỉ khi telemetry mới báo hoàn tất. Chờ firmware báo sẵn sàng sau khi bàn được dọn để mở lô mới. Cách này giữ điều kiện in ở Central và Gateway. Không gửi lệnh dọn bàn tự động.
+
+Kiểm thử Ubuntu Node 24.16.0 với TEST_DB PostgreSQL 17.12 đạt 55/55. Bootstrap PowerShell 7.6.9 và rollback mô phỏng đạt. Chrome với API giả lập xác nhận máy mới, hai phạm vi nhập, khóa in lúc chờ dọn bàn và mở khi sẵn sàng. Chưa in trên máy thật.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 Central 01 và Gateway 02 được ghi nhận cùng chạy `ddd0b55` trong lần triển khai trước. Mã mới đã kiểm thử cục bộ và chưa triển khai. Không có migration hay thay đổi cấu hình Gateway.

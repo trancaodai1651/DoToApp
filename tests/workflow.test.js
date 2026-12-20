@@ -346,6 +346,10 @@ test('print requires verified device, fresh matching telemetry, permissions, idl
     assert.throws(()=>printOptions({...p,slots:[{...p.slots[0],...change}]},file,request,user))
   }
   assert.throws(()=>printOptions(p,file,{...request,bedChecked:false},user),/BED_CHECK_REQUIRED/)
+  assert.throws(()=>printOptions({...p,awaitingClear:true},file,request,user),/BED_CLEAR_PENDING/)
+  const scoped={...file,settings:{...file.settings,targetPrinterId:p.id}}
+  assert.doesNotThrow(()=>printOptions(p,scoped,request,user))
+  assert.throws(()=>printOptions(p,{...scoped,settings:{...scoped.settings,targetPrinterId:'another'}},request,user),/WRONG_TARGET/)
   assert.throws(()=>printOptions(p,file,{...request,flow:true},user),/UNSUPPORTED_OPTION/)
 })
 
@@ -550,4 +554,21 @@ test('Creator current job resolves exact files and board suffixes without treati
   assert.equal(creatorReference(files,hint(ready.name,{state:'IDLE'})),null)
   assert.equal(creatorReference(files,hint('Creator Pro Puzzle Set_plate_257.3mf')),null)
   assert.equal(creatorReference([source],hint('doto-'+id+'.gcode.3mf')),null)
+})
+
+test('Creator completion shows idle and waits for the next ready report before starting another job',()=>{
+  const device={id:'fixture',model:'Creator 5 Pro'},at=Date.now()
+  const done=normalize(device,{status:'completed',printProgress:1},at)
+  assert.equal(done.state,'IDLE')
+  assert.equal(done.percent,null)
+  assert.equal(sanitize(done).awaitingClear,true)
+  const request={file:'test.gcode',bedChecked:true}
+  assert.throws(()=>validateCommand(done,'startPrint',request),/BAD_STATE/)
+  const ready=normalize(device,{status:'ready'},at+1)
+  assert.equal(ready.state,'IDLE')
+  assert.equal(sanitize(ready).awaitingClear,undefined)
+  assert.doesNotThrow(()=>validateCommand(ready,'startPrint',request))
+  assert.equal(normalize(device,{status:'printing',printProgress:1},at).state,'PRINTING')
+  assert.equal(normalize(device,{status:'error',errorCode:'E0162'},at).state,'FAILED')
+  assert.equal(normalize({id:'fixture',model:'A1'},{gcode_state:'FINISH'},at).state,'COMPLETED')
 })

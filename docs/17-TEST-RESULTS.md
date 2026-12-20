@@ -1,5 +1,12 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## OrcaSlicer · Máy in và tệp in
+
+- Ubuntu Node 24.16.0 với PostgreSQL 17.12 dùng riêng qua TEST_DB đạt 55/55. Kiểm tra tệp riêng không xuất hiện trên máy khác, dùng chung đúng model và từ chối máy sai model. Kiểm tra Flashforge báo hoàn tất, chờ dọn bàn và trở lại sẵn sàng.
+- Bootstrap trên Ubuntu với Node 24.16.0 và pwsh 7.6.9 đạt. Rollback mô phỏng đạt.
+- Chrome với API giả lập xác nhận máy mới hiện trong danh sách, nhập tệp riêng hoặc dùng chung model, nút in khóa khi chờ dọn bàn và mở lại khi máy sẵn sàng.
+- Bản nhận diện bàn `a482d0c` qua [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50573532366) và đã xác nhận trên cả 01 và 02. Chưa chạy lệnh in trên máy thật.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 - `npm test` trên Ubuntu với Node 24.16.0, migration và TEST_DB PostgreSQL 17.12 dùng riêng qua loopback đạt 54/54, không bỏ qua. Kiểm tra quyền endpoint, tên DoToPrintFarm, tên khớp với hậu tố bàn, tên rút gọn, tệp trùng, trạng thái cũ và gói nhiều bàn.

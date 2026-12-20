@@ -280,7 +280,7 @@ const app=createServer(safe(async(req,res)=>{
     })
   }
 
-  if(/^\/api\/models\/(files|plates|profiles|download|preview|remove-file|slice|print|job)$/.test(path)){
+  if(/^\/api\/models\/(files|plates|profiles|print-files|download|preview|remove-file|slice|print|job)$/.test(path)){
     if(!canOperate(user))return send(res,403,{error:'DENIED'})
     try{return await library.handle(req,res,parsedUrl,user)}
     catch(e){return send(res,400,{error:safeErr(e,'INVALID_FILE')})}

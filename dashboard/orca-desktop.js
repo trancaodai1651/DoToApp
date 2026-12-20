@@ -1,4 +1,4 @@
-export function attachDesktop(host,api,getFile,{attachFile,fileError,modelOptionsHtml,modelFilesLink,print}){
+export function attachDesktop(host,api,getFile,{attachFile,fileError,modelOptionsHtml,modelFilesLink,print,openPrinters}){
   const dialog=document.createElement('dialog')
   dialog.className='studio-session'
   dialog.innerHTML=`<header><strong>OrcaSlicer Desktop</strong><span role="status">Đang khởi động…</span>
@@ -6,6 +6,7 @@ export function attachDesktop(host,api,getFile,{attachFile,fileError,modelOption
     <button type="button" data-project>Lưu dự án</button>
     <button type="button" data-presets>Lưu preset</button>
     <button type="button" data-files>Lưu vào Kho mẫu</button>
+    <button type="button" data-printers>Máy in</button>
     <button type="button" data-size>Toàn màn hình</button>
     <button type="button" data-retry hidden>Kết nối lại</button>
     <button type="button" data-close>Đóng phiên</button></header>
@@ -18,6 +19,7 @@ export function attachDesktop(host,api,getFile,{attachFile,fileError,modelOption
   const find=q=>dialog.querySelector(q)
   const status=find('header span'),screen=find('main'),panel=find('aside'),retry=find('[data-retry]')
   const controls=find('.studio-controls'),note=find('aside p'),hint=find('footer span')
+  find('[data-printers]').onclick=openPrinters
   let rfb,active=false,pending=false,current={},timer,sync,revision=0,requested
   const hide=()=>{revision++;panel.hidden=true;rfb?.focus()}
   const show=(title,html)=>{

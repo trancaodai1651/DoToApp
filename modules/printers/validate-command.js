@@ -6,7 +6,7 @@ const VALID_AXES = ['X','Y','Z']
 export function validateCommand(printer, action, rawParams = {}) {
   if (!actions.includes(action)) throw Error('INVALID_ACTION')
   const params = rawParams && typeof rawParams === 'object' ? rawParams : {}
-  const state = printer?.state || 'UNKNOWN'
+  const state = printer?.awaitingClear ? 'COMPLETED' : printer?.state || 'UNKNOWN'
 
   if (action === 'pausePrint') {
     if (state !== 'PRINTING') throw Error('BAD_STATE')

@@ -8,6 +8,7 @@ export function checkAccess(printer,request,user){
   if(request.bedLevel===true)required.push('bedLevel')
   if(user&&required.some(op=>!allowed(user,p,op)))throw Error('DENIED')
   if(required.some(op=>p.capabilities?.[op]!=='supported'))throw Error('UNVERIFIED')
+  if(p.awaitingClear)throw Error('BED_CLEAR_PENDING')
   if(!Number.isSafeInteger(p.at)||!p.at||p.stale||p.errors?.length||p.warnings?.length||p.notices?.length||p.state!=='IDLE')throw Error('BAD_STATE')
   return p
 }
@@ -15,7 +16,7 @@ export function checkAccess(printer,request,user){
 export function printOptions(printer,file,request,user){
   const p=checkAccess(printer,request,user)
   const s=file.settings
-  if(s.model!==p.model||file.kind!=='ready')throw Error('WRONG_TARGET')
+  if(s.model!==p.model||file.kind!=='ready'||(s.targetPrinterId&&s.targetPrinterId!==p.id))throw Error('WRONG_TARGET')
   const {bedLevel}=validateCommand(p,'startPrint',{file:file.name,bedChecked:request.bedChecked,bedLevel:request.bedLevel})
   const slot=p.slots?.find(x=>x.id===request.slotId)
   if(!slot?.loaded||slot.material.trim().toUpperCase()!==s.material||slot.nozzle!==s.nozzle)throw Error('INCOMPATIBLE_FILAMENT')

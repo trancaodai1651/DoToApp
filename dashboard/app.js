@@ -1462,6 +1462,7 @@ function renderPrinterDetail(){
               ${isPaused?'Tiếp tục in':'Tạm dừng'}
             </button>
             <button type="button" class="btn btn-soft" data-open-skip="${esc(p.id)}">${isFlashforgeModel(p.model)?'Sơ đồ vật thể':'Bỏ qua vật thể'}${realCount?` (${realCount})`:''}</button>
+            ${canOperate()?`<button type="button" class="btn btn-soft" data-printer-files="${esc(p.id)}">Tệp in</button>`:''}
           </div>
           <div class="modal-actions mt-12">
             <button type="button" class="btn btn-soft-danger btn-sm" data-cmd-confirm="cancelPrint" data-cmd-printer="${esc(p.id)}">Hủy lô in</button>
@@ -2861,6 +2862,8 @@ const fileError=e=>({
   DENIED:'Tài khoản thiếu quyền tải tệp, in hoặc cân bàn.',
   BAD_STATE:'Máy không còn rảnh hoặc đang báo lỗi.',
   GATEWAY_OFFLINE:'Gateway đang ngoại tuyến.',
+  BED_CLEAR_PENDING:'Máy đã in xong. Lấy mẫu và xác nhận bàn trống trên máy.',
+  WRONG_TARGET:'Tệp in không được cấu hình cho máy này.',
   UNVERIFIED:'Gateway chưa xác minh tính năng này trên máy.',
   GATEWAY_TIMEOUT:'Hết thời gian chờ phản hồi.'
 })[e.message]||e.message
@@ -2869,7 +2872,8 @@ async function attachFile(modelId,file,values){
   if(!file.size||file.size>(/\.3mf$/i.test(file.name)?100663296:33554432))throw Error('INVALID_FILE_SIZE')
   const q=new URLSearchParams({modelId,name:file.name})
   const fields={model:values.targetModel,material:values.material,nozzle:values.nozzleMm,layer:values.layerMm,
-    title:values.title,sku:values.sku,sourceOnly:values.sourceOnly?'1':undefined}
+    title:values.title,sku:values.sku,sourceOnly:values.sourceOnly?'1':undefined,
+    printOnly:values.printOnly?'1':undefined,targetPrinterId:values.targetPrinterId}
   for(const [key,value] of Object.entries(fields))if(value!=null&&value!=='')q.set(key,value)
   const r=await fetch('/api/models/files?'+q,{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file})
   if(r.status===401)showLogin()
@@ -3011,6 +3015,7 @@ function renderOrca(){
       </div>
       <div class="orca-actions">
         <button class="btn btn-primary" type="button" id="orca-desktop">OrcaSlicer Desktop</button>
+        <button class="btn btn-soft" type="button" id="orca-printers">Máy in</button>
         <a class="btn btn-soft" href="/?view=models">Kho mẫu</a>
         <button class="btn btn-primary" type="submit" form="orca-form" id="orca-slice" disabled>Cắt lớp</button>
       </div>
@@ -3345,6 +3350,8 @@ function renderOrca(){
     }
   }
 
+  const openPrinters=()=>openPrinterFiles()
+  $('orca-printers').onclick=openPrinters
   const launchDesktop=attachDesktop(host,api,async()=>{
     if(method.value==='library'){
       if(libraryFiles.get(source.value)?.kind!=='source')throw Error('NO_SOURCE')
@@ -3357,7 +3364,7 @@ function renderOrca(){
       model.add(new Option(saved.model.name,saved.model.id))
     }
     return imported
-  },{attachFile,fileError,modelOptionsHtml,modelFilesLink,print:async file=>{
+  },{attachFile,fileError,modelOptionsHtml,modelFilesLink,openPrinters,print:async file=>{
     try{state.printers=await api('/api/printers');openLibraryPrint(file)}
     catch(err){toast(fileError(err),'error')}
   }})
@@ -3458,14 +3465,146 @@ async function loadModelFiles(modelId){
   }catch(e){panel.textContent='Không thể tải tệp của mẫu. '+fileError(e)}
 }
 
-function openLibraryPrint(file){
+function availableForLibraryPrint(p){
+  return p.state==='IDLE'&&!p.stale&&!p.awaitingClear&&!p.errors?.length&&!p.warnings?.length&&!p.notices?.length&&
+    p.capabilities?.startPrint==='supported'&&p.capabilities?.uploadFile==='supported'
+}
+
+function libraryPrintSlots(printer,s){
+  return (printer?.slots||[]).filter(t=>t.loaded&&t.material.trim().toUpperCase()===s.material&&t.nozzle===s.nozzle&&
+    (s.packaged?(isBambuModel(s.model)?s.tool===0&&/^(T0|AMS[1-4]?-[1-4])$/.test(t.id):/^[1-4]$/.test(t.id)&&!!t.color):t.tool===s.tool))
+}
+
+function openPrinterFiles(preferredId){
+  if(!canOperate())return
+  const dialog=$('entity-dialog'),host=$('entity-dialog-body')
+  $('entity-dialog-title').textContent='Máy in DoToPrintFarm'
+  $('entity-dialog-sub').textContent='Chọn máy để xem và nhập tệp đã cắt.'
+  host.innerHTML=`<div class="stack-form" id="printer-files-panel">
+    <label class="field">Máy in<select id="printer-file-target"></select></label>
+    <p role="status" id="printer-file-status"></p>
+    <form class="stack-form" id="printer-file-import">
+      <label class="field">Tệp đã cắt<input type="file" class="file-upload" name="file" accept=".gcode,.3mf" required></label>
+      <label class="field">Dùng cho<select name="scope">
+        <option value="printer">Chỉ máy đang chọn</option>
+        <option value="model">Các máy cùng model</option>
+      </select></label>
+      <div class="field-row-3">
+        <label class="field">Nhựa<input name="material" value="PLA" maxlength="32" required></label>
+        <label class="field">Đầu phun (mm)<select name="nozzleMm"><option>0.4</option><option>0.6</option></select></label>
+        <label class="field">Chiều cao lớp (mm)<input name="layerMm" type="number" min="0.08" max="0.36" step="0.001" value="0.2" required></label>
+      </div>
+      <button type="submit" class="btn btn-primary">Import tệp in</button>
+      <p role="status" class="form-feedback" id="printer-file-result"></p>
+    </form>
+    <h3>Tệp in tương thích</h3>
+    <label class="field">Tìm theo tên tệp<input id="printer-file-search" type="search" maxlength="120"></label>
+    <div class="stack-form" id="printer-file-list"></div>
+  </div>`
+  const panel=$('printer-files-panel'),target=$('printer-file-target'),form=$('printer-file-import')
+  const list=$('printer-file-list'),note=$('printer-file-status'),feedback=$('printer-file-result'),search=$('printer-file-search')
+  const current=()=>state.printers.find(p=>p.id===target.value)
+  const isOpen=()=>dialog.open&&panel.isConnected
+  let files=[],generation=0,loading=false,searchTimer,inventoryKey
+  function updateStatus(){
+    const p=current()
+    note.textContent=p?statusMeta(p).label+(p.awaitingClear?' · Xác nhận bàn trống trên máy để in lô mới.':''):'Chưa có máy in trong phạm vi tài khoản.'
+    form.hidden=!p
+    for(const button of list.querySelectorAll('[data-print-file]')){
+      const file=files.find(f=>f.id===button.dataset.printFile)
+      button.disabled=!p||!file||!availableForLibraryPrint(p)||!libraryPrintSlots(p,file.settings).length
+      button.title=button.disabled?'Cần máy rảnh, đủ quyền, tính năng in qua LAN đã xác minh và khay nhựa khớp tệp.':''
+    }
+  }
+  async function loadFiles(){
+    const version=++generation,id=target.value
+    files=[]
+    list.textContent=id?'Đang tải tệp in…':''
+    updateStatus()
+    if(!id)return
+    try{
+      const next=await api('/api/models/print-files?'+new URLSearchParams({printerId:id,search:search.value.trim()}))
+      if(version!==generation||!isOpen())return
+      files=next
+      list.innerHTML=files.map(file=>`<div class="file-row">
+        <div><strong>${esc(file.name)}</strong>
+          <div class="small muted">${esc(file.settings.material)} · béc ${esc(file.settings.nozzle)} mm · ${file.settings.targetPrinterId?'Riêng máy':'Dùng chung model'}</div></div>
+        <button type="button" class="btn btn-primary btn-sm" data-print-file="${esc(file.id)}">In trên máy này</button>
+      </div>`).join('')||'<p class="small muted">Chưa có tệp phù hợp.</p>'
+      updateStatus()
+    }catch(err){
+      if(version===generation&&isOpen())list.textContent='Chưa tải được tệp in. '+fileError(err)
+    }
+  }
+  function refreshPrinters(){
+    const key=JSON.stringify(state.printers.map(({id,name,model})=>[id,name,model]))
+    if(key===inventoryKey)return updateStatus()
+    inventoryKey=key
+    const previous=target.value||preferredId
+    const previousModel=target.selectedOptions[0]?.dataset.model
+    target.replaceChildren(new Option('Chọn máy in',''))
+    for(const p of state.printers){
+      const option=new Option(p.name+' · '+p.model,p.id)
+      option.dataset.model=p.model
+      target.add(option)
+    }
+    if(previous&&state.printers.some(p=>p.id===previous))target.value=previous
+    if(target.value!==previous||previousModel!==current()?.model||!files.length)void loadFiles()
+    else updateStatus()
+  }
+  target.onchange=()=>void loadFiles()
+  search.oninput=()=>{
+    clearTimeout(searchTimer)
+    searchTimer=setTimeout(()=>{if(isOpen())void loadFiles()},250)
+  }
+  list.onclick=event=>{
+    const button=event.target.closest('[data-print-file]')
+    if(!button||button.disabled)return
+    const file=files.find(f=>f.id===button.dataset.printFile)
+    const p=current()
+    if(file&&p&&availableForLibraryPrint(p))openLibraryPrint(file,p.id)
+  }
+  form.onsubmit=async event=>{
+    event.preventDefault()
+    const p=current()
+    if(!p||loading)return
+    const {file,scope,...values}=Object.fromEntries(new FormData(form))
+    if(!file?.size)return
+    loading=true
+    target.disabled=true
+    const button=form.querySelector('button[type=submit]')
+    button.disabled=true
+    feedback.textContent='Đang nhập tệp…'
+    try{
+      const {file:saved,model}=await attachFile('',file,{...values,targetModel:p.model,printOnly:true,targetPrinterId:scope==='printer'?p.id:undefined})
+      if(model)state.models=[model,...state.models]
+      if(!isOpen())return
+      form.elements.file.value=''
+      search.value=''
+      feedback.textContent='Đã lưu '+saved.name+'.'
+      await loadFiles()
+    }catch(err){
+      if(isOpen())feedback.textContent=fileError(err)
+    }finally{
+      loading=false
+      target.disabled=false
+      button.disabled=false
+    }
+  }
+  if(!dialog.open)dialog.showModal()
+  refreshPrinters()
+  void api('/api/printers').then(rows=>{if(isOpen()){state.printers=rows;refreshPrinters()}}).catch(()=>{})
+  const timer=setInterval(()=>{if(isOpen())refreshPrinters();else clearInterval(timer)},1500)
+}
+
+function openLibraryPrint(file,printerId){
   const s=file.settings
   const dlg=$('entity-dialog')
   const bodyEl=$('entity-dialog-body')
   $('entity-dialog-title').textContent='In từ Kho mẫu'
   $('entity-dialog-sub').textContent=file.name+' · '+s.model+' · '+s.material+' · '+s.nozzle+' mm'
-  const targets=state.printers.filter(p=>p.model===s.model&&p.state==='IDLE'&&!p.errors?.length&&!p.warnings?.length&&!p.notices?.length&&
-    p.capabilities?.startPrint==='supported'&&p.capabilities?.uploadFile==='supported')
+  const targets=state.printers.filter(p=>p.model===s.model&&(!printerId||p.id===printerId)&&
+    (!s.targetPrinterId||p.id===s.targetPrinterId)&&availableForLibraryPrint(p))
   bodyEl.innerHTML=`<form id="library-print" class="stack-form">
     <div class="field"><label for="library-target">Máy in đang rảnh</label>
     <select id="library-target" required>${targets.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
@@ -3480,8 +3619,7 @@ function openLibraryPrint(file){
   const form=$('library-print'),target=$('library-target'),slot=$('library-slot'),submit=form.querySelector('button')
   target.onchange=()=>{
     const p=targets.find(x=>x.id===target.value)
-    const slots=(p?.slots||[]).filter(t=>t.loaded&&t.material.trim().toUpperCase()===s.material&&t.nozzle===s.nozzle&&
-      (s.packaged?(isBambuModel(s.model)?s.tool===0&&/^(T0|AMS[1-4]?-[1-4])$/.test(t.id):/^[1-4]$/.test(t.id)&&!!t.color):t.tool===s.tool))
+    const slots=libraryPrintSlots(p,s)
     slot.innerHTML=slots.map(t=>`<option value="${esc(t.id)}">${esc(t.id+' · '+t.material+' '+(t.color||''))}</option>`).join('')
     form.elements.level.disabled=p?.capabilities?.bedLevel!=='supported'
     form.elements.level.checked=!form.elements.level.disabled
@@ -3511,7 +3649,7 @@ function openLibraryPrint(file){
       toast(message,'error')
     }
   }
-  dlg.showModal()
+  if(!dlg.open)dlg.showModal()
 }
 
 function getEditingModel(){
@@ -4131,6 +4269,7 @@ document.addEventListener('click',async ev=>{
   if(el.dataset.editPrinter){startEditPrinter(el.dataset.editPrinter);return}
   if(el.dataset.testLan){await runLanProbe();return}
   if(el.dataset.openSkip){setView('skip-objects',{printerId:el.dataset.openSkip});return}
+  if(el.dataset.printerFiles){openPrinterFiles(el.dataset.printerFiles);return}
   if(el.dataset.openControl){
     setView('printer-control',{printerId:el.dataset.controlPrinter||state.selectedPrinterId,controlTab:el.dataset.openControl})
     return

@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## OrcaSlicer · Máy in và tệp in
+
+Đối chiếu danh sách máy và một tệp đã cắt khi người vận hành dùng phiên production. Quan sát Creator 5 Pro chuyển từ hoàn tất sang sẵn sàng sau khi người vận hành dọn bàn. Tiếp tục kiểm chứng endpoint bỏ từng vật thể đúng firmware gốc 2.0.0. Cần bằng chứng đọc được ID, trạng thái trước và sau, từ chối lô sai và phân biệt điều khiển LAN với ứng dụng hãng.
+
 ## Creator 5 Pro 2.0.0 · Nhận diện bàn từ tên tệp đang in
 
 Đối chiếu bản xuất đã cắt đúng bàn với lô trên Creator 5 Pro firmware gốc 2.0.0. Chỉ cần bản sao tệp ngoài Git, xác nhận đuôi tên đang hiển thị và tùy chọn Exclude Objects của bản đã cắt. Cần tài liệu hãng hoặc bằng chứng có phép trên máy thử cho endpoint LAN đọc lô, bàn, ID vật thể, trạng thái đã bỏ và thao tác bỏ một vật thể. Xác thực bằng đọc lại trước khi mở capability. Ghi phạm vi triển khai riêng khi phát hành.

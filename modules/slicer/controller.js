@@ -144,6 +144,11 @@ export class LibraryController{
       const worker=query.profiles==='0'?null:await workerStatus(this.url)
       return send(res,200,{files:await this.files.list(query.modelId),profiles:worker?.profiles||[],online:!!worker})
     }
+    if(req.method==='GET'&&path==='print-files'){
+      const printer=this.farm.list(user).find(p=>p.id===query.printerId)
+      if(!printer)return send(res,404,{error:'PRINTER_NOT_FOUND'})
+      return send(res,200,await this.files.forPrinter(printer,query.search))
+    }
     if(req.method==='GET'&&path==='profiles'){
       const worker=await workerStatus(this.url)
       return send(res,200,{profiles:worker?.profiles||[],online:!!worker})
@@ -173,7 +178,12 @@ export class LibraryController{
       if(this.uploading)return send(res,409,{error:'UPLOAD_BUSY'})
       this.uploading=true
       try{
-        const file=prepareFile(query.name,await body(req,/\.3mf$/i.test(query.name)?MAX_PROJECT:MAX_BYTES,true),query,query.sourceOnly==='1'?'source':undefined)
+        const target=query.targetPrinterId?this.farm.list(user).find(p=>p.id===query.targetPrinterId):null
+        if(query.targetPrinterId&&(!target||target.model!==query.model))throw Error('WRONG_TARGET')
+        const limit=target||query.printOnly==='1'?MAX_BYTES:/\.3mf$/i.test(query.name)?MAX_PROJECT:MAX_BYTES
+        const kind=target||query.printOnly==='1'?'ready':query.sourceOnly==='1'?'source':undefined
+        const file=prepareFile(query.name,await body(req,limit,true),query,kind)
+        if(target)file.settings.targetPrinterId=target.id
         const saved=await this.importFile(query,file,user)
         return send(res,201,query.modelId?saved.file:saved)
       }finally{this.uploading=false}

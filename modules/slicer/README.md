@@ -1,5 +1,11 @@
 # Kho mẫu, OrcaSlicer và in từ tệp
 
+## Tệp in theo máy
+
+Mở **OrcaSlicer Desktop → Máy in** hoặc **Chi tiết máy → Tệp in**. Chọn một máy đã đăng ký để nhập G-code hoặc 3MF đã cắt. Chọn **Chỉ máy đang chọn** hoặc **Các máy cùng model**. Tệp được lưu vào Kho mẫu. Các máy Bambu dùng gói `.gcode.3mf`. Máy khác model cần tệp đã cắt cho đúng cấu hình.
+
+**In trên máy này** mở bước chọn khay, các tùy chọn và xác nhận bàn in. Cần trạng thái sẵn sàng còn mới, đúng nhựa và béc, quyền in và capability tải tệp. Tên máy mới lấy từ DoToPrintFarm trên thanh web OrcaSlicer. Preset máy trong Desktop vẫn dùng để chọn cấu hình khi cắt.
+
 ## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
 
 /OrcaSlicer mở Desktop sau khi xác thực. /OrcaSlicer?quick=1 giữ chế độ cắt nhanh. Tệp nguồn trong Kho mẫu mở đúng dự án, bản đã cắt vẫn có xem lớp. Trong Desktop lưu dự án hoặc xuất G-code vào Home rồi chọn Lưu vào Kho mẫu. Chọn máy & in mở bước kiểm tra hiện có. Lưu preset vào tài khoản riêng, tự đồng bộ mỗi 20 giây và khi đóng bằng thanh web. Migration 008 bổ sung lưu preset và tăng giới hạn dự án 3MF lên 96 MiB. Tệp in và STL giữ 32 MiB.

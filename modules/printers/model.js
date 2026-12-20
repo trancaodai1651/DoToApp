@@ -404,6 +404,7 @@ export function normalize(config, data, at) {
   const codes = (Array.isArray(errors) ? errors : [errors])
     .map(e => String(e?.code ?? e))
     .filter(e => /^[A-Za-z0-9_-]{1,32}$/.test(e) && !['0','null','undefined'].includes(e))
+  const awaitingClear = isFlashforge(config.model) && state === 'COMPLETED' && !codes.length
 
   let fan = null
   if (b) {
@@ -442,10 +443,11 @@ export function normalize(config, data, at) {
         : [normalizeNozzleDiameter(data.nozzleModel ?? data.nozzleSize ?? data.nozzleDiameter)])
 
   return {
-    id: config.id, at, state: states.includes(state) ? state : 'UNKNOWN',
+    id: config.id, at, state: awaitingClear ? 'IDLE' : states.includes(state) ? state : 'UNKNOWN',
+    ...(awaitingClear ? {awaitingClear: true} : {}),
     job: clean(b ? (data.subtask_name || data.gcode_file) : data.printFileName) || null,
-    percent: pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
-    remaining: eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
+    percent: awaitingClear || pc == null || pc < 0 || pc > (b ? 100 : 1) ? null : Math.round(pc * (b ? 1 : 100)),
+    remaining: !awaitingClear && eta != null && eta >= 0 ? Math.round(eta * (b ? 60 : 1)) : null,
     elapsed: number(b ? null : data.printDuration),
     layer: number(b ? data.layer_num : data.printLayer),
     layers: number(b ? data.total_layer_num : data.targetPrintLayer),

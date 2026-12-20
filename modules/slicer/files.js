@@ -108,6 +108,13 @@ export class ModelFiles{
   async list(id){
     return (await this.pool.query('SELECT '+columns+' FROM farm.model_files WHERE model_id=$1 ORDER BY created_at DESC',[id])).rows
   }
+  async forPrinter(printer,search=''){
+    return (await this.pool.query(
+      "SELECT "+columns+" FROM farm.model_files WHERE kind='ready' AND settings->>'model'=$1 "+
+      "AND COALESCE(settings->>'targetPrinterId',$2)=$2 AND ($3='' OR strpos(lower(name),lower($3))>0) "+
+      "ORDER BY created_at DESC,id LIMIT 100",
+      [printer.model,printer.id,search.slice(0,120)])).rows
+  }
   async get(id,modelId,kind){
     const row=(await this.pool.query('SELECT '+columns+',CASE WHEN octet_length(data)<=33554432 THEN data END AS data FROM farm.model_files WHERE id=$1 AND model_id=$2 AND kind=$3',[id,modelId,kind])).rows[0]
     // Avoid buffering a full PostgreSQL hex bytea response for a large project.
