@@ -5,6 +5,7 @@
 - Ubuntu Node 24.16.0, TEST_DB PostgreSQL 17.12 đạt 56/56. Bootstrap với pwsh 7.6.9 và rollback mô phỏng đạt.
 - HTTP trong lab riêng với bản Flash Studio bàn 2 thật trả 201. Xem lớp trả nguyên G-code bàn 2, tải lại nguyên từng byte của gói và tra đủ 16 ID từ sơ đồ. Tệp nghiên cứu không đưa vào Git hoặc dữ liệu production.
 - Kiểm thử với dữ liệu giả lập chứng minh chuyển nguyên gói từ Central tới adapter Flashforge và nhận đúng số bàn. Test từ chối gói nhiều G-code, nhựa không đồng nhất hoặc model không tương thích. Chưa gửi lệnh đến máy in thật.
+- [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50579901585) đạt cho `b55ec2c`. HTTPS của Central trả 200 cho trang OrcaSlicer và health, byte `app.js` trùng bản đã xác nhận. API xem trước và kiểm tra Gateway yêu cầu đăng nhập. Chưa xác minh SHA của Gateway 02 vì SSH báo từ chối xác thực.
 
 ## Creator 5 Pro 2.0.0 · Bản xuất bàn 2 có Exclude Objects
 

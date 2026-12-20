@@ -2,7 +2,7 @@
 
 ## Bản cắt Flashforge bàn 2 · Nghiệm thu thiết bị
 
-Đã xác nhận nhập và xem lớp bằng tệp thật trong lab. Đối chiếu với đúng lô đã chạy trên Creator 5 Pro 2.0.0 khi có môi trường thử được phép. Để mở bỏ riêng qua LAN, cần manifest do firmware cung cấp theo đúng lô và phản hồi đọc lại. Không mở capability dựa vào ID trong ảnh hoặc tệp 3MF.
+Đã xác nhận nhập và xem lớp bằng tệp thật trong lab. Khi có quyền đọc Gateway 02, đối chiếu SHA `b55ec2c`, sức khỏe và hàng chờ. Đối chiếu với đúng lô trên Creator 5 Pro 2.0.0 khi có môi trường thử được phép. Để mở bỏ riêng qua LAN, cần manifest do firmware cung cấp theo đúng lô và phản hồi đọc lại. Không mở capability dựa vào ID trong ảnh hoặc tệp 3MF.
 
 ## Creator 5 Pro · Nghiệm thu ánh xạ LAN và bản xuất bàn 2
 

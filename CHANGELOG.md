@@ -4,6 +4,8 @@
 
 Nhận gói 3MF Flashforge có G-code ở bàn 2 hoặc bàn khác, giữ nguyên byte và ID vật thể. Hiển thị số bàn để đối chiếu trước khi xem hoặc gửi lô. Chấp nhận metadata Flash Studio lặp cùng loại nhựa cho nhiều đầu phun, giữ kiểm tra tệp một bàn và một đầu sử dụng.
 
+Bản `b55ec2c` đã đạt CI và xác nhận trên Central 01. Gateway 02 chờ đối chiếu SHA đang chạy.
+
 ## Creator 5 Pro · Bằng chứng cho bản cắt bàn 2
 
 Ghi nhận bản Flash Studio 16 vật thể có Exclude Objects đã bật, kết quả ghép tên G-code với ID trong gói và giới hạn quan sát trên LAN. Ghi lại trường hợp bộ nhập từ chối gói chỉ có G-code ở bàn 2. Không đổi mã hoặc bản triển khai.
