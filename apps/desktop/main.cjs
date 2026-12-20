@@ -1,11 +1,14 @@
 const {app, BaseWindow, dialog, Menu, session, WebContentsView} = require('electron')
 const {spawn} = require('node:child_process')
+const {existsSync} = require('node:fs')
+const {mkdir} = require('node:fs/promises')
 const {createInterface} = require('node:readline')
 const {join} = require('node:path')
 
 const origin = 'https://3d.cloud09.id.vn'
 const isolated = {sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false}
 const smoke = process.argv.includes('--smoke-test')
+const mac = process.platform === 'darwin'
 let window
 let dashboard
 let notice
@@ -24,12 +27,13 @@ function showMessage(contents, message) {
 function showTab(slicer) {
   showSlicer = slicer
   dashboard.setVisible(!slicer)
-  notice.setVisible(slicer && !hostReady)
+  notice?.setVisible(slicer && !hostReady)
   if (host && !host.stdin.destroyed) host.stdin.write(slicer ? 'show\n' : 'hide\n')
   if (!slicer) dashboard.webContents.focus()
 }
 
 function openSlicer() {
+  if (mac) return openMacSlicer()
   showTab(true)
   if (host) return Promise.resolve()
   void showMessage(notice.webContents, 'Đang mở OrcaSlicer…')
@@ -66,32 +70,55 @@ function openSlicer() {
   })
 }
 
+function macSlicer() {
+  const bundle = join(process.resourcesPath, 'OrcaSlicer.app')
+  const executable = require('./macos-orca.json').executable
+  if (!/^[a-z0-9_.-]+$/i.test(executable) || ['.', '..'].includes(executable)) {
+    throw Error('Thiếu chương trình OrcaSlicer trong bản cài.')
+  }
+  return {bundle, executable: join(bundle, 'Contents', 'MacOS', executable)}
+}
+
+async function openMacSlicer() {
+  const {bundle, executable} = macSlicer()
+  const profile = join(app.getPath('userData'), 'OrcaSlicer')
+  if (host) {
+    await new Promise((resolve, reject) => {
+      const foreground = spawn('/usr/bin/open', ['-a', bundle], {stdio: 'ignore'})
+      foreground.once('error', reject)
+      foreground.once('close', code => code === 0 ? resolve() : reject(Error('Không thể hiển thị OrcaSlicer.')))
+    })
+    return
+  }
+  await mkdir(profile, {recursive: true})
+  if (host) return
+  const child = spawn(executable, ['--datadir', profile], {
+    cwd: profile, detached: true, stdio: 'ignore'
+  })
+  host = child
+  await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('spawn', () => { child.unref(); resolve() })
+    child.once('close', () => { if (host === child) host = null })
+  })
+}
+
 function installMenus() {
   const run = action => () => void Promise.resolve().then(action).catch(error =>
     dialog.showErrorBox('DoToPrintFarm', error.message))
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label: 'DoToPrintFarm', submenu: [
-      {label: 'Bảng điều khiển', accelerator: 'Ctrl+1', click: run(() => {
-        if (isSlicerLanding(dashboard.webContents.getURL())) return loadDashboard()
+      {label: 'Bảng điều khiển', accelerator: 'CmdOrCtrl+1', click: run(() => {
         showTab(false)
+        window.focus()
       })},
       {label: 'Tải lại bảng điều khiển', click: run(loadDashboard)},
       {role: 'quit', label: 'Thoát'}
     ]},
     {label: 'OrcaSlicer', submenu: [
-      {label: 'Mở tab OrcaSlicer', accelerator: 'Ctrl+2', click: run(openSlicer)}
+      {label: 'Mở OrcaSlicer', accelerator: 'CmdOrCtrl+2', click: run(openSlicer)}
     ]}
   ]))
-}
-
-function isSlicerLanding(url) {
-  if (!URL.canParse(url)) return false
-  const page = new URL(url)
-  return page.origin === origin && /^\/OrcaSlicer\/?$/.test(page.pathname) && !page.search
-}
-
-function openFromDashboard() {
-  void openSlicer().catch(error => dialog.showErrorBox('OrcaSlicer', error.message))
 }
 
 async function loadDashboard() {
@@ -108,8 +135,9 @@ else app.whenReady().then(async () => {
   window = new BaseWindow({title: 'DoToPrintFarm', width: 1400, height: 950,
     minWidth: 860, minHeight: 660, show: !smoke})
   dashboard = new WebContentsView({webPreferences: isolated})
-  notice = new WebContentsView({webPreferences: isolated})
-  for (const view of [dashboard, notice]) {
+  if (!mac) notice = new WebContentsView({webPreferences: isolated})
+  const views = notice ? [dashboard, notice] : [dashboard]
+  for (const view of views) {
     window.contentView.addChildView(view)
     view.webContents.setWindowOpenHandler(() => ({action: 'deny'}))
     view.webContents.on('will-attach-webview', event => event.preventDefault())
@@ -117,24 +145,17 @@ else app.whenReady().then(async () => {
   for (const event of ['will-navigate', 'will-redirect']) {
     dashboard.webContents.on(event, (navigation, url) => {
       if (!URL.canParse(url) || new URL(url).origin !== origin) navigation.preventDefault()
-      else if (isSlicerLanding(url)) {
-        navigation.preventDefault()
-        openFromDashboard()
-      }
     })
-    notice.webContents.on(event, navigation => navigation.preventDefault())
+    notice?.webContents.on(event, navigation => navigation.preventDefault())
   }
-  dashboard.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-    if (isMainFrame && isSlicerLanding(url)) openFromDashboard()
-  })
   const layout = () => {
     const {width, height} = window.getContentBounds()
-    for (const view of [dashboard, notice]) view.setBounds({x: 0, y: 0, width, height})
+    for (const view of views) view.setBounds({x: 0, y: 0, width, height})
   }
   layout()
   window.on('resize', layout)
   window.on('close', event => {
-    if (!host) return
+    if (mac || !host) return
     event.preventDefault()
     closing = true
     showTab(true)
@@ -142,7 +163,7 @@ else app.whenReady().then(async () => {
   })
   window.on('closed', () => {
     dashboard.webContents.close()
-    notice.webContents.close()
+    notice?.webContents.close()
     app.quit()
   })
   app.on('second-instance', () => {
@@ -151,16 +172,18 @@ else app.whenReady().then(async () => {
   installMenus()
   showTab(false)
   if (smoke) {
-    await dashboard.webContents.loadURL('data:text/html,<title>Windows smoke</title>')
+    await dashboard.webContents.loadURL('data:text/html,<title>DoToPrintFarm smoke</title>')
     const rendererIsolated = await dashboard.webContents.executeJavaScript('typeof require === "undefined"')
     if (!rendererIsolated) throw Error('Dashboard renderer has access to Node')
-    await openSlicer()
+    if (mac) {
+      if (!existsSync(macSlicer().executable)) throw Error('Thiếu OrcaSlicer trong gói macOS.')
+    } else await openSlicer()
     window.close()
     return
   }
   if (process.argv.includes('--orca-slicer')) {
     void dashboard.webContents.loadURL(origin).catch(() => {})
-    openFromDashboard()
+    await openSlicer()
     return
   }
   await loadDashboard()

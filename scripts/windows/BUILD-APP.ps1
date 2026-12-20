@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][string] $OutputDirectory,
-    [string] $OrcaArchive
+    [string] $OrcaArchive,
+    [switch] $BuildInstaller
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
@@ -23,7 +24,7 @@ try {
     Move-Item -LiteralPath (Join-Path $payload 'electron.exe') -Destination (Join-Path $payload 'DoToPrintFarm.exe')
     $appDirectory = Join-Path $payload 'resources/app'
     New-Item -ItemType Directory -Path $appDirectory | Out-Null
-    Copy-Item -LiteralPath @((Join-Path $root 'apps/windows/package.json'),(Join-Path $root 'apps/windows/main.cjs')) -Destination $appDirectory
+    Copy-Item -LiteralPath @((Join-Path $root 'apps/desktop/package.json'),(Join-Path $root 'apps/desktop/main.cjs')) -Destination $appDirectory
     if (!$OrcaArchive) {
         $OrcaArchive = Join-Path $work 'orca.zip'
         $orcaUri = "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v$orcaVersion/OrcaSlicer_Windows_V${orcaVersion}_x64_portable.zip"
@@ -50,7 +51,34 @@ try {
     if (Test-Path -LiteralPath $asset) { throw "Artifact already exists: $asset" }
     Compress-Archive -LiteralPath $payload -DestinationPath $asset
     $digest = (Get-FileHash -LiteralPath $asset).Hash.ToLowerInvariant()
-    Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii -Value "$digest  $assetName"
+    $sums = @("$digest  $assetName")
+    if ($BuildInstaller) {
+        $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+        if (!(Test-Path -LiteralPath $iscc)) { throw 'Inno Setup 6 not found on the build host' }
+        $releaseVersion = (Get-Content -LiteralPath (Join-Path $appDirectory 'package.json') -Raw | ConvertFrom-Json).version
+        & $iscc "/DDotoVersion=$releaseVersion" "/DDotoPayload=$payload" "/O$out" (Join-Path $PSScriptRoot 'SETUP.iss')
+        if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed' }
+        $setupName = 'DoToPrintFarm-Windows-x64-Setup.exe'
+        $setup = Join-Path $out $setupName
+        $installTest = Join-Path $work 'Installed'
+        $setupProcess = Start-Process -FilePath $setup -WindowStyle Hidden -PassThru -ArgumentList @(
+            '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCLOSEAPPLICATIONS',("/DIR=`"$installTest`"")
+        )
+        if (!$setupProcess.WaitForExit(120000)) { $setupProcess.Kill(); throw 'Windows installer test timed out' }
+        if ($setupProcess.ExitCode -ne 0) { throw "Windows installer test failed ($($setupProcess.ExitCode))" }
+        $installed = Start-Process -FilePath (Join-Path $installTest 'DoToPrintFarm.exe') -WindowStyle Hidden -PassThru -ArgumentList @(
+            '--smoke-test', ('--user-data-dir="' + $testProfile + '"')
+        )
+        if (!$installed.WaitForExit(90000)) { $installed.Kill(); throw 'Installed app smoke test timed out' }
+        if ($installed.ExitCode -ne 0) { throw "Installed app smoke test failed ($($installed.ExitCode))" }
+        $uninstaller = Start-Process -FilePath (Join-Path $installTest 'unins000.exe') -WindowStyle Hidden -PassThru -ArgumentList @(
+            '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+        )
+        if (!$uninstaller.WaitForExit(90000)) { $uninstaller.Kill(); throw 'Windows uninstall test timed out' }
+        if ($uninstaller.ExitCode -ne 0) { throw "Windows uninstall test failed ($($uninstaller.ExitCode))" }
+        $sums += "$((Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant())  $setupName"
+    }
+    Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii -Value $sums
     Write-Output $asset
 } finally {
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'

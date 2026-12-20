@@ -2,13 +2,9 @@
 
 ## Cắt trên Windows hoặc macOS
 
-Mở **OrcaSlicer** trong DoToPrintFarm, chọn tệp từ Kho mẫu và bấm **Tải tệp đã chọn**. Mở tệp trong bản [OrcaSlicer cài trên máy tính](https://github.com/OrcaSlicer/OrcaSlicer/releases) và cắt với preset trên máy đó. Nếu tệp đã nằm trên máy, mở trực tiếp từ OrcaSlicer. Trang web có thể xem mô hình và lớp in. Phần cắt sử dụng CPU và RAM của máy đang chạy OrcaSlicer native. Luồng này thay phiên noVNC và worker cắt của Central.
+Tải tệp nguồn từ **Kho mẫu → Tải tệp**, rồi dùng **OrcaSlicer → Mở OrcaSlicer** trong bản DoToPrintFarm desktop. Phần cắt sử dụng CPU, GPU và RAM của máy người dùng. Preset và cấu hình thiết bị lưu trong hồ sơ OrcaSlicer riêng của DoToPrintFarm. [Hướng dẫn bản desktop](../../docs/deployment/DESKTOP_APP.md)
 
-1. Trong DoToPrintFarm, vào **OrcaSlicer → Thêm máy LAN** nếu máy chưa có. Dùng **Kiểm tra kết nối** và lưu máy. Gateway 02 kiểm tra và kết nối tới IP nội bộ. Thông tin đăng ký và xác thực LAN được lưu trong danh sách máy in của farm.
-2. Chọn máy đã lưu trong trang OrcaSlicer, mở **Kết nối OrcaSlicer trên máy tính** và tạo khóa. Trong OrcaSlicer native, mở cấu hình kết nối của preset đúng model, chọn **OctoPrint** (có thể hiển thị **Octo/Klipper**), nhập **Địa chỉ máy chủ** và **Khóa API**, nhấn **Test** và lưu preset. Với Bambu, bật **Use 3rd-party print host** và **Use 3MF instead of G-code**.
-3. Sau khi cắt, chọn **Upload** để lưu tệp vào Kho mẫu của đúng máy. Máy Bambu cần tệp **.gcode.3mf**. Nếu phiên bản OrcaSlicer đang dùng chưa hỗ trợ dạng gói này qua print host, dùng **Export plate sliced file** rồi nhập trong **Máy in**. In từ DoToPrintFarm qua Gateway 02 sau khi xác nhận bàn, nhựa và quyền in.
-
-Khóa OrcaSlicer chỉ được cấp cho tài khoản và máy đã chọn, có thể đổi hoặc thu hồi ở trang kết nối. Khóa chỉ hiển thị một lần. Preset nối mạng lưu trong OrcaSlicer trên máy tính, dùng lại cho các lần cắt. Kết nối này nhận bản cắt có metadata hợp lệ vào Kho mẫu. Máy in vẫn do lớp điều khiển DoToPrintFarm quản lý. [Mã nguồn OctoPrint host](https://github.com/OrcaSlicer/OrcaSlicer/blob/main/src/slic3r/Utils/OctoPrint.cpp) · [Cài đặt máy in nâng cao](https://github.com/OrcaSlicer/OrcaSlicer/wiki/printer_basic_information_advanced)
+Thêm máy trong OrcaSlicer theo hãng. Với luồng LAN, điền IP của đúng máy in và dùng các tuyến Tailscale do Gateway 02 cung cấp. Nếu in qua dashboard, tải bản đã cắt lên Kho mẫu rồi chọn máy, bàn và vật liệu trước khi xác nhận. Các kết nối OctoPrint với khóa đã cấp tiếp tục lưu bản cắt vào Kho mẫu theo máy.
 
 ## Xem sơ đồ từ tệp máy tính
 

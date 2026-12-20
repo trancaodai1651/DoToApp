@@ -1,0 +1,81 @@
+name: DoToPrintFarm desktop release
+on:
+  push:
+    tags: ['desktop-v*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and smoke-test Windows app
+        shell: pwsh
+        run: |
+          $version = (Get-Content apps/desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "desktop-v$version") { throw 'Desktop release tag does not match package version' }
+          ./scripts/windows/BUILD-APP.ps1 -OutputDirectory "$env:RUNNER_TEMP/doto-release" -BuildInstaller
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doto-windows-x64
+          path: ${{ runner.temp }}/doto-release/*
+          if-no-files-found: error
+          compression-level: 0
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and test macOS app
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("apps/desktop/package.json"))["version"])')
+          test "$GITHUB_REF_NAME" = "desktop-v$version"
+          bash scripts/macos/build-app.sh "$ARCH" "$RUNNER_TEMP/doto-release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doto-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/doto-release/*
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'doto-*'
+          path: artifacts
+      - name: Publish desktop testing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          for platform in doto-windows-x64 doto-macos-arm64 doto-macos-x64; do
+            (cd "artifacts/$platform" && sha256sum -c SHA256SUMS.txt)
+            find "artifacts/$platform" -maxdepth 1 -type f ! -name SHA256SUMS.txt -exec cp -t release/ -- {} +
+          done
+          (cd release && sha256sum -- *.exe *.zip *.dmg > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --verify-tag --prerelease --latest=false --title "DoToPrintFarm Desktop ${GITHUB_REF_NAME#desktop-v}" \
+            --notes-file docs/deployment/DESKTOP_APP.md

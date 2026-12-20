@@ -1,6 +1,4 @@
 import {parsePrinterCsv} from './printer-import.js'
-import {readGeometry,readToolpath} from './orca-preview.js'
-import {createViewport} from './orca-viewport.js'
 
 const LANG_KEY='doto_lang'
 const THEME_KEY='doto_theme'
@@ -551,7 +549,6 @@ function connectWs(){
         if(Array.isArray(rows)){
           state.printers=rows
           state.lastUpdatedAt=Date.now()
-          if(state.view==='orca')document.dispatchEvent(new Event('doto:printers'))
           if(state.view==='overview')patchOverviewLive()
           else if(state.view==='cameras')patchCamerasLive()
           else if(state.view==='printer-detail')patchPrinterDetailLive()
@@ -577,7 +574,6 @@ async function refreshAllData(){
     api('/api/printers').then(r=>{
       state.printers=r
       state.lastUpdatedAt=Date.now()
-      if(state.view==='orca')document.dispatchEvent(new Event('doto:printers'))
     }).catch(()=>{}),
     api('/api/alerts').then(r=>{state.alerts=r;updateAlertBadges()}).catch(()=>{}),
     api('/api/queue').then(r=>{state.queue=r}).catch(()=>{}),
@@ -608,7 +604,6 @@ function showLogin(){
   state.editingModelId=null
   state.modelDraft=null
   $('view-models').replaceChildren()
-  $('view-orca').replaceChildren()
   $('entity-dialog').close()
   $('entity-dialog-body').replaceChildren()
   if(state.ws){try{state.ws.close()}catch{} state.ws=null}
@@ -634,24 +629,15 @@ function showApp(session){
   $('account-modal-sub').textContent=`${session.name} · ${session.role}`
   applyLang()
   connectWs()
-  if(/^\/OrcaSlicer\/?$/.test(location.pathname))setView('orca')
-  else{
-    const query=new URLSearchParams(location.search)
-    if(query.get('view')==='models'){
-      state.editingModelId=query.get('model')
-      setView('models')
-    }else setView('overview')
-  }
+  const query=new URLSearchParams(location.search)
+  if(query.get('view')==='models'){
+    state.editingModelId=query.get('model')
+    setView('models')
+  }else setView('overview')
   void refreshAllData()
 }
 
 function setView(view,opts={}){
-  if(view!=='orca'&&/^\/OrcaSlicer\/?$/.test(location.pathname))history.replaceState(null,'',view==='models'?'/?view=models':'/')
-  if(view!=='orca'&&$('orca-host-key')){
-    $('orca-host-key').value=''
-    $('orca-key-field').hidden=true
-  }
-  document.title=view==='orca'?'OrcaSlicer · DoToPrintFarm':'doto · Print Farm'
   state.view=view
   if(opts.printerId)state.selectedPrinterId=opts.printerId
   if(opts.alertId)state.selectedAlertId=opts.alertId
@@ -820,7 +806,6 @@ function renderCurrentView(){
     case 'alerts': renderAlerts(); break
     case 'queue': renderQueue(); break
     case 'models': renderModels(); break
-    case 'orca': renderOrca(); break
     case 'production': renderProduction(); break
     case 'system': renderSystem(); break
   }
@@ -1042,8 +1027,7 @@ function openPrinterImport(){
 }
 
 
-function startAddPrinter(returnView=null){
-  state.printerReturnView=returnView
+function startAddPrinter(){
   state.printerFormMode='add'
   state.printerFormData={id:'',name:'',model:'Creator 5 Pro',host:'',serial:'',code:'',group:'',camera:true,cameraUrl:'',ca:'',serverName:''}
   state.probeState={status:'idle',message:'Nhập địa chỉ LAN và mã xác thực rồi nhấn Kiểm tra kết nối để dotoaicloud02 thử đọc trạng thái máy in.',detail:null}
@@ -1053,7 +1037,6 @@ function startAddPrinter(returnView=null){
 function startEditPrinter(id){
   const p=state.printers.find(x=>x.id===id)
   if(!p)return
-  state.printerReturnView=null
   state.printerFormMode='edit'
   state.printerFormData={
     id:p.id,name:p.name,model:p.model,host:p.lanHost||'',serial:p.lanSerial||'',code:'',
@@ -1332,17 +1315,10 @@ async function savePrinterForm(ev){
       const {printer}=await api('/api/printers',payload)
       state.printers=[printer,...state.printers.filter(p=>p.id!==printer.id)]
       state.printerSearch=printer.id
-      if(state.printerReturnView==='orca')rememberOrcaPrinter(printer.id)
       state.printerListPage=0
       toast(`Đã lưu máy in ${f.name}. Gateway sẽ kết nối trong nền.`,'ok')
     }
     state.printerFormMode=null
-    if(state.printerReturnView==='orca'){
-      state.printerReturnView=null
-      history.replaceState(null,'','/OrcaSlicer')
-      $('view-orca').replaceChildren()
-      setView('orca')
-    }
     await refreshAllData()
   }catch(err){
     const map={
@@ -2883,7 +2859,7 @@ const filePicker=()=>`<div class="field">
 </div>`
 
 const fileError=e=>({
-  DESKTOP_REQUIRED:'Dự án lớn cần mở bằng OrcaSlicer Desktop.',
+  DESKTOP_REQUIRED:'Dự án lớn cần mở bằng ứng dụng desktop.',
   EXPORT_CHANGED:'Tệp vừa thay đổi. Đọc lại thư mục và kiểm tra bản mới.',
   INVALID_FILE_NAME:'Đổi tên tệp ngắn hơn và chỉ dùng chữ, số, khoảng trắng, dấu chấm, gạch nối hoặc gạch dưới.',
   FILE_UNAVAILABLE:'Không tìm thấy tệp. Đọc lại thư mục.',
@@ -2891,18 +2867,18 @@ const fileError=e=>({
   INVALID_SKU:'SKU chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.',
   LARGE:'Giới hạn dự án 3MF là 96 MiB, STL và tệp in là 32 MiB.',
   HTTP_413:'Giới hạn dự án 3MF là 96 MiB, STL và tệp in là 32 MiB.',
-  LOCAL_SLICER_REQUIRED:'Mở tệp bằng OrcaSlicer trên máy tính để cắt lớp.',
-  ORCA_OFFLINE:'Chưa kết nối được OrcaSlicer.',
-  WORKER_BUSY:'OrcaSlicer đang bận hoặc thiếu bộ nhớ.',
+  LOCAL_SLICER_REQUIRED:'Mở tệp bằng ứng dụng desktop để cắt lớp.',
+  ORCA_OFFLINE:'Chưa kết nối được Trình cắt lớp.',
+  WORKER_BUSY:'Trình cắt lớp đang bận hoặc thiếu bộ nhớ.',
   COMMAND_BUSY:'Đang chuyển tệp khác. Vui lòng chờ tác vụ đó hoàn tất.',
   UPLOAD_BUSY:'Kho mẫu đang nhận tệp khác. Vui lòng thử lại.',
   TRANSFER_FAILED:'Không thể xác nhận kết quả chuyển tệp.',
   LEVEL_FAILED:'Không thể xác nhận cân bàn.',
   INVALID_MAPPING:'Không ánh xạ được đầu in với khay đã chọn.',
   PRINT_REJECTED:'Máy từ chối lệnh in.',
-  SLICE_FAILED:'OrcaSlicer không cắt được tệp. Kiểm tra hình học và preset.',
+  SLICE_FAILED:'Trình cắt lớp không cắt được tệp. Kiểm tra hình học và preset.',
   SLICE_TIMEOUT:'Cắt lớp quá thời gian cho phép. Thử một tệp nhỏ hơn hoặc một bàn đã tách riêng.',
-  SLICE_EMPTY_PLATE:'OrcaSlicer không tìm thấy chi tiết nằm trọn trong vùng in của preset này.',
+  SLICE_EMPTY_PLATE:'Trình cắt lớp không tìm thấy chi tiết nằm trọn trong vùng in của preset này.',
   PREVIEW_BUSY:'Đang tải một tệp khác. Hãy chọn lại tệp sau giây lát.',
   PREVIEW_LIMIT:'Tệp vượt giới hạn của khung nhìn.',
   PREVIEW_FORMAT:'Không đọc được hình học hoặc đường đùn của tệp này.',
@@ -2910,7 +2886,7 @@ const fileError=e=>({
   INCOMPATIBLE_PROFILE:'Thông số tệp khác cấu hình máy, nhựa, béc hoặc chiều cao lớp.',
   INCOMPATIBLE_FILAMENT:'Khay nhựa đã thay đổi hoặc không khớp tệp in.',
   INVALID_GCODE:'Không tìm thấy G-code in hợp lệ.',
-  NO_GCODE:'OrcaSlicer chưa tạo đường in. Kiểm tra mẫu có nằm trên bàn in không.',
+  NO_GCODE:'Trình cắt lớp chưa tạo đường in. Kiểm tra mẫu có nằm trên bàn in không.',
   MULTI_PLATE:'Hãy xuất từng bàn thành một tệp riêng.',
   MULTI_TOOL:'Chỉ hỗ trợ một đầu in trong mỗi tệp.',
   BAMBU_3MF_REQUIRED:'Bambu Lab cần gói .gcode.3mf có G-code bàn 1.',
@@ -3040,8 +3016,8 @@ async function openImportModel(){
       feedback.textContent='Đã nhập '+saved.name+'. '
       const link=document.createElement('a')
       link.className='text-link'
-      link.href=saved.kind==='source'?orcaModelLink(saved.modelId,saved.id):modelFilesLink(saved.modelId)
-      link.textContent=saved.kind==='source'?'Mở trong OrcaSlicer':'Xem bản đã cắt'
+      link.href=modelFilesLink(saved.modelId)
+      link.textContent=saved.kind==='source'?'Xem tệp nguồn':'Xem bản đã cắt'
       feedback.append(link)
       if(state.view==='models'&&!state.editingModelId)renderModels()
     }catch(err){
@@ -3049,379 +3025,6 @@ async function openImportModel(){
       feedback.textContent=fileError(err)
     }finally{submit.disabled=false}
   }
-}
-
-function orcaModelLink(modelId,fileId){
-  const query=new URLSearchParams({model:modelId})
-  if(fileId)query.set('file',fileId)
-  return '/OrcaSlicer?'+query
-}
-
-function rememberOrcaPrinter(id){
-  const key='doto-orca-printer:'+(state.session?.name||'')
-  try{
-    if(id===undefined)return localStorage.getItem(key)||''
-    if(id)localStorage.setItem(key,id)
-    else localStorage.removeItem(key)
-  }catch{}
-  return ''
-}
-
-function renderOrca(){
-  const host=$('view-orca')
-  if(host.childElementCount)return
-  if(!canOperate()){
-    host.innerHTML='<div class="empty-state"><h1>OrcaSlicer</h1><p>Cần quyền vận hành để nhập và cắt lớp tệp.</p></div>'
-    return
-  }
-  const initial=new URLSearchParams(location.search)
-  host.innerHTML=`<div class="orca-workspace">
-    <header class="orca-header">
-      <div class="orca-heading"><span class="orca-mark" aria-hidden="true">◈</span><h1>OrcaSlicer</h1></div>
-      <div class="orca-modes" role="tablist" aria-label="Chế độ bàn in">
-        <button type="button" id="orca-prepare" role="tab" aria-selected="true" aria-controls="orca-stage">Chuẩn bị</button>
-        <button type="button" id="orca-preview" role="tab" aria-selected="false" aria-controls="orca-stage" disabled>Xem lớp in</button>
-      </div>
-      <div class="orca-actions">
-        <a class="btn btn-soft" href="https://github.com/OrcaSlicer/OrcaSlicer/releases" target="_blank" rel="noopener">Tải OrcaSlicer</a>
-        <button class="btn btn-soft" type="button" id="orca-printers">Máy in</button>
-        <a class="btn btn-soft" href="/?view=models">Kho mẫu</a>
-        <a class="btn btn-primary" id="orca-download" hidden download>Tải tệp đã chọn</a>
-      </div>
-    </header>
-    <div class="orca-workbench">
-      <form id="orca-form" class="orca-sidebar">
-        <section class="orca-group">
-          <h2>Tệp nguồn</h2>
-          <div class="field">
-            <label for="orca-method">Nguồn tệp</label>
-            <select id="orca-method" name="method"><option value="local">Máy tính</option><option value="library">Kho mẫu</option></select>
-          </div>
-          <div class="orca-drop" id="orca-drop">
-            <label for="orca-file"><strong>Chọn hoặc kéo tệp vào đây</strong><span>STL, 3MF · Dự án 3MF tối đa 96 MiB · Tệp khác 32 MiB</span></label>
-            <input type="file" id="orca-file" class="file-upload" name="file" accept=".stl,.3mf">
-          </div>
-          <div class="orca-group" id="orca-library" hidden>
-            <div class="field"><label for="orca-model">Mẫu</label><select id="orca-model"><option value="">Chọn mẫu</option></select></div>
-            <div class="field"><label for="orca-source">Tệp trong mẫu</label><select id="orca-source"></select></div>
-          </div>
-        </section>
-        <section class="orca-group">
-          <h2>Máy in qua Gateway 02</h2>
-          <div class="field"><label for="orca-printer">Máy đã đăng ký</label><select id="orca-printer"></select></div>
-          ${isSuper()?'<button type="button" class="btn btn-soft" id="orca-add-printer">Thêm máy LAN</button>':''}
-          <p class="field-hint" id="orca-local-info">Cắt tệp bằng OrcaSlicer cài trên Windows hoặc macOS, rồi đưa bản đã cắt vào Kho mẫu.</p>
-          <details id="orca-connection">
-            <summary>Kết nối OrcaSlicer trên máy tính</summary>
-            <p class="field-hint">Trong OrcaSlicer, mở cấu hình máy in, chọn OctoPrint, nhập địa chỉ và khóa, rồi lưu preset. Với Bambu, bật Use 3rd-party print host và Use 3MF instead of G-code. Chọn Upload để lưu tệp vào Kho mẫu.</p>
-            <label class="field">Địa chỉ máy chủ<input id="orca-host-url" readonly autocapitalize="off"></label>
-            <label class="field" id="orca-key-field" hidden>Khóa API <input id="orca-host-key" type="text" readonly autocapitalize="off" autocomplete="off"></label>
-            <button type="button" class="btn btn-soft" id="orca-issue-key">Tạo khóa</button>
-            <button type="button" class="btn btn-soft-danger" id="orca-revoke-key" hidden>Thu hồi</button>
-            <p role="status" class="field-hint" id="orca-key-status"></p>
-          </details>
-        </section>
-      </form>
-      <div class="orca-main">
-        <section class="orca-stage" id="orca-stage" role="tabpanel" aria-labelledby="orca-prepare" tabindex="0">
-          <canvas id="orca-canvas" aria-label="Khung nhìn 3D bàn in"></canvas>
-          <div class="orca-stage-head"><strong id="orca-filename">Bàn in</strong><span id="orca-bed"></span><span id="orca-detail"></span></div>
-          <div class="orca-stage-state" id="orca-stage-state" role="status">Chọn STL hoặc 3MF để xem mô hình.</div>
-          <div class="orca-camera" role="group" aria-label="Điều khiển khung nhìn">
-            <button type="button" id="orca-iso">3D</button>
-            <button type="button" id="orca-top">Nhìn từ trên</button>
-            <button type="button" id="orca-zoom-out" aria-label="Thu nhỏ">−</button>
-            <button type="button" id="orca-zoom-in" aria-label="Phóng to">+</button>
-          </div>
-          <span class="orca-gesture">Kéo để xoay · Cuộn để thu, phóng</span>
-        </section>
-        <div class="orca-layer" id="orca-layer-control" hidden>
-          <label for="orca-layer">Lớp in</label>
-          <input type="range" id="orca-layer" min="1" max="1" value="1">
-          <output id="orca-layer-count" for="orca-layer"></output>
-        </div>
-        <section class="orca-inspector" aria-label="Kết quả cắt lớp">
-          <p id="orca-message" class="form-feedback" role="status"></p>
-          <div id="orca-result" class="orca-result" hidden></div>
-        </section>
-      </div>
-    </div>
-  </div>`
-
-  const form=$('orca-form'),download=$('orca-download'),printer=$('orca-printer')
-  form.onsubmit=ev=>ev.preventDefault()
-  const method=$('orca-method'),drop=$('orca-drop'),input=$('orca-file')
-  const model=$('orca-model'),source=$('orca-source')
-  const result=$('orca-result'),message=$('orca-message')
-  const stage=$('orca-stage'),stageState=$('orca-stage-state'),prepare=$('orca-prepare'),preview=$('orca-preview')
-  const layer=$('orca-layer'),layerCount=$('orca-layer-count'),layerControl=$('orca-layer-control')
-  let libraryFiles=new Map(),toolpath=null,mode='prepare',keyEpoch=0,inventoryKey
-  let viewport,sourceLoad,resultLoad,sourceInfo='',resultInfo='',readyFile=null
-  try{viewport=createViewport($('orca-canvas'))}catch{}
-  for(const [id,action] of Object.entries({
-    'orca-iso':()=>viewport.view(false),'orca-top':()=>viewport.view(true),
-    'orca-zoom-out':()=>viewport.zoomBy(0.8),'orca-zoom-in':()=>viewport.zoomBy(1.25)
-  })){
-    $(id).disabled=!viewport
-    $(id).onclick=action
-  }
-  const updateStage=()=>{
-    stageState.textContent=!viewport?'Trình duyệt chưa hỗ trợ khung nhìn WebGL 2.':mode==='preview'?resultInfo:sourceInfo
-    stageState.hidden=!stageState.textContent
-  }
-  const updateLayer=()=>{
-    if(!toolpath)return
-    const z=toolpath.layers[Number(layer.value)-1].z
-    layerCount.textContent=layer.value+' / '+layer.max+' · Z '+z.toFixed(2)+' mm'
-    viewport?.setLayer(Number(layer.value)-1)
-  }
-  const updateBed=()=>{
-    const bed=mode==='preview'?readyFile?.settings?.bed:null
-    viewport?.setBed(bed)
-    $('orca-bed').textContent=bed?(bed[2]-bed[0])+' × '+(bed[3]-bed[1])+' mm':''
-  }
-  const switchMode=next=>{
-    if(next==='preview'&&preview.disabled)return
-    mode=next
-    prepare.setAttribute('aria-selected',String(mode==='prepare'))
-    preview.setAttribute('aria-selected',String(mode==='preview'))
-    prepare.tabIndex=mode==='prepare'?0:-1
-    preview.tabIndex=mode==='preview'?0:-1
-    stage.setAttribute('aria-labelledby',mode==='preview'?preview.id:prepare.id)
-    $('orca-detail').hidden=mode==='preview'
-    layerControl.hidden=mode!=='preview'||!toolpath||!viewport
-    viewport?.setMode(mode)
-    updateBed()
-    updateStage()
-  }
-  prepare.onclick=()=>switchMode('prepare')
-  preview.onclick=()=>switchMode('preview')
-  prepare.parentElement.onkeydown=ev=>{
-    if(!['ArrowLeft','ArrowRight','Home','End'].includes(ev.key))return
-    ev.preventDefault()
-    const target=ev.key==='Home'||(ev.key!=='End'&&mode==='preview')?prepare:preview
-    if(!target.disabled){target.click();target.focus()}
-  }
-  layer.oninput=updateLayer
-  switchMode('prepare')
-  const previewBytes=async(file,signal)=>{
-    const query=new URLSearchParams({modelId:file.modelId,id:file.id,kind:file.kind})
-    const res=await fetch('/api/models/preview?'+query,{signal})
-    if(res.status===401)showLogin()
-    if(!res.ok)throw Error((await res.json().catch(()=>({}))).error||'PREVIEW_FORMAT')
-    return res.arrayBuffer()
-  }
-  const showSource=async file=>{
-    sourceLoad?.abort()
-    const request=sourceLoad=new AbortController()
-    viewport?.setModel(null)
-    $('orca-detail').textContent=''
-    $('orca-filename').textContent=file?.name||'Bàn in'
-    sourceInfo=file?'Đang đọc hình học…':'Chọn STL hoặc 3MF để xem mô hình.'
-    updateStage()
-    if(!file)return
-    try{
-      if((file.size||file.bytes)>33554432)throw Error('LOCAL_SLICER_REQUIRED')
-      const bytes=file instanceof File?await file.arrayBuffer():await previewBytes(file,request.signal)
-      if(request.signal.aborted)return
-      const geometry=await readGeometry(bytes,file.name.split('.').at(-1).toLowerCase(),request.signal)
-      if(request.signal.aborted)return
-      viewport?.setModel(geometry)
-      $('orca-detail').textContent=geometry.points?.length?'Khung nhìn rút gọn của mô hình lưới dày':''
-      sourceInfo=''
-    }catch(err){
-      if(request.signal.aborted)return
-      sourceInfo=fileError(err)
-    }finally{
-      if(!request.signal.aborted)updateStage()
-    }
-  }
-  const clearResult=()=>{
-    resultLoad?.abort()
-    preview.disabled=true
-    toolpath=null
-    readyFile=null
-    viewport?.setToolpath(null)
-    result.hidden=true
-    result.replaceChildren()
-    switchMode('prepare')
-  }
-  const showResult=file=>{
-    const profile=file.settings
-    clearResult()
-    readyFile=file
-    result.hidden=false
-    result.innerHTML=`<div><strong>${esc(file.name)}</strong>
-      <p class="muted">${esc(profile.brand+' · '+profile.model+' · '+profile.material)} · ${(file.bytes/1048576).toFixed(2)} MiB</p>
-      <p class="muted" id="orca-toolpath-info"></p></div>
-      <div class="page-actions">
-        <a class="btn btn-primary" href="${downloadModelFile(file)}" download>Tải G-code</a>
-        <a class="btn btn-soft" href="${modelFilesLink(file.modelId)}">Xem trong Kho mẫu</a>
-      </div>`
-    const request=resultLoad=new AbortController()
-    preview.disabled=false
-    resultInfo='Đang dựng đường đùn…'
-    switchMode('preview')
-    void previewBytes(file,request.signal).then(bytes=>{
-      if(request.signal.aborted)return
-      toolpath=readToolpath(bytes)
-      viewport?.setToolpath(toolpath)
-      layer.max=String(toolpath.layers.length)
-      layer.value=layer.max
-      updateLayer()
-      resultInfo=''
-      const stats=[toolpath.layers.length+' lớp',toolpath.time,toolpath.grams>0?toolpath.grams+' g':''].filter(Boolean)
-      if(toolpath.partial)stats.push('Khung nhìn đã đạt giới hạn số đoạn')
-      $('orca-toolpath-info').textContent=stats.join(' · ')
-    }).catch(err=>{
-      if(!request.signal.aborted)resultInfo=fileError(err)
-    }).finally(()=>{
-      if(!request.signal.aborted)switchMode(mode)
-    })
-  }
-  const updateButton=()=>{
-    const file=method.value==='library'?libraryFiles.get(source.value):null
-    download.hidden=!file
-    if(file)download.href=downloadModelFile(file)
-    else download.removeAttribute('href')
-  }
-  const url=$('orca-host-url'),key=$('orca-host-key'),status=$('orca-key-status')
-  const connection=$('orca-connection'),issue=$('orca-issue-key'),revoke=$('orca-revoke-key')
-  const showKey=(data)=>{
-    url.value=data.host
-    key.value=data.key||''
-    $('orca-key-field').hidden=!data.key
-    issue.textContent=data.configured?'Đổi khóa':'Tạo khóa'
-    revoke.hidden=!data.configured
-    status.textContent=data.key?'Sao chép khóa và lưu trong OrcaSlicer. Khóa chỉ hiển thị một lần.':
-      data.configured?'Máy này đã có kết nối lưu trong DoTo Print Farm.':''
-  }
-  async function loadKey(action){
-    const seq=++keyEpoch
-    const id=printer.value
-    connection.hidden=!id
-    if(!id)return
-    issue.disabled=revoke.disabled=true
-    if(!action){
-      url.value=key.value=''
-      $('orca-key-field').hidden=true
-      status.textContent=''
-    }
-    try{
-      const data=action
-        ?await api('/api/orca-host/key',{printerId:id,action})
-        :await api('/api/orca-host/key?'+new URLSearchParams({printerId:id}))
-      if(seq===keyEpoch&&stage.isConnected)showKey(data)
-    }catch(err){if(seq===keyEpoch)status.textContent=fileError(err)}
-    finally{if(seq===keyEpoch)issue.disabled=revoke.disabled=false}
-  }
-  issue.onclick=()=>{
-    if(revoke.hidden||confirm('Đổi khóa sẽ ngắt kết nối dùng khóa cũ trong OrcaSlicer. Đổi khóa?'))void loadKey('issue')
-  }
-  revoke.onclick=()=>{
-    if(confirm('Thu hồi khóa của máy in này?'))void loadKey('revoke')
-  }
-  const syncPrinters=()=>{
-    const signature=JSON.stringify(state.printers.map(({id,name,model})=>[id,name,model]))
-    if(signature===inventoryKey)return
-    inventoryKey=signature
-    const selected=printer.value||rememberOrcaPrinter()
-    printer.replaceChildren(new Option('Chọn máy in',''))
-    for(const p of state.printers)printer.add(new Option(p.name+' · '+p.model,p.id))
-    printer.value=state.printers.some(p=>p.id===selected)?selected:''
-    if(printer.value!==selected||!url.value)void loadKey()
-  }
-  printer.onchange=()=>{
-    rememberOrcaPrinter(printer.value)
-    void loadKey()
-  }
-  if($('orca-add-printer'))$('orca-add-printer').onclick=()=>startAddPrinter('orca')
-  $('orca-printers').onclick=()=>openPrinterFiles(printer.value)
-  syncPrinters()
-  document.addEventListener('doto:printers',syncPrinters)
-
-  const loadSources=async(selected='')=>{
-    const id=model.value
-    libraryFiles=new Map()
-    source.onchange()
-    source.replaceChildren(new Option(id?'Đang lấy tệp…':'Chọn mẫu',''))
-    updateButton()
-    if(!id)return
-    try{
-      const {files}=await api('/api/models/files?'+new URLSearchParams({modelId:id,profiles:'0'}))
-      if(model.value!==id)return
-      libraryFiles=new Map(files.map(file=>[file.id,file]))
-      source.replaceChildren(new Option(files.length?'Chọn tệp':'Mẫu chưa có tệp',''))
-      for(const file of files)source.add(new Option(file.name+(file.kind==='ready'?' · Đã cắt':''),file.id))
-      if(libraryFiles.has(selected))source.value=selected
-      else if(files.length===1)source.value=files[0].id
-      if(method.value==='library')source.onchange()
-    }catch(err){message.textContent=fileError(err)}
-    finally{updateButton()}
-  }
-  const showMethod=()=>{
-    const local=method.value==='local'
-    drop.hidden=!local
-    $('orca-library').hidden=local
-    if(local)input.onchange()
-    else source.onchange()
-  }
-  method.onchange=showMethod
-  model.onchange=()=>void loadSources()
-  source.onchange=()=>{
-    const selected=libraryFiles.get(source.value)
-    clearResult()
-    message.textContent=''
-    if(selected?.kind==='ready'){
-      void showSource(null)
-      $('orca-filename').textContent=selected.name
-      showResult(selected)
-    }else void showSource(selected)
-    updateButton()
-  }
-  input.onchange=()=>{
-    clearResult()
-    message.textContent=''
-    void showSource(input.files[0])
-    updateButton()
-  }
-  drop.ondragover=ev=>{
-    ev.preventDefault()
-    drop.classList.add('is-dragging')
-  }
-  drop.ondragleave=()=>drop.classList.remove('is-dragging')
-  drop.ondrop=ev=>{
-    ev.preventDefault()
-    drop.classList.remove('is-dragging')
-    if(!ev.dataTransfer.files.length)return
-    const transfer=new DataTransfer()
-    transfer.items.add(ev.dataTransfer.files[0])
-    input.files=transfer.files
-    input.dispatchEvent(new Event('change'))
-  }
-
-  const disposeOnReset=new MutationObserver(()=>{
-    if(stage.isConnected)return
-    disposeOnReset.disconnect()
-    document.removeEventListener('doto:printers',syncPrinters)
-    sourceLoad?.abort()
-    resultLoad?.abort()
-    viewport?.dispose()
-  })
-  disposeOnReset.observe(host,{childList:true})
-
-  if(initial.get('model'))method.value='library'
-  showMethod()
-  void api('/api/models').then(rows=>{
-    if(!stage.isConnected)return
-    const selected=model.value||initial.get('model')
-    for(const m of rows)model.add(new Option(m.name+' · '+m.sku,m.id))
-    if([...model.options].some(opt=>opt.value===selected)){
-      model.value=selected
-      const fileId=initial.get('file')
-      void loadSources(fileId||'')
-    }
-  }).catch(err=>{message.textContent=fileError(err)})
 }
 
 async function loadModelFiles(modelId){
@@ -3440,7 +3043,6 @@ async function loadModelFiles(modelId){
       <div class="file-buttons">
         ${f.kind==='ready'?`<button type="button" class="btn btn-primary btn-sm" data-print="${f.id}">Chọn máy &amp; in</button>`:''}
         <a class="btn btn-soft btn-sm" href="${downloadModelFile(f)}" download>Tải tệp</a>
-        <a class="btn btn-soft btn-sm" href="${orcaModelLink(modelId,f.id)}">Mở trong OrcaSlicer</a>
         <button type="button" class="btn btn-soft-danger btn-sm" data-remove="${f.id}">Xóa tệp</button>
       </div></div>`
     panel.innerHTML=`<div class="card stack-form">
@@ -3685,7 +3287,7 @@ function renderModels(){
       <div class="page-head">
         <div>
           <h1 class="page-title">Chuẩn bị tệp in</h1>
-          <p class="page-subtitle">Lưu tệp gốc để cắt bằng OrcaSlicer hoặc thêm bản đã cắt theo hãng máy in.</p>
+          <p class="page-subtitle">Lưu tệp gốc hoặc thêm bản đã cắt theo hãng máy in.</p>
         </div>
       </div>
 
@@ -3710,7 +3312,7 @@ function renderModels(){
             <div class="kv-row"><span class="kv-key">Nhựa ước tính</span><span class="kv-val">${sl.estimatedGrams} g</span></div>
             <div class="kv-row"><span class="kv-key">Số lớp ước tính</span><span class="kv-val">${sl.estimatedLayers} lớp</span></div>
             <div class="kv-row"><span class="kv-key">Bỏ qua từng mẫu</span><span class="kv-val">${sl.splitObjects?`Hỗ trợ (${sl.objectLabels.length} vùng)`:'Chưa bật'}</span></div>
-          </div>`:'<p class="small muted">Ước tính theo thông số mẫu. Lưu mẫu để quản lý tệp và cắt lớp bằng OrcaSlicer.</p>'}
+          </div>`:'<p class="small muted">Ước tính theo thông số mẫu. Lưu mẫu để quản lý tệp đi kèm.</p>'}
         </div>
 
         <form id="model-editor-form" class="card stack-form" data-model-id="${esc(editing.id||'')}">
@@ -3798,11 +3400,10 @@ function renderModels(){
     <div class="page-head">
       <div>
         <h1 class="page-title">Kho mẫu 3D</h1>
-        <p class="page-subtitle">Cắt STL và 3MF bằng OrcaSlicer hoặc in từ G-code đã lưu theo hãng.</p>
+        <p class="page-subtitle">Nhập STL, 3MF và G-code hoặc chọn máy để in từ bản đã cắt.</p>
       </div>
       <div class="page-actions">
-        ${canOperate()?`<a class="btn btn-soft" href="/OrcaSlicer">OrcaSlicer</a>
-        <button type="button" class="btn btn-ghost" data-new-model="1">Tạo mẫu</button>
+        ${canOperate()?`<button type="button" class="btn btn-ghost" data-new-model="1">Tạo mẫu</button>
         <button type="button" class="btn btn-primary" data-import-model="1">Import tệp</button>`:''}
       </div>
     </div>

@@ -26,9 +26,11 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
  try{
   for(let i=0;i<60;i++){if(await fetch(url+'/health/').then(r=>r.ok).catch(()=>false))break;await delay(150)}
   assert.equal((await fetch(url+'/api/printers')).status,401)
-  const orcaPage=await fetch(url+'/OrcaSlicer')
-  assert.equal(orcaPage.status,200)
-  assert.match(await orcaPage.text(),/id="view-orca"/)
+  const oldOrcaPage=await fetch(url+'/OrcaSlicer?model=test-model&file=test-file',{redirect:'manual'})
+  assert.equal(oldOrcaPage.status,303)
+  assert.equal(oldOrcaPage.headers.get('location'),'/?view=models&model=test-model')
+  const dashboard=await fetch(url).then(r=>r.text())
+  assert.doesNotMatch(dashboard,/id="view-orca"|href="\/OrcaSlicer"/)
   assert.equal((await fetch(url+'/api/models/profiles')).status,401)
   assert.equal((await fetch(url+'/api/desktop/files')).status,401)
   assert.equal((await fetch(url+'/novnc/core/rfb.js')).status,404)

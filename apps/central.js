@@ -46,7 +46,7 @@ const startedAt=Date.now()
 await farm.init()
 const auth=new Access(cfg.users)
 auth.applyOverrides(await accounts.list())
-const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/orca-preview.js','orca-preview.js','text/javascript'],['/orca-viewport.js','orca-viewport.js','text/javascript'],['/orca-mesh-worker.js','orca-mesh-worker.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
+const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const canOperate=user=>['Super Admin','Admin','Operator'].includes(user.role)
 const hasProductionAccess=user=>user.role==='Super Admin'&&user.production!==false
 const hasCameraAccess=user=>user.role==='Super Admin'?user.camera!==false:user.camera===true
@@ -107,7 +107,13 @@ const app=createServer(safe(async(req,res)=>{
   if(get&&path==='/health/'){
     try{await pool.query('SELECT 1');return send(res,200,{ok:true})}catch{return send(res,503,{ok:false})}
   }
-  if(get&&(path==='/OrcaSlicer'||path==='/OrcaSlicer/'))return send(res,200,...assets.get('/'))
+  if(get&&(path==='/OrcaSlicer'||path==='/OrcaSlicer/')){
+    const query=new URLSearchParams({view:'models'})
+    const model=parsedUrl.searchParams.get('model')
+    if(model)query.set('model',model)
+    res.setHeader('Location','/?'+query)
+    return send(res,303,{view:'models'})
+  }
   if(path.startsWith('/novnc/'))return send(res,404,{error:'NOT_FOUND'})
   if(path.startsWith('/orca-host/'))return orcaHost.serve(req,res,path)
   if(get&&assets.has(path))return send(res,200,...assets.get(path))
