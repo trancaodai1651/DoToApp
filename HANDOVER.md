@@ -2,11 +2,15 @@
 
 ## 20/12/2026 · OrcaSlicer Desktop, bàn in và màn hình Ember
 
-Tại /OrcaSlicer chọn tệp nguồn rồi mở OrcaSlicer Desktop. Ứng dụng Linux 2.5.4 dùng hiển thị từ xa, một phiên riêng, ngoại tuyến, mặc định A1 0,4 mm. Tải tệp từ Home trước khi đóng. Phiên mất kết nối quá 2 phút hoặc đủ 4 giờ sẽ xóa tệp tạm. Cắt nhanh vẫn dùng worker và preset đã duyệt. Không có thay đổi schema.
+Cả Central 01 và Gateway 02 đã sao lưu, xác minh image và kích hoạt `d3390c393beb5534ab9fd158cd6309dd91f74ec2` sau khi [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50567819071) đạt. Gateway kiểm tra SQLite đạt, không còn sự kiện chờ tại thời điểm xác minh.
 
-Bambu phân loại HMS, lưu attr và print_error, giữ FAILED riêng. Không suy đoán nguyên nhân từ dữ liệu cũ thiếu attr. Lấy ID vật thể và khung bao theo bàn từ pick PNG hoặc JSON khớp ID. Cấm bỏ qua khi thiếu ánh xạ hoặc đổi lô. Ember có preset tùy chọn trong scripts/ember, cần cài riêng sau khi hai máy cập nhật.
+HTTPS health, /OrcaSlicer, app.js, orca-desktop.js và noVNC trả 200. Nội dung trang và các tệp JS đối chiếu trùng bản phát hành. Người chưa đăng nhập bị từ chối khi đọc tệp Desktop. Chưa chạy lô cắt trong tài khoản production, chưa thử bỏ qua trên thiết bị thật. Không phát lệnh in.
 
-Phòng thử đạt 50/50 npm test với Node 24.16.0 và TEST_DB riêng. Ubuntu với Node 24 và pwsh đạt bootstrap, rollback giả lập. Chrome qua WebSocket cắt STL 10 mm được 50 lớp, luồng cắt nhanh đọc 3MF từ Kho mẫu và tải kết quả. Tệp đối chiếu riêng khớp 12 vị trí. Pillow hiển thị 5 dòng và xử lý dữ liệu cũ. Chưa thử bỏ qua trên thiết bị thật. Không gửi lệnh máy in. Trước phát hành, nhật ký cả hai máy xác nhận aeb6e68. Chờ CI, kích hoạt và xác minh riêng.
+Mở Kho mẫu → tệp nguồn → Mở trong OrcaSlicer → OrcaSlicer Desktop. Ứng dụng Linux 2.5.4 hiển thị trên trình duyệt, mặc định A1 0,4 mm. Kiểm tra máy và vật liệu trước khi cắt. Một phiên ngoại tuyến, không truy cập máy in hoặc tài khoản đám mây. Lưu vào Home (/tmp/Studio) rồi chọn Tệp đã xuất để tải xuống (tối đa 32 MiB). Dữ liệu tạm tự xóa khi đóng, mất kết nối quá 2 phút hoặc đủ 4 giờ. Cắt nhanh vẫn dùng preset đã duyệt và tự lưu vào kho.
+
+Bản cũ không lưu attr, nên mã 65585 một mình chưa thể chỉ ra linh kiện lỗi. Các bản ghi FAILED không có mã cũng chưa giải thích được nguyên nhân. Giữ dữ liệu lịch sử, tra mã HMS đầy đủ và PRINT khi xảy ra lần tiếp theo. Không dùng số dòng telemetry làm số lần hỏng.
+
+Đã cài theme DoTo Print Farm trên cả 01 và 02. SSH xác minh mã Python và JSON trùng bản phát hành, agent, web và timer đều hoạt động, nhiều lần cập nhật thành công. Chọn theme riêng cho từng màn hình trong Ember. Ưu tiên lỗi, 5 máy mỗi trang, đổi trang sau 8 giây, cập nhật mỗi 10 giây. Chưa quan sát trực tiếp LCD. Không tự thay theme đang dùng.
 
 ## 20/12/2026 · OrcaSlicer và 3MF lưới dày
 
@@ -236,3 +240,5 @@ main · mốc bàn giao cũ ed478711. Commit chứa bản bàn giao này đượ
 ## 28. Hướng dẫn AI Agent tiếp quản
 
 Đọc AGENTS.md và .ai theo thứ tự. Đối chiếu [từng giai đoạn](docs/PHASES.md). Không suy luận thiết bị hoạt động từ test logic.
+
+Từ Central, người vận hành đã xác nhận Desktop trả `busy=false` và worker trả `verified=true`, `sandbox=true`, 5 preset đã duyệt. Trình cài Ember trên Gateway báo nhận 3 máy in.
