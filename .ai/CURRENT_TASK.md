@@ -1,5 +1,9 @@
 # Trạng thái triển khai
 
+## 20/12/2026 · 3MF lưới dày
+
+Central 01 và Gateway 02 đã khớp ở `8a05536` khi xác minh production. Tệp đang mở vượt giới hạn preview và đóng gói chỉ hình học của lần phát hành đầu. Đã tái hiện bằng bản cục bộ riêng và cắt thành công với Creator 5 Pro PLA sau khi xử lý gói theo ngưỡng 256 MiB. Kiểm tra tiếp kết quả CI và SHA bản sửa trong HANDOVER.
+
 ## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
 
 Đã kiểm tra hai phiên bản đang chạy và xác nhận cùng `c4d7fee` trước bản mới. Hoàn thành workspace **Chuẩn bị → Xem lớp in**, mở mô hình từ Kho mẫu, chọn preset, cắt và lưu kết quả. Thêm chế độ chỉ lấy hình học và sửa thời gian heartbeat khiến worker bị đánh giá bận sai. Kiểm thử Node 24.16.0 với PostgreSQL riêng đạt 46/46. Bootstrap và rollback Ubuntu với Node 24.16.0, PowerShell 7.6.9 đạt. Xem kết quả phát hành và đối chiếu production mới nhất trong HANDOVER.

@@ -43,7 +43,7 @@ const startedAt=Date.now()
 await farm.init()
 const auth=new Access(cfg.users)
 auth.applyOverrides(await accounts.list())
-const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/orca-preview.js','orca-preview.js','text/javascript'],['/orca-viewport.js','orca-viewport.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
+const assets=new Map([['/','index.html','text/html; charset=utf-8'],['/app.js','app.js','text/javascript'],['/printer-import.js','printer-import.js','text/javascript'],['/orca-preview.js','orca-preview.js','text/javascript'],['/orca-viewport.js','orca-viewport.js','text/javascript'],['/orca-mesh-worker.js','orca-mesh-worker.js','text/javascript'],['/style.css','style.css','text/css'],['/manifest.webmanifest','manifest.webmanifest','application/manifest+json'],['/icon.svg','icon.svg','image/svg+xml']].map(([path,file,type])=>[path,[readFileSync(new URL('../dashboard/'+file,import.meta.url)),type]]))
 const canOperate=user=>['Super Admin','Admin','Operator'].includes(user.role)
 const hasProductionAccess=user=>user.role==='Super Admin'&&user.production!==false
 const hasCameraAccess=user=>user.role==='Super Admin'?user.camera!==false:user.camera===true

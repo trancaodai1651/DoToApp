@@ -1,5 +1,11 @@
 # DOTOAPP — PROJECT HANDOVER
 
+## 20/12/2026 · OrcaSlicer và 3MF lưới dày
+
+Đã xác minh trên dashboard production rằng Central 01 và Gateway 02 cùng chạy `8a05536`, hàng chờ SQLite bằng 0. [CI](https://github.com/trancaodai1651/DoToApp/actions/runs/50563202226) đạt ở lượt thứ hai. Central có snapshot trước cập nhật và đã khởi động worker. Các tuyến HTTPS của OrcaSlicer trả 200.
+
+Tệp 3MF đã có trong Kho mẫu vẫn báo lỗi cắt trong chế độ chuẩn và vượt ngưỡng cũ của chế độ hình học. Bản cục bộ tương ứng khoảng 22 MB khi nén và 145 MB XML lưới. Bản sửa mới đọc trong giới hạn 256 MiB đã áp dụng cho gói 3MF, giữ nguyên giới hạn dữ liệu nén 32 MiB và chuyển dựng lưới dày sang luồng xử lý riêng của trình duyệt. Khung nhìn dùng mẫu điểm cho phần lưới dày. Worker OrcaSlicer dùng toàn bộ hình học với preset đã duyệt. Kiểm thử Node 24.16.0 và TEST_DB PostgreSQL 17 đạt 47/47.
+
 ## 20/12/2026 · Bàn in 3D trên OrcaSlicer
 
 Dashboard xác nhận Central 01 và Gateway 02 cùng chạy `c4d7fee` trước lượt nâng cấp. Gateway đồng bộ, hàng chờ SQLite bằng 0. Trang OrcaSlicer hiển thị năm preset đã duyệt. Tệp 3MF người dùng đang mở từng báo lỗi cắt lớp. Chủ dự án duyệt cập nhật cả hai máy sau khi CI đạt.

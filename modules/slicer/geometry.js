@@ -1,6 +1,6 @@
 import {crc32,deflateRawSync} from 'node:zlib'
 import {extractZipEntries} from '../printers/bambu-ftps.js'
-import {MAX_BYTES} from './files.js'
+import {MAX_3MF_EXPANDED_BYTES,MAX_BYTES} from './files.js'
 
 const contentTypes=Buffer.from('<?xml version="1.0" encoding="UTF-8"?>'+
   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'+
@@ -20,7 +20,7 @@ export function geometryPackage(data){
     const include=modelName.test(name)||partRelation.test(name)||name==='_rels/.rels'||name==='Metadata/model_settings.config'
     if(include)selected.add(name)
     return include
-  },MAX_BYTES*2,true)
+  },MAX_3MF_EXPANDED_BYTES,true)
   if(entries.size!==selected.size||entries.size>128)throw Error('INVALID_3MF')
   const table=entries.get('Metadata/model_settings.config')?.toString('utf8')
   const plate=/<(?:\w+:)?plate(?=[\s/>])/gi

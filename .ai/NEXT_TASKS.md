@@ -1,5 +1,9 @@
 # Tiếp theo
 
+## 20/12/2026 · 3MF lưới dày
+
+Sau khi CI của bản sửa đạt, đối chiếu SHA production của Central và Gateway. Mở lại tệp đã có trong Kho mẫu, dùng preset Creator 5 Pro PLA và chọn chế độ chỉ lấy hình học. Kiểm tra bản in được lưu và đường đùn có thể xem theo lớp. Giữ lệnh máy in ngoài phạm vi kiểm thử.
+
 ## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
 
 Đọc HANDOVER và README slicer trước khi sửa. Kiểm tra SHA cùng heartbeat sau mỗi phát hành. Xác minh tệp 3MF đang có trong Kho mẫu qua preset đúng model, xem số lớp và tệp kết quả. Nếu 3MF mang cấu hình khác, kiểm tra tùy chọn chỉ lấy hình học. Không nhập mẫu lab hoặc phát lệnh máy in trên production.

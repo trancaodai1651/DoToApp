@@ -1,6 +1,7 @@
 const maxBytes=32*1024*1024
 const maxFaces=400000
 const maxSegments=1000000
+const maxSamplePoints=200000
 const decoder=new TextDecoder()
 
 function coordinates(x,y,z){
@@ -26,7 +27,32 @@ function stl(bytes){
   return Float32Array.from(vertices)
 }
 
-async function modelParts(bytes){
+function sampleMesh(xml){
+  const samples=new Float32Array(maxSamplePoints*3)
+  let count=0,index=0,stride=1
+  for(const vertex of xml.matchAll(/<(?:[\w.-]+:)?vertex\s+[^>]+>/g)){
+    if(index++%stride)continue
+    if(count===maxSamplePoints){
+      for(let i=0;i<count/2;i++){
+        samples[i*3]=samples[i*6]
+        samples[i*3+1]=samples[i*6+1]
+        samples[i*3+2]=samples[i*6+2]
+      }
+      count/=2
+      stride*=2
+      if((index-1)%stride)continue
+    }
+    const xyz={}
+    for(const a of vertex[0].matchAll(/\b([xyz])\s*=\s*(["'])([-+.\deE]+)\2/g))xyz[a[1]]=Number(a[3])
+    const point=coordinates(xyz.x,xyz.y,xyz.z)
+    if(!point)throw Error('PREVIEW_FORMAT')
+    samples.set(point,count++*3)
+  }
+  if(!count)throw Error('PREVIEW_FORMAT')
+  return samples.slice(0,count*3)
+}
+
+export async function modelParts(bytes){
   const data=new DataView(bytes)
   let end=bytes.byteLength-22
   while(end>=Math.max(0,bytes.byteLength-65557)){
@@ -38,8 +64,9 @@ async function modelParts(bytes){
   let offset=data.getUint32(end+16,true)
   const directory=offset
   if(count>4096||offset+data.getUint32(end+12,true)!==end)throw Error('PREVIEW_FORMAT')
-  let budget=maxBytes*2
+  let budget=maxBytes*8
   const files=new Map()
+  const samples=new Map()
   for(let i=0;i<count;i++){
     if(offset+46>end||data.getUint32(offset,true)!==0x02014b50)throw Error('PREVIEW_FORMAT')
     const method=data.getUint16(offset+10,true)
@@ -55,10 +82,12 @@ async function modelParts(bytes){
     const start=local+30+data.getUint16(local+26,true)+data.getUint16(local+28,true)
     if(start+size>directory||files.has(name))throw Error('PREVIEW_FORMAT')
     const payload=new Uint8Array(bytes,start,size)
-    if(method===0&&size===expanded)files.set(name,decoder.decode(payload))
+    let text
+    if(method===0&&size===expanded)text=decoder.decode(payload)
     else if(method===8){
       const reader=new Blob([payload]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader()
-      let length=0,text=''
+      let length=0
+      const chunks=[]
       const utf8=new TextDecoder()
       try{
         while(true){
@@ -66,15 +95,28 @@ async function modelParts(bytes){
           if(done)break
           length+=value.length
           if(length>expanded)throw Error('PREVIEW_LIMIT')
-          text+=utf8.decode(value,{stream:true})
+          chunks.push(utf8.decode(value,{stream:true}))
         }
       }finally{await reader.cancel()}
       if(length!==expanded)throw Error('PREVIEW_FORMAT')
-      files.set(name,text+utf8.decode())
+      chunks.push(utf8.decode())
+      text=chunks.join('')
     }else throw Error('PREVIEW_FORMAT')
+    if(/<!DOCTYPE|<!ENTITY/i.test(text))throw Error('PREVIEW_FORMAT')
+    if(name.endsWith('.model')&&expanded>8*1024*1024){
+      const part=[]
+      text=text.replace(/<(?:[\w.-]+:)?mesh\b[^>]*>[\s\S]*?<\/(?:[\w.-]+:)?mesh\s*>/g,mesh=>{
+        if(part.length>=128)throw Error('PREVIEW_LIMIT')
+        const index=part.push(sampleMesh(mesh))-1
+        return '<mesh preview-samples="'+index+'"/>'
+      })
+      if(text.length>8*1024*1024)throw Error('PREVIEW_LIMIT')
+      samples.set(name,part)
+    }
+    files.set(name,text)
     budget-=expanded
   }
-  return files
+  return {files,samples}
 }
 
 const child=(node,name)=>[...(node?.children||[])].find(n=>n.localName===name)
@@ -97,8 +139,26 @@ function transform(raw,parent){
   return (x,y,z)=>parent(x*a[0]+y*a[3]+z*a[6]+a[9],x*a[1]+y*a[4]+z*a[7]+a[10],x*a[2]+y*a[5]+z*a[8]+a[11])
 }
 
-async function threeMf(bytes){
-  const files=await modelParts(bytes)
+async function unpackInWorker(bytes,signal){
+  const worker=new Worker(new URL('./orca-mesh-worker.js',import.meta.url),{type:'module'})
+  let abort
+  try{
+    return await new Promise((resolve,reject)=>{
+      abort=()=>reject(new DOMException('Preview cancelled','AbortError'))
+      if(signal?.aborted)return abort()
+      signal?.addEventListener('abort',abort,{once:true})
+      worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data)
+      worker.onerror=()=>reject(Error('PREVIEW_FORMAT'))
+      worker.postMessage(bytes,[bytes])
+    })
+  }finally{
+    signal?.removeEventListener('abort',abort)
+    worker.terminate()
+  }
+}
+
+async function threeMf(bytes,signal){
+  const {files,samples}=await unpackInWorker(bytes,signal)
   const relation=files.has('_rels/.rels')?parts(xml(files.get('_rels/.rels')),'Relationship').find(r=>r.getAttribute('Type')?.endsWith('/3dmodel')):null
   const main=(relation?.getAttribute('Target')||'3D/3dmodel.model').replace(/^\//,'').toLowerCase()
   const models=new Map()
@@ -114,7 +174,7 @@ async function threeMf(bytes){
   const {root}=getModel(main)
   const scale=units[root.getAttribute('unit')||'millimeter']
   if(!scale)throw Error('PREVIEW_FORMAT')
-  const vertices=[]
+  const vertices=[],sampledVertices=[]
   let visited=0
   const add=(ref,path,project,depth)=>{
     if(depth>24||++visited>20000)throw Error('PREVIEW_LIMIT')
@@ -126,6 +186,17 @@ async function threeMf(bytes){
     const mesh=child(object,'mesh')
     if(!mesh){
       for(const ref of parts(child(object,'components'),'component'))add(ref,path,apply,depth+1)
+      return
+    }
+    const sampleIndex=mesh.getAttribute('preview-samples')
+    if(sampleIndex!==null&&samples.has(path)){
+      const sample=samples.get(path)[Number(sampleIndex)]
+      if(!sample)throw Error('PREVIEW_FORMAT')
+      const available=maxSamplePoints*6-sampledVertices.length
+      const stride=Math.max(1,Math.ceil(sample.length/Math.max(1,available)))
+      for(let i=0;i<sample.length&&sampledVertices.length<maxSamplePoints*6;i+=stride*3){
+        sampledVertices.push(...apply(sample[i],sample[i+1],sample[i+2]))
+      }
       return
     }
     if(!meshes.has(mesh)){
@@ -148,15 +219,17 @@ async function threeMf(bytes){
   }
   const build=parts(child(root,'build'),'item')
   for(const item of build)add(item,main,scale===1?identity:(x,y,z)=>[x*scale,y*scale,z*scale],0)
-  return Float32Array.from(vertices)
+  return {vertices:Float32Array.from(vertices),points:Float32Array.from(sampledVertices)}
 }
 
-export async function readGeometry(bytes,ext){
+export async function readGeometry(bytes,ext,signal){
   if(bytes.byteLength>maxBytes)throw Error('PREVIEW_LIMIT')
-  const vertices=ext==='stl'?stl(bytes):await threeMf(bytes)
-  if(!vertices.length||vertices.length%9)throw Error('PREVIEW_FORMAT')
-  for(const value of vertices)if(!Number.isFinite(value)||Math.abs(value)>100000)throw Error('PREVIEW_FORMAT')
-  return {vertices,triangles:vertices.length/9,centerOnBed:ext==='stl'}
+  const {vertices,points}=ext==='stl'?{vertices:stl(bytes)}:await threeMf(bytes,signal)
+  if((!vertices.length&&!points?.length)||vertices.length%9)throw Error('PREVIEW_FORMAT')
+  for(const array of [vertices,points||[]]){
+    for(const value of array)if(!Number.isFinite(value)||Math.abs(value)>100000)throw Error('PREVIEW_FORMAT')
+  }
+  return {vertices,points,centerOnBed:ext==='stl'}
 }
 
 export function readToolpath(bytes){

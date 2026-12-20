@@ -1,5 +1,9 @@
 # Nhật ký thay đổi
 
+## 20/12/2026 · Xem và cắt 3MF lưới dày
+
+- Xử lý 3MF trong giới hạn 256 MiB giải nén đã quy định. Hiển thị lưới dày bằng khung nhìn rút gọn trong khi OrcaSlicer vẫn cắt toàn bộ hình học nguồn.
+
 ## 20/12/2026 · Không gian làm việc OrcaSlicer trên web
 
 - Thêm bàn in 3D với STL/3MF từ Kho mẫu hoặc máy tính, chế độ Chuẩn bị, góc nhìn từ trên và điều khiển xoay, phóng to, thu nhỏ.

@@ -1,5 +1,9 @@
 # PROJECT CONTEXT
 
+## 20/12/2026 · 3MF lưới dày
+
+Dashboard production xác minh hai vai trò cùng `8a05536`. Một tệp nguồn khoảng 22 MB nén có XML lưới khoảng 145 MB. Chế độ chỉ lấy hình học cần cùng giới hạn 256 MiB đã khai báo cho gói 3MF. Khung nhìn dùng luồng xử lý riêng và bản rút gọn ở lưới dày. Bản nguồn và tệp in giữ hình học đầy đủ.
+
 ## 20/12/2026 · OrcaSlicer WebGL
 
 Hai vai trò được xác minh ở `c4d7fee` trước lần nâng cấp. Chủ dự án duyệt cả 01 và 02 sau CI. Tệp STL/3MF lấy từ Kho mẫu qua tuyến preview kiểm vai trò và digest. WebGL 2 vẽ hình học nguồn và đường đùn đã cắt. Worker giữ preset được duyệt và hỗ trợ chế độ chỉ lấy hình học trong giới hạn một bàn, một vật liệu, một đầu in. Dữ liệu thử nghiệm luôn dùng TEST_DB riêng.

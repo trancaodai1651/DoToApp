@@ -1,4 +1,4 @@
-const vertexSource='#version 300 es\nin vec3 point; uniform mat4 camera; out vec3 position; void main(){position=point;gl_Position=camera*vec4(point,1.0);}'
+const vertexSource='#version 300 es\nin vec3 point; uniform mat4 camera; out vec3 position; void main(){position=point;gl_PointSize=2.2;gl_Position=camera*vec4(point,1.0);}'
 const fragmentSource=`#version 300 es
 precision highp float;
 in vec3 position;
@@ -22,12 +22,15 @@ function compile(gl,type,source){
   return shader
 }
 
-const bounds=vertices=>{
+const bounds=(...arrays)=>{
   const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity]
-  for(let i=0;i<vertices.length;i+=3){
-    for(let axis=0;axis<3;axis++){
-      low[axis]=Math.min(low[axis],vertices[i+axis])
-      high[axis]=Math.max(high[axis],vertices[i+axis])
+  for(const vertices of arrays){
+    if(!vertices)continue
+    for(let i=0;i<vertices.length;i+=3){
+      for(let axis=0;axis<3;axis++){
+        low[axis]=Math.min(low[axis],vertices[i+axis])
+        high[axis]=Math.max(high[axis],vertices[i+axis])
+      }
     }
   }
   return {low,high}
@@ -52,7 +55,7 @@ export function createViewport(canvas){
   gl.enableVertexAttribArray(point)
   gl.enable(gl.DEPTH_TEST)
   gl.depthFunc(gl.LEQUAL)
-  const plate=gl.createBuffer(),grid=gl.createBuffer(),edge=gl.createBuffer(),mesh=gl.createBuffer(),path=gl.createBuffer()
+  const plate=gl.createBuffer(),grid=gl.createBuffer(),edge=gl.createBuffer(),mesh=gl.createBuffer(),sample=gl.createBuffer(),path=gl.createBuffer()
   let bed=[0,0,250,250],model=null,toolpath=null,modelBounds=null,pathBounds=null
   let yaw=Math.PI/4,pitch=0.76,zoom=1,pan=[0,0],mode='prepare',layer=0,drag=null,frame=0
   let gridCount=0
@@ -73,7 +76,7 @@ export function createViewport(canvas){
     upload(grid,new Float32Array(lines))
   }
   function updateModel(){
-    modelBounds=model?bounds(model.vertices):null
+    modelBounds=model?bounds(model.vertices,model.points):null
     if(!model)return
     let data=model.vertices
     if(model.centerOnBed){
@@ -83,6 +86,7 @@ export function createViewport(canvas){
       modelBounds=bounds(data)
     }
     upload(mesh,data)
+    if(model.points?.length)upload(sample,model.points)
   }
   function drawBuffer(buffer,type,first,count,rgb,lit=0){
     if(!count)return
@@ -122,7 +126,10 @@ export function createViewport(canvas){
     drawBuffer(plate,gl.TRIANGLES,0,6,[0.18,0.20,0.29])
     drawBuffer(grid,gl.LINES,0,gridCount,[0.27,0.30,0.41])
     drawBuffer(edge,gl.LINE_LOOP,0,4,[0.48,0.49,0.70])
-    if(mode==='prepare'&&model)drawBuffer(mesh,gl.TRIANGLES,0,model.vertices.length/3,[0.66,0.58,1],1)
+    if(mode==='prepare'&&model){
+      drawBuffer(mesh,gl.TRIANGLES,0,model.vertices.length/3,[0.66,0.58,1],1)
+      drawBuffer(sample,gl.POINTS,0,(model.points?.length||0)/3,[0.72,0.65,1])
+    }
     if(mode==='preview'&&toolpath){
       const current=toolpath.layers[layer]
       drawBuffer(path,gl.LINES,0,current.start,[0.55,0.42,0.84])
@@ -198,7 +205,7 @@ export function createViewport(canvas){
       observer.disconnect()
       listeners.abort()
       if(frame)cancelAnimationFrame(frame)
-      for(const buffer of [plate,grid,edge,mesh,path])gl.deleteBuffer(buffer)
+      for(const buffer of [plate,grid,edge,mesh,sample,path])gl.deleteBuffer(buffer)
       gl.deleteProgram(program)
     }
   }

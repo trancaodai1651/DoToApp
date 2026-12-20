@@ -3046,7 +3046,7 @@ function renderOrca(){
       <div class="orca-main">
         <section class="orca-stage" id="orca-stage" role="tabpanel" aria-labelledby="orca-prepare" tabindex="0">
           <canvas id="orca-canvas" aria-label="Khung nhìn 3D bàn in"></canvas>
-          <div class="orca-stage-head"><strong id="orca-filename">Bàn in</strong><span id="orca-bed"></span></div>
+          <div class="orca-stage-head"><strong id="orca-filename">Bàn in</strong><span id="orca-bed"></span><span id="orca-detail"></span></div>
           <div class="orca-stage-state" id="orca-stage-state" role="status">Chọn STL hoặc 3MF để xem mô hình.</div>
           <div class="orca-camera" role="group" aria-label="Điều khiển khung nhìn">
             <button type="button" id="orca-iso">3D</button>
@@ -3113,6 +3113,7 @@ function renderOrca(){
     prepare.tabIndex=mode==='prepare'?0:-1
     preview.tabIndex=mode==='preview'?0:-1
     stage.setAttribute('aria-labelledby',mode==='preview'?preview.id:prepare.id)
+    $('orca-detail').hidden=mode==='preview'
     layerControl.hidden=mode!=='preview'||!toolpath||!viewport
     viewport?.setMode(mode)
     updateBed()
@@ -3141,6 +3142,7 @@ function renderOrca(){
     geometryOnly.checked=false
     geometryField.hidden=!/\.3mf$/i.test(file?.name||'')
     viewport?.setModel(null)
+    $('orca-detail').textContent=''
     $('orca-filename').textContent=file?.name||'Bàn in'
     sourceInfo=file?'Đang đọc hình học…':'Chọn STL hoặc 3MF để xem mô hình.'
     updateStage()
@@ -3149,9 +3151,10 @@ function renderOrca(){
       if(file.size>33554432)throw Error('INVALID_FILE_SIZE')
       const bytes=file instanceof File?await file.arrayBuffer():await previewBytes(file,request.signal)
       if(request.signal.aborted)return
-      const geometry=await readGeometry(bytes,file.name.split('.').at(-1).toLowerCase())
+      const geometry=await readGeometry(bytes,file.name.split('.').at(-1).toLowerCase(),request.signal)
       if(request.signal.aborted)return
       viewport?.setModel(geometry)
+      $('orca-detail').textContent=geometry.points?.length?'Khung nhìn rút gọn của mô hình lưới dày':''
       sourceInfo=''
     }catch(err){
       if(request.signal.aborted)return

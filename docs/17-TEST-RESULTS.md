@@ -1,5 +1,13 @@
 # Kết quả kiểm thử ngày 20/12/2026
 
+## 20/12/2026 · 3MF lưới dày
+
+Dashboard production hiển thị Central 01 và Gateway 02 cùng SHA `8a05536`, hàng chờ SQLite 0. HTTPS OrcaSlicer và hai mô-đun JS của khung nhìn trả 200. [CI main](https://github.com/trancaodai1651/DoToApp/actions/runs/50563202226) đạt ở lượt thứ hai. Tệp 3MF hiện hữu không cắt được với giới hạn xử lý hình học cũ.
+
+Mẫu cục bộ tương ứng khoảng 22 MB nén, 145 MB XML lưới. Sau khi tăng ngưỡng xử lý phần hình học lên giới hạn 256 MiB của gói, OrcaSlicer 2.5.4 chạy với preset Creator 5 Pro PLA tạo tệp in khoảng 24 MB được validator chấp nhận. `npm test` Node 24.16.0 với PostgreSQL 17 qua TEST_DB riêng đạt 47/47. Không phát lệnh máy in.
+
+Chrome 1280 px mở tệp từ Kho mẫu của lab, hiển thị khung nhìn lưới dày, cắt theo hình học qua OrcaSlicer 2.5.4 và xem 433 lớp đến Z 86,45 mm. Không ghi nhận lỗi JavaScript hoặc CSP. Tệp gốc và tệp kết quả thuộc lab đã tách riêng.
+
 ## 20/12/2026 · Bàn in 3D và xem lớp OrcaSlicer
 
 | Môi trường | Kết quả |

@@ -7,7 +7,7 @@ import {prepareFile,digest} from '../modules/slicer/files.js'
 import {printOptions} from '../modules/slicer/print.js'
 import {LibraryController} from '../modules/slicer/controller.js'
 import {geometryPackage} from '../modules/slicer/geometry.js'
-import {readToolpath} from '../dashboard/orca-preview.js'
+import {modelParts,readToolpath} from '../dashboard/orca-preview.js'
 import {Flashforge,Snapmaker,Bambu} from '../connectors/lan.js'
 import {canUpload,upload,printModel} from '../connectors/library.js'
 import {normalizeModelInput,previewSlice} from '../modules/workflow/models.js'
@@ -164,6 +164,18 @@ test('Orca layer preview includes extrusion and arcs and ignores retractions and
   assert.ok(preview.layers[1].end>4)
   assert.equal(preview.time,'45s')
   assert.equal(preview.grams,1.25)
+})
+
+test('large 3MF XML uses bounded vertex samples while preserving the build definition',async()=>{
+  const name='3D/3dmodel.model'
+  const padding='x'.repeat(9*1024*1024)
+  const data=buildMinimalZip({[name]:`<model><resources><object id="1"><mesh><vertices>
+    <vertex z="3" x="1" y="2"/><!-- ${padding} --><vertex x="4" y="5" z="6"/>
+    </vertices></mesh></object></resources><build><item objectid="1"/></build></model>`})
+  const {files,samples}=await modelParts(Uint8Array.from(data).buffer)
+  assert.match(files.get(name.toLowerCase()),/<item objectid="1"\/>/)
+  assert.ok(files.get(name.toLowerCase()).length<512)
+  assert.deepEqual(Array.from(samples.get(name.toLowerCase())[0]),[1,2,3,4,5,6])
 })
 
 test('Bambu .3mf 16-object plate archive parser and FTPS listing parser',()=>{

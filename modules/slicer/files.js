@@ -3,6 +3,7 @@ import {extractZipEntries} from '../printers/bambu-ftps.js'
 import {isBambu,isSnapmaker,models} from '../printers/model.js'
 
 export const MAX_BYTES=32*1024*1024
+export const MAX_3MF_EXPANDED_BYTES=256*1024*1024
 export const digest=data=>createHash('sha256').update(data).digest('hex')
 export const brand=model=>isBambu(model)?'Bambu Lab':isSnapmaker(model)?'Snapmaker':'Flashforge'
 

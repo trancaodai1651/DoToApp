@@ -7,7 +7,7 @@
 3. Với G-code hoặc 3MF đã cắt, chọn đúng model, loại nhựa (ví dụ PLA, PETG), cỡ đầu phun và chiều cao lớp trong biểu mẫu rồi **Thêm tệp vào mẫu**. Tệp giữ một bản thông số riêng kể cả khi sửa thẻ mẫu. Có thể thêm nhiều phiên bản cho cùng một SKU. Chỉ dùng G-code đã xem xét từ nguồn tin cậy. Việc kiểm tra tiêu đề và định dạng không chứng minh an toàn chuyển động, nhiệt hay mã lệnh. Nếu thiếu thông số trong tiêu đề, ứng dụng dựa vào khai báo lúc tải.
 4. Trong **Bản đã cắt**, chọn hãng, bản in, máy và khay phù hợp. Kiểm tra trực tiếp nhựa, bàn trống, đầu phun và tệp, chọn tùy chọn rồi **Gửi tệp và in**. Không tự đưa vào hàng đợi sản xuất. Kiểm tra telemetry sau khi gửi. Nếu mất kết nối hay hết thời gian chờ, đối chiếu máy trước khi thao tác lại.
 
-Sau khi cắt hoặc mở bản đã cắt từ Kho mẫu, **Xem lớp in** hiển thị đường đùn trong G-code, chiều cao Z và số lớp đọc được. Lớp đang chọn được tô màu riêng. Thời gian và khối lượng xuất hiện khi G-code có số liệu tương ứng. Khung nhìn cần WebGL 2 và có giới hạn số mặt/đoạn để tránh làm treo trình duyệt. Tác vụ cắt và tải tệp vẫn có thể thực hiện khi khung nhìn không khả dụng.
+Sau khi cắt hoặc mở bản đã cắt từ Kho mẫu, **Xem lớp in** hiển thị đường đùn trong G-code, chiều cao Z và số lớp đọc được. Lớp đang chọn được tô màu riêng. Thời gian và khối lượng xuất hiện khi G-code có số liệu tương ứng. Khung nhìn cần WebGL 2 và có giới hạn số mặt/đoạn để tránh làm treo trình duyệt. Với 3MF lưới dày, khung nhìn dùng mẫu điểm rút gọn. OrcaSlicer dùng toàn bộ hình học khi cắt. Tác vụ cắt và tải tệp vẫn có thể thực hiện khi khung nhìn không khả dụng.
 
 | Hãng | Tệp và chọn nhựa | Truyền và tùy chọn |
 |---|---|---|
