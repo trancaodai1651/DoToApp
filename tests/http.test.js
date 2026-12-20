@@ -246,6 +246,8 @@ test('isolated central: HTTP, auth, password change, printer CRUD, private inges
   const asset=await added.json()
   assert.equal(asset.settings.brand,'Flashforge')
   assert.equal(asset.data,undefined)
+  assert.equal((await fetch(url+'/api/models/plates',{headers})).status,403)
+  assert.equal((await fetch(url+'/api/models/plates',{headers:privileged})).status,200)
   const download=url+'/api/models/download?id='+asset.id+'&modelId='+mId
   assert.equal((await fetch(download,{headers})).status,403)
   const attachment=await fetch(download,{headers:privileged})

@@ -18,7 +18,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json ./
-COPY apps/http.js apps/orca-desktop.js apps/
+COPY apps/http.js apps/orca-desktop.js apps/orca-presets.js apps/
 USER 1000:1000
 CMD ["node","apps/orca-desktop.js"]
 

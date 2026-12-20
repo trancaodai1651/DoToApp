@@ -650,6 +650,7 @@ function setView(view,opts={}){
   if(opts.formMode!==undefined)state.printerFormMode=opts.formMode
   if(opts.formData!==undefined)state.printerFormData=opts.formData
   if(view==='skip-objects'){
+    delete $('view-skip-objects').dataset.plate
     state.skipSelection=new Set()
   }
   if(opts.controlTab)state.controlTab=opts.controlTab
@@ -1460,7 +1461,7 @@ function renderPrinterDetail(){
             <button type="button" class="btn btn-primary" data-cmd-confirm="${isPaused?'resumePrint':'pausePrint'}" data-cmd-printer="${esc(p.id)}">
               ${isPaused?'Tiếp tục in':'Tạm dừng'}
             </button>
-            <button type="button" class="btn btn-soft" data-open-skip="${esc(p.id)}">Bỏ qua vật thể${realCount?` (${realCount})`:''}</button>
+            <button type="button" class="btn btn-soft" data-open-skip="${esc(p.id)}">${isFlashforgeModel(p.model)?'Sơ đồ vật thể':'Bỏ qua vật thể'}${realCount?` (${realCount})`:''}</button>
           </div>
           <div class="modal-actions mt-12">
             <button type="button" class="btn btn-soft-danger btn-sm" data-cmd-confirm="cancelPrint" data-cmd-printer="${esc(p.id)}">Hủy lô in</button>
@@ -1621,10 +1622,61 @@ function resolvePlateObjects(p){
   return {items,placed,verified:p.mappingVerified===true&&!p.stale&&!!p.job&&(!p.mappingId||placed)}
 }
 
+function creatorPlate(host,p){
+  const key=JSON.stringify([p.id,p.job,p.state])
+  if(host.dataset.plate===key)return
+  host.dataset.plate=key
+  const index=Number(/_plate_(\d+)(?:\.gcode)?\.3mf$/i.exec(p.job||'')?.[1]||1)
+  host.innerHTML=`<button type="button" class="back-link" data-open-printer="${esc(p.id)}">← Quay lại ${esc(p.name)}</button>
+    <div class="page-head"><div><h1 class="page-title">Sơ đồ vật thể</h1><p class="page-subtitle">${esc(p.job||'Chưa có lô đang in')}</p></div>
+    <span class="pill pill-warn">Chỉ xem · Flashforge</span></div>
+    <div class="split-2"><section class="bed-stage"><div class="bed-edge-label">Mặt sau bàn in</div>
+    <div id="reference-map"></div><div class="bed-edge-label">Mặt trước bàn in</div></section>
+    <aside class="card stack-form"><h2 class="card-title">Đối chiếu với tệp 3MF</h2>
+    <p>Chưa xác minh được lệnh bỏ riêng vật thể qua LAN cho ${esc(p.model)}. Nếu máy có tùy chọn này, hãy kiểm tra trực tiếp trên màn hình máy. Hủy lô sẽ dừng toàn bộ bàn.</p>
+    ${canOperate()?`<label class="field">Tệp trong Kho mẫu<select id="reference-file"></select></label>
+    <label class="field">Bàn in<input type="number" id="reference-index" min="1" max="256" value="${index}"></label>
+    <a class="btn btn-soft" href="/?view=models">Mở Kho mẫu để nhập 3MF</a>`:''}
+    <p role="status" id="reference-note">Sơ đồ từ tệp chưa được máy xác nhận. Không dùng số thứ tự trên sơ đồ làm ID điều khiển.</p></aside></div>`
+  const map=$('reference-map'),select=$('reference-file'),plate=$('reference-index')
+  const info=text=>{map.textContent=text}
+  if(!select)return info('Cần quyền vận hành để đọc tệp Kho mẫu.')
+  info('Chọn dự án 3MF và số bàn để xem vị trí.')
+  let revision=0
+  void api('/api/models/plates').then(files=>{
+    if(!select.isConnected)return
+    select.add(new Option('Chọn tệp 3MF',''))
+    for(const f of files)select.add(new Option(f.name+' · '+f.id.slice(0,8),f.id))
+    select.onchange=plate.onchange=async()=>{
+      const version=++revision
+      const f=files.find(row=>row.id===select.value)
+      if(!f||!plate.value||!plate.checkValidity())return info('Chọn tệp và số bàn hợp lệ.')
+      info('Đang đọc sơ đồ…')
+      const n=plate.value
+      try{
+        const {indexes,objects}=await api('/api/models/plates?'+new URLSearchParams({modelId:f.modelId,id:f.id,kind:f.kind,index:n}))
+        if(version!==revision||!select.isConnected)return
+        if(!objects.length)return info('Không đủ dữ liệu vị trí bàn '+n+(indexes.length?'. Các bàn trong tệp: '+indexes.join(', '):'.'))
+        map.innerHTML=`<h3>Bàn ${Number(n)} · ${objects.length} vật thể</h3>
+          <svg class="plate-map" viewBox="0 0 1000 1000" aria-label="Sơ đồ tham khảo">
+          ${objects.map((o,i)=>`<g><title>Vật thể ${i+1} · ID ${esc(o.id)}</title>
+            <rect x="${o.x*1000}" y="${(1-o.y-o.h)*1000}" width="${o.w*1000}" height="${o.h*1000}" rx="6"/>
+            <text x="${(o.x+o.w/2)*1000}" y="${(1-o.y-o.h/2)*1000}" font-size="${Math.min(36,440*o.w,600*o.h)}" text-anchor="middle" dominant-baseline="middle">${i+1}</text></g>`).join('')}
+          </svg>`
+      }catch{if(version===revision)info('Không đọc được sơ đồ. Kiểm tra lại tệp 3MF và bàn in.')}
+    }
+    const job=p.job||''
+    const matches=files.filter(f=>job==='doto-'+f.id+'.gcode.3mf'||f.name===job||f.name===job.replace(/_plate_\d+(\.3mf)$/i,'$1'))
+    if(matches.length===1){select.value=matches[0].id;void select.onchange()}
+  }).catch(()=>info('Không tải được danh sách 3MF.'))
+}
+
 function renderSkipObjects(){
   const host=$('view-skip-objects')
   const p=state.printers.find(x=>x.id===state.selectedPrinterId)
   if(!p){setView('overview');return}
+  if(isFlashforgeModel(p.model)&&p.capabilities?.skipObjects!=='supported')return creatorPlate(host,p)
+  delete host.dataset.plate
   const plate=resolvePlateObjects(p)
   const items=plate.items
   const totalSlots=items.length
@@ -2739,16 +2791,20 @@ function openQueueDetailModal(id){
    PAGE 9: MODELS LIBRARY & PREPARE PRINT FILE (KHO MẪU)
    ============================================================ */
 const filePicker=()=>`<div class="field">
-  <label for="model-upload">Tệp nguồn hoặc bản in đã cắt · tối đa 32 MiB</label>
+  <label for="model-upload">Tệp nguồn hoặc bản in đã cắt · dự án 3MF tối đa 96 MiB, tệp khác 32 MiB</label>
   <input type="file" id="model-upload" accept=".stl,.3mf,.gcode">
   <p class="field-hint">G-code và 3MF đã cắt dùng máy đích, loại nhựa, béc và chiều cao lớp trong biểu mẫu. Chỉ nhập tệp đã kiểm tra từ nguồn tin cậy.</p>
 </div>`
 
 const fileError=e=>({
+  DESKTOP_REQUIRED:'Dự án lớn cần mở bằng OrcaSlicer Desktop.',
+  EXPORT_CHANGED:'Tệp vừa thay đổi. Đọc lại thư mục và kiểm tra bản mới.',
+  INVALID_FILE_NAME:'Đổi tên tệp ngắn hơn và chỉ dùng chữ, số, khoảng trắng, dấu chấm, gạch nối hoặc gạch dưới.',
+  FILE_UNAVAILABLE:'Không tìm thấy tệp. Đọc lại thư mục.',
   SOURCE_REQUIRED:'Hãy chọn STL hoặc 3MF nguồn chưa cắt lớp.',
   INVALID_SKU:'SKU chỉ dùng chữ, số, dấu chấm, gạch ngang hoặc gạch dưới.',
-  LARGE:'Tệp vượt quá giới hạn 32 MiB.',
-  HTTP_413:'Tệp vượt quá giới hạn 32 MiB.',
+  LARGE:'Giới hạn dự án 3MF là 96 MiB, STL và tệp in là 32 MiB.',
+  HTTP_413:'Giới hạn dự án 3MF là 96 MiB, STL và tệp in là 32 MiB.',
   ORCA_OFFLINE:'Chưa kết nối được OrcaSlicer.',
   WORKER_BUSY:'OrcaSlicer đang bận hoặc thiếu bộ nhớ.',
   COMMAND_BUSY:'Đang chuyển tệp khác. Vui lòng chờ tác vụ đó hoàn tất.',
@@ -2773,7 +2829,7 @@ const fileError=e=>({
   BAMBU_3MF_REQUIRED:'Bambu Lab cần gói .gcode.3mf có G-code bàn 1.',
   INVALID_3MF:'Tệp 3MF thiếu mô hình hoặc G-code bàn 1.',
   INVALID_STL:'Tệp STL không hợp lệ.',
-  INVALID_FILE_SIZE:'Chọn tệp từ 1 byte đến 32 MiB.',
+  INVALID_FILE_SIZE:'Tệp rỗng hoặc quá lớn. Dự án 3MF tối đa 96 MiB, STL và tệp in tối đa 32 MiB.',
   FILE_EXISTS:'Tệp này đã có trong kho.',
   DENIED:'Tài khoản thiếu quyền tải tệp, in hoặc cân bàn.',
   BAD_STATE:'Máy không còn rảnh hoặc đang báo lỗi.',
@@ -2783,7 +2839,7 @@ const fileError=e=>({
 })[e.message]||e.message
 
 async function attachFile(modelId,file,values){
-  if(!file.size||file.size>33554432)throw Error('INVALID_FILE_SIZE')
+  if(!file.size||file.size>(/\.3mf$/i.test(file.name)?100663296:33554432))throw Error('INVALID_FILE_SIZE')
   const q=new URLSearchParams({modelId,name:file.name})
   const fields={model:values.targetModel,material:values.material,nozzle:values.nozzleMm,layer:values.layerMm,
     title:values.title,sku:values.sku,sourceOnly:values.sourceOnly?'1':undefined}
@@ -2818,7 +2874,7 @@ async function openImportModel(){
   const dialog=$('entity-dialog')
   const host=$('entity-dialog-body')
   $('entity-dialog-title').textContent='Import tệp vào Kho mẫu'
-  $('entity-dialog-sub').textContent='STL, 3MF hoặc G-code · Tối đa 32 MiB'
+  $('entity-dialog-sub').textContent='STL, 3MF hoặc G-code · Dự án 3MF tối đa 96 MiB · Tệp khác 32 MiB'
   host.innerHTML=`<form id="import-model-form" class="stack-form">
     <div class="field"><label for="import-file">Tệp</label>
       <input id="import-file" class="file-upload" name="file" type="file" accept=".stl,.3mf,.gcode" required></div>
@@ -2941,7 +2997,7 @@ function renderOrca(){
             <select id="orca-method" name="method"><option value="local">Máy tính</option><option value="library">Kho mẫu</option></select>
           </div>
           <div class="orca-drop" id="orca-drop">
-            <label for="orca-file"><strong>Chọn hoặc kéo tệp vào đây</strong><span>STL, 3MF · Tối đa 32 MiB</span></label>
+            <label for="orca-file"><strong>Chọn hoặc kéo tệp vào đây</strong><span>STL, 3MF · Dự án 3MF tối đa 96 MiB · Tệp khác 32 MiB</span></label>
             <input type="file" id="orca-file" class="file-upload" name="file" accept=".stl,.3mf">
           </div>
           <div class="orca-group" id="orca-library" hidden>
@@ -3067,7 +3123,7 @@ function renderOrca(){
     updateStage()
     if(!file)return
     try{
-      if(file.size>33554432)throw Error('INVALID_FILE_SIZE')
+      if((file.size||file.bytes)>33554432)throw Error('DESKTOP_REQUIRED')
       const bytes=file instanceof File?await file.arrayBuffer():await previewBytes(file,request.signal)
       if(request.signal.aborted)return
       const geometry=await readGeometry(bytes,file.name.split('.').at(-1).toLowerCase(),request.signal)
@@ -3262,7 +3318,7 @@ function renderOrca(){
     }
   }
 
-  attachDesktop(host,api,async()=>{
+  const launchDesktop=attachDesktop(host,api,async()=>{
     if(method.value==='library'){
       if(libraryFiles.get(source.value)?.kind!=='source')throw Error('NO_SOURCE')
       return {modelId:model.value,id:source.value}
@@ -3274,7 +3330,12 @@ function renderOrca(){
       model.add(new Option(saved.model.name,saved.model.id))
     }
     return imported
-  })
+  },{attachFile,fileError,modelOptionsHtml,modelFilesLink,print:async file=>{
+    try{state.printers=await api('/api/printers');openLibraryPrint(file)}
+    catch(err){toast(fileError(err),'error')}
+  }})
+  const automatic=initial.get('quick')!=='1'
+  if(automatic&&!initial.get('file'))void launchDesktop({})
   const disposeOnReset=new MutationObserver(()=>{
     if(stage.isConnected)return
     disposeOnReset.disconnect()
@@ -3293,7 +3354,10 @@ function renderOrca(){
     for(const m of rows)model.add(new Option(m.name+' · '+m.sku,m.id))
     if([...model.options].some(opt=>opt.value===selected)){
       model.value=selected
-      void loadSources(initial.get('file')||'')
+      const fileId=initial.get('file')
+      void loadSources(fileId||'').then(()=>{
+        if(automatic&&fileId&&libraryFiles.get(fileId)?.kind==='source'&&stage.isConnected)void launchDesktop({id:fileId,modelId:selected})
+      })
     }
   }).catch(err=>{message.textContent=fileError(err)})
 }

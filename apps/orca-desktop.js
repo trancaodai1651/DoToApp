@@ -1,3 +1,4 @@
+import {MAX_PRESETS,restore,snapshot} from './orca-presets.js'
 import {createServer} from 'node:http'
 import {connect} from 'node:net'
 import {randomUUID} from 'node:crypto'
@@ -8,7 +9,8 @@ import {setTimeout as wait} from 'node:timers/promises'
 import {body,safe,send} from './http.js'
 
 // One tenant per container lifetime. Docker discards the tmpfs on exit.
-const home='/tmp/Studio', limit=32*1024*1024
+const home='/tmp/Studio', limit=96*1024*1024
+const config=home+'/.config/OrcaSlicer'
 const env={...process.env,HOME:home,DISPLAY:':99',XDG_RUNTIME_DIR:home+'/runtime',
   LIBGL_ALWAYS_SOFTWARE:'1',GDK_BACKEND:'x11',WEBKIT_DISABLE_DMABUF_RENDERER:'1'}
 let ticket,ready=false,activity=Date.now(),connections=0
@@ -28,9 +30,11 @@ const server=createServer(safe(async(req,res)=>{
     activity=Date.now()
     setTimeout(exit,4*3600000).unref()
     try{
-      const bytes=await body(req,limit,true)
+      const length=Number(req.headers['x-preset-bytes']||0)
+      if(!Number.isInteger(length)||length<0||length>MAX_PRESETS)throw Error('INVALID_PRESETS')
+      const payload=await body(req,limit+length,true)
+      const bytes=payload.subarray(length)
       await mkdir(home+'/runtime',{recursive:true,mode:0o700})
-      const config=home+'/.config/OrcaSlicer'
       await mkdir(config,{recursive:true})
       await writeFile(config+'/OrcaSlicer.conf',JSON.stringify({
         header:'OrcaSlicer 2.5.4',firstguide:{finish:true},
@@ -38,7 +42,8 @@ const server=createServer(safe(async(req,res)=>{
           tls_cert_store_accepted:'yes',tls_accepted_cert_store_location:'/etc/ssl/certs/ca-certificates.crt'},
         models:[{model:'Bambu Lab A1',vendor:'BBL',nozzle_diameter:'0.2;0.4;0.6;0.8'}],
         filaments:['Bambu PLA Basic @BBL A1','Generic PLA @BBL A1','Generic PETG @BBL A1'],
-        presets:{machine:'Bambu Lab A1 0.4 nozzle',filaments:null}
+        presets:{machine:'Bambu Lab A1 0.4 nozzle',filaments:null},
+        ...length?await restore(config,JSON.parse(payload.toString('utf8',0,length))):{}
       }))
       const args=[]
       if(start[1]!=='blank'){
@@ -68,6 +73,7 @@ const server=createServer(safe(async(req,res)=>{
   }
   if(req.method!=='GET')return send(res,405,{})
   const url=new URL(req.url,'http://desktop')
+  if(url.pathname==='/presets')return send(res,200,await snapshot(config))
   if(url.pathname==='/files'){
     const entries=await readdir(home,{withFileTypes:true})
     return send(res,200,entries.filter(e=>e.isFile()&&validName(e.name)).slice(0,100).map(e=>e.name))

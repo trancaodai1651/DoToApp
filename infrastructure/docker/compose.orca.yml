@@ -1,6 +1,7 @@
 # Optional Central + Orca overlay on Linux x86-64.
 services:
   central:
+    mem_limit: 1536m
     environment:
       ORCA_URL: http://orca:8782
       ORCA_DESKTOP_URL: http://desktop:8783

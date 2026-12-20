@@ -1,6 +1,7 @@
+import {plateReference} from './plate-reference.js'
 import {randomUUID} from 'node:crypto'
 import {body,send} from '../../apps/http.js'
-import {ModelFiles,MAX_BYTES,prepareFile} from './files.js'
+import {ModelFiles,MAX_BYTES,MAX_PROJECT,prepareFile} from './files.js'
 import {publicProfile} from './orca.js'
 import {ModelLibrary} from '../workflow/models.js'
 import {selectWorker} from './policy.js'
@@ -45,6 +46,7 @@ export class LibraryController{
       const profile=worker.profiles.find(p=>p.id===input.profile)
       if(!profile)throw Error('INCOMPATIBLE_PROFILE')
       const file=await this.files.get(input.id,input.modelId,'source')
+      if(file.bytes>MAX_BYTES)throw Error('DESKTOP_REQUIRED')
       if(!selectWorker([worker],{bytes:file.bytes,engine:'orca'},Date.now()))throw Error('WORKER_BUSY')
       const ext=file.name.split('.').at(-1).toLowerCase()
       const geometryOnly=ext==='3mf'&&input.geometryOnly===true
@@ -116,6 +118,18 @@ export class LibraryController{
   async handle(req,res,url,user){
     const path=url.pathname.slice('/api/models/'.length)
     const query=Object.fromEntries(url.searchParams)
+    if(req.method==='GET'&&path==='plates'){
+      if(!query.id){
+        const {rows}=await this.pool.query("SELECT id, model_id AS \"modelId\",kind,name FROM farm.model_files WHERE lower(name) LIKE '%.3mf' ORDER BY created_at DESC LIMIT 1000")
+        return send(res,200,rows)
+      }
+      if(this.readingPlate)throw Error('PREVIEW_BUSY')
+      this.readingPlate=true
+      try{
+        const file=await this.files.get(query.id,query.modelId,query.kind)
+        return send(res,200,plateReference(file.data,Number(query.index)))
+      }finally{this.readingPlate=false}
+    }
     if(req.method==='GET'&&path==='files'){
       const worker=query.profiles==='0'?null:await workerStatus(this.url)
       return send(res,200,{files:await this.files.list(query.modelId),profiles:worker?.profiles||[],online:!!worker})
@@ -149,7 +163,7 @@ export class LibraryController{
       if(this.uploading)return send(res,409,{error:'UPLOAD_BUSY'})
       this.uploading=true
       try{
-        const file=prepareFile(query.name,await body(req,MAX_BYTES,true),query,query.sourceOnly==='1'?'source':undefined)
+        const file=prepareFile(query.name,await body(req,/\.3mf$/i.test(query.name)?MAX_PROJECT:MAX_BYTES,true),query,query.sourceOnly==='1'?'source':undefined)
         const saved=await this.importFile(query,file,user)
         return send(res,201,query.modelId?saved.file:saved)
       }finally{this.uploading=false}

@@ -6,7 +6,7 @@ import {clean,isPrivateIPv4} from './model.js'
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
 
-export function extractZipEntries(buf, wantedNames, limit = 4 * 1024 * 1024, strict = false) {
+export function extractZipEntries(buf, wantedNames, limit = 4 * 1024 * 1024, strict = false, expandedLimit = 268435456) {
   const result = new Map()
   let remaining = limit
   if (!Buffer.isBuffer(buf) || buf.length < 22) return result
@@ -39,7 +39,7 @@ export function extractZipEntries(buf, wantedNames, limit = 4 * 1024 * 1024, str
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8')
     if (strict) {
       expanded += uncompSize
-      if (expanded > 268435456 || !name || name.length > 512 || /[\\:\0]|^\/|(?:^|\/)\.\.(?:\/|$)/.test(name) ||
+      if (expanded > expandedLimit || !name || name.length > 512 || /[\\:\0]|^\/|(?:^|\/)\.\.(?:\/|$)/.test(name) ||
           seen.has(name.toLowerCase()) || (buf.readUInt16LE(pos + 8) & 1) || ![0,8].includes(method) ||
           localOffset + 30 > cdOffset || buf.readUInt32LE(localOffset) !== 0x04034b50 ||
           buf.readUInt16LE(localOffset + 8) !== method || buf.readUInt16LE(localOffset + 26) !== nameLen ||
@@ -138,7 +138,7 @@ export function parsePlateJson(text, bedSize = 256) {
 }
 
 // Bambu encodes each instance's identify_id in the low, middle and high RGB bytes.
-function pickBounds(png, objects) {
+export function pickBounds(png, objects) {
   if (!png || png.length < 33 || png.readUInt32BE(8) !== 13 || png.toString('ascii',12,16) !== 'IHDR' ||
       png.readUInt32BE(16) > 2048 || png.readUInt32BE(20) > 2048) return null
   const {PNG} = createRequire(import.meta.url)('pngjs')

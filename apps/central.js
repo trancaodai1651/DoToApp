@@ -55,7 +55,7 @@ const safeErr=(err,fallback)=>{
   return typeof err?.message==='string'&&/^[A-Z0-9_]{2,40}$/.test(err.message)?err.message:fallback
 }
 
-const studio=desktop({auth,canOperate,files:library.files})
+const studio=desktop({auth,canOperate,library})
 const privateServer=createServer(safe(async(req,res)=>{
   if(req.method!=='POST'||!same(req.headers.authorization,'Bearer '+cfg.key))return send(res,403,{})
   if(req.url==='/screen-status')return send(res,200,screenSnapshot(farm))
@@ -280,7 +280,7 @@ const app=createServer(safe(async(req,res)=>{
     })
   }
 
-  if(/^\/api\/models\/(files|profiles|download|preview|remove-file|slice|print|job)$/.test(path)){
+  if(/^\/api\/models\/(files|plates|profiles|download|preview|remove-file|slice|print|job)$/.test(path)){
     if(!canOperate(user))return send(res,403,{error:'DENIED'})
     try{return await library.handle(req,res,parsedUrl,user)}
     catch(e){return send(res,400,{error:safeErr(e,'INVALID_FILE')})}

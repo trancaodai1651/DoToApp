@@ -1,5 +1,8 @@
 import {test} from 'node:test'
 import {PNG} from 'pngjs'
+import {plateReference} from '../modules/slicer/plate-reference.js'
+import {exportHints} from '../modules/slicer/files.js'
+import {sanitizeSnapshot} from '../apps/orca-presets.js'
 import {bambuPlateSource} from '../connectors/lan.js'
 import {screenSnapshot} from '../modules/printers/screen.js'
 import {sanitize} from '../modules/printers/service.js'
@@ -482,4 +485,45 @@ test('Ember feed keeps zero progress, omits LAN, flags faults and expires stale 
   point.at-=46000
   assert.equal(row().state,'OFFLINE')
   assert.equal(row().percent,null)
+})
+
+test('Desktop infers export fields, revalidates printer metadata and distinguishes project from print',()=>{
+  const code=Buffer.from('; printer_model = Flashforge Creator 5 Pro\n; filament_type = PLA\n; nozzle_diameter = 0.4\n; layer_height = 0.25\nG1 X5 Y10 E2\n')
+  const expected={kind:'ready',model:'Creator 5 Pro',material:'PLA',nozzle:0.4,layer:0.25}
+  assert.deepEqual(exportHints('test.gcode',code),expected)
+  const packed=buildMinimalZip({'Metadata/plate_1.gcode':code})
+  assert.deepEqual(exportHints('test.gcode.3mf',packed),expected)
+  assert.throws(()=>prepareFile('test.gcode',code,{...expected,model:'A1'},'ready'),/BAMBU_3MF_REQUIRED/)
+  assert.throws(()=>prepareFile('test.gcode',code,{...expected,material:'ABS'},'ready'),/INCOMPATIBLE_PROFILE/)
+  const project=buildMinimalZip({'3D/3dmodel.model':'<model/>'})
+  assert.equal(exportHints('test.3mf',project).kind,'source')
+  assert.throws(()=>prepareFile('test.3mf',project,expected,'ready'),/NO_GCODE/)
+})
+
+test('Orca snapshots retain presets, reject dangerous paths and exclude host credentials and postprocessing',()=>{
+  const file={type:'process',name:'draft.json',data:{name:'Draft',layer_height:'0.25',print_host:'local',printhost_apikey:'hidden',password:'hidden'}}
+  const safe=sanitizeSnapshot({files:[file],app:{recent_projects:['example']}})
+  assert.deepEqual(safe.files[0].data,{name:'Draft',layer_height:'0.25'})
+  assert.equal(safe.app,undefined)
+  for(const bad of [{name:'../foo.json'},{type:'../other'},{data:{name:'x',post_process:['script']}}])
+    assert.throws(()=>sanitizeSnapshot({files:[{...file,...bad}]}),/INVALID_PRESETS/)
+})
+
+test('Creator project derives plate 2 from instance IDs, never grants skip capability',()=>{
+  const png=new PNG({width:4,height:4})
+  const xml=Array.from({length:16},(_,i)=>{
+    png.data.writeUIntLE(700+i,4*i,3);png.data[4*i+3]=255
+    return '<model_instance><metadata key="identify_id" value="'+(700+i)+'"/></model_instance>'
+  }).join('')
+  const files={'Metadata/model_settings.config':'<plate><metadata key="plater_id" value="2"/>'+xml+'</plate>',
+    'Metadata/pick_2.png':PNG.sync.write(png)}
+  const data=buildMinimalZip(files)
+  assert.equal(plateReference(data,1).objects.length,0)
+  const ref=plateReference(data,2)
+  assert.equal(ref.objects.length,16)
+  assert.equal(ref.objects[0].y,0.75)
+  assert.equal(ref.objects[15].x,0.75)
+  assert.equal(ref.mappingVerified,undefined)
+  assert.throws(()=>validateCommand({state:'PRINTING',job:'test',...ref},'skipObjects',{objects:['700'],job:'test'}),/INVALID_MAPPING/)
+  assert.throws(()=>plateReference(data,0),/INVALID_PLATE/)
 })

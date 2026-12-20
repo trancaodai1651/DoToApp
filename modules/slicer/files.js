@@ -2,6 +2,8 @@ import {createHash,randomUUID} from 'node:crypto'
 import {extractZipEntries} from '../printers/bambu-ftps.js'
 import {isBambu,isSnapmaker,models} from '../printers/model.js'
 
+export const MAX_PROJECT=96*1024*1024
+export const PROJECT_EXPANDED=768*1024*1024
 export const MAX_BYTES=32*1024*1024
 export const MAX_3MF_EXPANDED_BYTES=256*1024*1024
 export const digest=data=>createHash('sha256').update(data).digest('hex')
@@ -15,7 +17,7 @@ export function settings(raw){
   return {model,brand:brand(model),material:material.trim().toUpperCase(),nozzle,layer}
 }
 
-function inspectCode(buf,profile){
+function metadata(buf){
   if(!buf?.length||buf.includes(0))throw Error('INVALID_GCODE')
   const code=buf.toString('latin1')
   if(!/^[ \t]*G[0123]\s+[^;\r\n]*\b[XYE][-+.\d]/im.test(code))throw Error('INVALID_GCODE')
@@ -25,6 +27,24 @@ function inspectCode(buf,profile){
   const nozzle=value('nozzle_diameter')
   const layer=value('layer_height')
   const known=machine&&[...models].sort((a,b)=>b.length-a.length).find(m=>new RegExp('\\b'+m.replace('.','\\.')+'\\b','i').test(machine))
+  return {code,value,known,material,nozzle,layer}
+}
+
+// Hints for the confirmation form only. prepareFile validates the actual
+// artifact and supplied settings again when committing to the library.
+export function exportHints(name,bytes){
+  if(!/\.gcode$/i.test(name)&&!/\.3mf$/i.test(name))throw Error('INVALID_FILE_NAME')
+  const code=/\.gcode$/i.test(name)?bytes:extractZipEntries(bytes,['Metadata/plate_1.gcode'],MAX_BYTES,true,PROJECT_EXPANDED).get('Metadata/plate_1.gcode')
+  if(!code){
+    prepareFile(name,bytes,{},'source')
+    return {kind:'source'}
+  }
+  const {known,material,nozzle,layer}=metadata(code)
+  return {kind:'ready',model:known||'',material:material?.slice(0,32)||'',nozzle:Number(nozzle?.split(/[,;]/)[0])||null,layer:Number(layer)||null}
+}
+
+function inspectCode(buf,profile){
+  const {code,value,known,material,nozzle,layer}=metadata(buf)
   if((known&&known!==profile.model)||(value('printer_model')&&!known)||(material&&material.toUpperCase()!==profile.material)||
      (nozzle&&nozzle.split(/[,;]/).some(n=>Number(n)!==profile.nozzle))||
      (layer&&Number(layer)!==profile.layer))throw Error('INCOMPATIBLE_PROFILE')
@@ -40,9 +60,10 @@ function inspectCode(buf,profile){
 }
 
 export function prepareFile(name,data,raw,kind){
-  if(!Buffer.isBuffer(data)||!data.length||data.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
+  if(!Buffer.isBuffer(data)||!data.length||data.length>MAX_PROJECT)throw Error('INVALID_FILE_SIZE')
   if(typeof name!=='string'||!/^[\p{L}\p{M}\d _()+.-]{1,96}\.(?:3mf|stl|gcode)$/iu.test(name)||name.includes('..'))throw Error('INVALID_FILE_NAME')
   const archive=/\.3mf$/i.test(name)
+  if(data.length>MAX_BYTES&&(!archive||kind==='ready'))throw Error('INVALID_FILE_SIZE')
   let plate
   if(archive){
     let plates=0,geometry=false,projects=0
@@ -51,7 +72,9 @@ export function prepareFile(name,data,raw,kind){
       if(/\.gcode$/i.test(path))plates++
       if(/^Metadata\/project_settings\.config$/i.test(path)){projects++;return true}
       return path==='Metadata/plate_1.gcode'
-    },MAX_BYTES+1048576,true)
+    },MAX_BYTES+1048576,true,PROJECT_EXPANDED)
+    if(plates&&data.length>MAX_BYTES)throw Error('INVALID_FILE_SIZE')
+    if(plates)extractZipEntries(data,[],0,true)
     if(projects){
       const json=entries.get('Metadata/project_settings.config')
       if(!json||json.length>1048576)throw Error('INVALID_3MF')
@@ -86,7 +109,17 @@ export class ModelFiles{
     return (await this.pool.query('SELECT '+columns+' FROM farm.model_files WHERE model_id=$1 ORDER BY created_at DESC',[id])).rows
   }
   async get(id,modelId,kind){
-    const row=(await this.pool.query('SELECT '+columns+',data FROM farm.model_files WHERE id=$1 AND model_id=$2 AND kind=$3',[id,modelId,kind])).rows[0]
+    const row=(await this.pool.query('SELECT '+columns+',CASE WHEN octet_length(data)<=33554432 THEN data END AS data FROM farm.model_files WHERE id=$1 AND model_id=$2 AND kind=$3',[id,modelId,kind])).rows[0]
+    // Avoid buffering a full PostgreSQL hex bytea response for a large project.
+    if(row&&!row.data){
+      const chunk=4*1024*1024
+      row.data=Buffer.alloc(row.bytes)
+      for(let i=0;i<row.bytes;i+=chunk){
+        const part=(await this.pool.query('SELECT substring(data FROM $2 FOR $3) AS bytes FROM farm.model_files WHERE id=$1 AND digest=$4',[id,i+1,chunk,row.digest])).rows[0]
+        if(!part)throw Error('FILE_UNAVAILABLE')
+        part.bytes.copy(row.data,i)
+      }
+    }
     if(!row||digest(row.data)!==row.digest)throw Error('FILE_UNAVAILABLE')
     return row
   }

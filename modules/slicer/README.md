@@ -1,9 +1,19 @@
 # Kho mẫu, OrcaSlicer và in từ tệp
 
+## 20/12/2026 · Mở thẳng Desktop và lưu kết quả
+
+/OrcaSlicer mở Desktop sau khi xác thực. /OrcaSlicer?quick=1 giữ chế độ cắt nhanh. Tệp nguồn trong Kho mẫu mở đúng dự án, bản đã cắt vẫn có xem lớp. Trong Desktop lưu dự án hoặc xuất G-code vào Home rồi chọn Lưu vào Kho mẫu. Chọn máy & in mở bước kiểm tra hiện có. Lưu preset vào tài khoản riêng, tự đồng bộ mỗi 20 giây và khi đóng bằng thanh web. Migration 008 bổ sung lưu preset và tăng giới hạn dự án 3MF lên 96 MiB. Tệp in và STL giữ 32 MiB.
+
+Dùng **Mở tệp** để chọn từ máy hoặc Kho mẫu. Lưu thành tệp 3MF trong Home bằng **Lưu dự án**. Với G-code, dùng Export của OrcaSlicer và lưu vào Home. Chọn **Lưu vào Kho mẫu → Lưu vào kho** ở dòng đúng tệp. Kiểm tra model, vật liệu, đầu phun và chiều cao lớp. Mỗi bản sửa được lưu thành tệp mới. Giữ phiên Desktop mở khi chọn máy trong DoToPrintFarm. Bản in một bàn, một đầu, một vật liệu vẫn đi qua cùng kiểm tra quyền và capability. Các dự án lớn hơn 32 MiB dùng Desktop. Giới hạn giải nén khai báo cho dự án là 768 MiB, tệp in 3MF vẫn là 256 MiB.
+
+Lưu preset cá nhân bằng biểu tượng đĩa mềm của OrcaSlicer rồi chọn **Lưu preset** để đồng bộ ngay. Chỉ sao lưu nhóm user/default dạng JSON và lựa chọn máy, không đồng bộ token, máy vật lý hoặc script hậu xử lý. Không tự chuyển preset cá nhân thành preset được duyệt của worker.
+
+Sơ đồ Creator 5/Pro lấy vị trí từ tệp 3MF trong kho. Đây là tham chiếu theo bàn, không xác nhận lô trên firmware. API LAN cho phép bỏ từng vật thể trên firmware 2.0.0 chưa được xác minh, không mở capability và không gửi lệnh tới thiết bị.
+
 ## Dùng trên Dashboard
 
 1. Mở **Kho mẫu → Import tệp** để lưu STL, 3MF hoặc G-code vào mẫu mới hay mẫu có sẵn. Khi tạo mẫu mới, giao dịch lưu cả mẫu lẫn tệp. Có thể đặt tên và SKU hoặc dùng giá trị tự tạo.
-2. Mở **OrcaSlicer** hoặc truy cập `/OrcaSlicer`. Trong **Chuẩn bị**, chọn STL/3MF từ máy tính hoặc Kho mẫu. Có thể xoay, thu phóng hoặc nhìn thẳng từ trên xuống. Chọn dòng máy, chọn preset rồi nhấn **Cắt lớp**. Với 3MF mang cấu hình không tương thích, **Chỉ lấy hình học 3MF** bỏ các preset và màu sơn trong tệp, rồi sắp lại chi tiết trên bàn 1 theo preset đã chọn. Tệp nguồn được giữ trong Kho mẫu. Chế độ này từ chối dự án khai báo nhiều bàn.
+2. Mở **OrcaSlicer** hoặc truy cập `/OrcaSlicer?quick=1` để cắt nhanh. Trong **Chuẩn bị**, chọn STL/3MF từ máy tính hoặc Kho mẫu. Có thể xoay, thu phóng hoặc nhìn thẳng từ trên xuống. Chọn dòng máy, chọn preset rồi nhấn **Cắt lớp**. Với 3MF mang cấu hình không tương thích, **Chỉ lấy hình học 3MF** bỏ các preset và màu sơn trong tệp, rồi sắp lại chi tiết trên bàn 1 theo preset đã chọn. Tệp nguồn được giữ trong Kho mẫu. Chế độ này từ chối dự án khai báo nhiều bàn.
 3. Với G-code hoặc 3MF đã cắt, chọn đúng model, loại nhựa (ví dụ PLA, PETG), cỡ đầu phun và chiều cao lớp trong biểu mẫu rồi **Thêm tệp vào mẫu**. Tệp giữ một bản thông số riêng kể cả khi sửa thẻ mẫu. Có thể thêm nhiều phiên bản cho cùng một SKU. Chỉ dùng G-code đã xem xét từ nguồn tin cậy. Việc kiểm tra tiêu đề và định dạng không chứng minh an toàn chuyển động, nhiệt hay mã lệnh. Nếu thiếu thông số trong tiêu đề, ứng dụng dựa vào khai báo lúc tải.
 4. Trong **Bản đã cắt**, chọn hãng, bản in, máy và khay phù hợp. Kiểm tra trực tiếp nhựa, bàn trống, đầu phun và tệp, chọn tùy chọn rồi **Gửi tệp và in**. Không tự đưa vào hàng đợi sản xuất. Kiểm tra telemetry sau khi gửi. Nếu mất kết nối hay hết thời gian chờ, đối chiếu máy trước khi thao tác lại.
 
@@ -15,7 +25,7 @@ Sau khi cắt hoặc mở bản đã cắt từ Kho mẫu, **Xem lớp in** hi�
 | Flashforge Creator 5 / Pro | 3MF có G-code cho phép ánh xạ khay 1–4, G-code thuần giữ đầu đã cắt | uploadGcode với printNow tắt, sau đó printGcode, cân bàn, hiệu chỉnh lưu lượng và quay tua nhanh tùy firmware |
 | Snapmaker qua Moonraker | G-code hoặc trích G-code bàn 1 từ 3MF. Chỉ chọn khay trùng đầu đã cắt | Upload vào gcodes, tùy chọn cân bàn, chỉ gửi start sau khi thành công |
 
-Giới hạn hiện tại là một vật liệu, một đầu, một bàn có G-code, béc 0.4 hoặc 0.6 mm. Khi thiếu lệnh chọn đầu, dùng T0. Không viết lại G-code để đổi nhựa. Cần cắt lại nếu đổi loại nhựa. Tệp tải lên và G-code giải nén tối đa 32 MiB mỗi tệp. Có giới hạn tổng dung lượng khai báo trong 3MF là 256 MiB. Xóa mẫu sẽ xóa cả tệp đã lưu. Tệp đã chuyển lên máy in không bị xóa.
+Giới hạn hiện tại là một vật liệu, một đầu, một bàn có G-code, béc 0.4 hoặc 0.6 mm. Khi thiếu lệnh chọn đầu, dùng T0. Không viết lại G-code để đổi nhựa. Cần cắt lại nếu đổi loại nhựa. G-code giải nén tối đa 32 MiB. Giới hạn cho dự án và bản in được nêu ở đầu tài liệu. Xóa mẫu sẽ xóa cả tệp đã lưu. Tệp đã chuyển lên máy in không bị xóa.
 
 ## Cấu hình lab riêng
 
